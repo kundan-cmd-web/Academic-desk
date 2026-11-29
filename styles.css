@@ -7,6 +7,7 @@ body.dark{--bg:#101827;--panel:#182235;--text:#edf3ff;--muted:#aebbd0;--line:#2a
 .event-table .event-open{color:var(--primary);overflow-wrap:anywhere}
 :where(button,a,input,select,textarea,summary):focus-visible{outline:2px solid var(--primary);outline-offset:3px}
 .sidebar :focus-visible{outline-color:#fff}
+.mobile-menu{color:var(--text)}
 .secondary:disabled,.primary:disabled{opacity:.65;cursor:default}
 #eventSaveStatus:not(:empty){margin-top:16px;color:var(--text)}
 @media(max-width:850px){
