@@ -1,5 +1,5 @@
-const CACHE='academic-desk-v26.11.29-1';
-const ASSETS=['./','./index.html','./styles.css','./app.js?v=26.11.29-1','./db.js','./lab-config.js','./manifest.webmanifest','./logo-192.png','./logo-512.png'];
+const CACHE='academic-desk-v26.11.29-2';
+const ASSETS=['./','./index.html','./styles.css','./app.js?v=26.11.29-2','./db.js','./lab-config.js','./manifest.webmanifest','./logo-192.png','./logo-512.png'];
 self.addEventListener('install',event=>event.waitUntil(caches.open(CACHE).then(cache=>cache.addAll(ASSETS)).then(()=>self.skipWaiting())));
 self.addEventListener('activate',event=>event.waitUntil(caches.keys().then(keys=>Promise.all(keys.filter(key=>key!==CACHE).map(key=>caches.delete(key)))).then(()=>self.clients.claim())));
 self.addEventListener('fetch',event=>{
