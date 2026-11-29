@@ -1,6 +1,6 @@
 import{all,put,remove,clear}from'./db.js';
 const $=s=>document.querySelector(s),view=$('#view'),today=new Date();today.setHours(0,0,0,0);let events=[],submissions=[],route='lab',month=new Date(today.getFullYear(),today.getMonth(),1),search='',googleClientId=localStorage.getItem('academic-desk-google-client-id')||'',googleTokenClient,deadlineTypeFilter='',deadlineQuickFilter='all',autoDriveSync=localStorage.getItem('academic-desk-auto-drive-sync')==='true',syncTimer;
-const APP_VERSION='Academic Desk v26.11.29';
+const APP_VERSION='Academic Desk v26.11.30';
 const NAV=[['lab','Lab Workspace Dashboard'],['events','All events'],['deadlines','Submission deadlines'],['calendar','Calendar'],['submissions','My submissions'],['notifications','Notifications'],['reports','Reports'],['backup','Data backup & sync'],['settings','Settings']];
 const EVENT_CATEGORIES = [
   ['conferences', 'Conferences'],
