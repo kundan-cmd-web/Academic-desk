@@ -1,5 +1,5 @@
 import{all,put,remove,clear}from'./db.js';
-import { requestGeminiEventDraft, verifiedScanAdmin } from './image-event-scan.js?v=26.11.30-3';
+import { eventSourceUrl, requestGeminiEventDraft, requestGeminiLinkDraft, verifiedScanAdmin } from './image-event-scan.js?v=26.11.30-4';
 const $=s=>document.querySelector(s),view=$('#view'),today=new Date();today.setHours(0,0,0,0);let events=[],submissions=[],route='lab',month=new Date(today.getFullYear(),today.getMonth(),1),search='',googleClientId=localStorage.getItem('academic-desk-google-client-id')||'',googleTokenClient,deadlineTypeFilter='',deadlineQuickFilter='all',autoDriveSync=localStorage.getItem('academic-desk-auto-drive-sync')==='true',syncTimer;
 const APP_VERSION='Academic Desk v26.11.30';
 const NAV=[['lab','Lab Workspace Dashboard'],['events','All events'],['deadlines','Submission deadlines'],['calendar','Calendar'],['submissions','My submissions'],['notifications','Notifications'],['reports','Reports'],['backup','Data backup & sync'],['settings','Settings']];
@@ -204,8 +204,79 @@ function setupCalendarScan() {
     if (uid && keyButton.isConnected) {
       keyButton.hidden = false;
       scanButton.textContent = 'Scan image with AI';
+      const importButton = document.createElement('button');
+      importButton.type = 'button';
+      importButton.className = 'secondary';
+      importButton.textContent = 'Import from link';
+      importButton.onclick = openEventLinkImport;
+      scanButton.after(importButton);
     }
   });
+}
+
+function eventScanOptions() {
+  const fields = $('#eventForm').elements;
+  return Object.fromEntries(['type', 'mode', 'scope', 'indexing'].map(name =>
+    [name, Array.from(fields.namedItem(name).options, option => option.value).filter(Boolean)]
+  ));
+}
+
+function aiDraftReview(draft) {
+  const count = draft.deadlines.length;
+  return 'Gemini filled ' + count + ' deadline' + (count === 1 ? '' : 's') +
+    '. Review the details against the source before saving.';
+}
+
+function openEventLinkImport() {
+  const dialog = document.createElement('dialog');
+  dialog.setAttribute('aria-labelledby', 'eventLinkImportTitle');
+  dialog.innerHTML = `<form class="modal">
+    <div class="modal-head"><div>
+      <h2 id="eventLinkImportTitle">Import from link</h2>
+      <p class="muted">Academic Desk sends the link to Google Gemini to create a draft. API charges may apply.</p>
+    </div></div>
+    <label>Public event or call for papers link
+      <input name="source" type="url" placeholder="https://example.org/conference/deadlines" required>
+    </label>
+    <p class="muted" role="status"></p>
+    <div class="modal-footer">
+      <button class="secondary" type="button">Cancel</button>
+      <button class="primary" type="submit">Create draft</button>
+    </div>
+  </form>`;
+  const form = dialog.querySelector('form');
+  const input = form.elements.namedItem('source');
+  const status = dialog.querySelector('[role="status"]');
+  const submit = dialog.querySelector('[type="submit"]');
+  const cancel = dialog.querySelector('[type="button"]');
+  cancel.onclick = () => dialog.close();
+  dialog.addEventListener('close', () => dialog.remove(), {once: true});
+  dialog.addEventListener('cancel', event => { if (submit.disabled) event.preventDefault(); });
+  form.onsubmit = async event => {
+    event.preventDefault();
+    if (submit.disabled) return;
+    submit.disabled = cancel.disabled = true;
+    status.textContent = 'Checking administrator access…';
+    try {
+      const url = eventSourceUrl(input.value);
+      if (!await scanAdministrator()) throw Error('Sign in as the lab administrator while online to import from a link.');
+      const key = localStorage.getItem(geminiKeyStorage)?.trim();
+      if (!key) throw Error('Save your API key under Calendar → Gemini key before importing a link.');
+      status.textContent = 'Reading the page and matching deadline dates…';
+      const draft = await requestGeminiLinkDraft(url, key, eventScanOptions(), types);
+      draft.indexing ||= 'Not specified';
+      dialog.close();
+      openEvent(draft);
+      $('#eventSaveStatus').textContent = aiDraftReview(draft);
+    } catch (error) {
+      status.textContent = error.message;
+    } finally {
+      submit.disabled = cancel.disabled = false;
+    }
+  };
+  document.body.append(dialog);
+  dialog.showModal();
+  input.focus();
 }
 
 let scanningImage = false;
@@ -247,16 +318,11 @@ async function scanEventImage(file) {
         try {
           progress('Checking administrator access…');
           if (await scanAdministrator() !== admin) throw Error('Administrator access could not be verified.');
-          const form = $('#eventForm');
-          const options = Object.fromEntries(['type', 'mode', 'scope', 'indexing'].map(name =>
-            [name, Array.from(form.elements.namedItem(name).options, option => option.value).filter(Boolean)]
-          ));
           localStorage.setItem(geminiKeyStorage, key.trim());
           progress('Reading the image and matching dates to deadline types…');
-          draft = await requestGeminiEventDraft(file, key.trim(), options, types);
+          draft = await requestGeminiEventDraft(file, key.trim(), eventScanOptions(), types);
           draft.indexing ||= 'Not specified';
-          const count = draft.deadlines.length;
-          feedback = 'Gemini filled ' + count + ' deadline' + (count === 1 ? '' : 's') + '. Review the details against the image before saving.';
+          feedback = aiDraftReview(draft);
         } catch (error) {
           feedback = error.message + ' Basic text recognition was used instead. Add the dates manually.';
         }
