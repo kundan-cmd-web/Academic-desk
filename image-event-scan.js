@@ -87,9 +87,10 @@ export async function requestGeminiEventDraft(file, key, options, deadlineTypes)
   for (let offset = 0; offset < bytes.length; offset += 8192) {
     binary += String.fromCharCode(...bytes.subarray(offset, offset + 8192));
   }
-  const response = await fetch('https://generativelanguage.googleapis.com/v1beta/interactions', {
+  const request = {
     method: 'POST',
-    headers: {'Content-Type': 'application/json', 'x-goog-api-key': key, 'Api-Revision': '2026-05-20'},
+    // Gemini's browser preflight does not allow the optional Api-Revision header.
+    headers: {'Content-Type': 'application/json', 'x-goog-api-key': key},
     signal: AbortSignal.timeout(60000),
     body: JSON.stringify({
       model,
@@ -100,11 +101,21 @@ export async function requestGeminiEventDraft(file, key, options, deadlineTypes)
       ],
       response_format: {type: 'text', mime_type: 'application/json', schema: scanSchema(options, deadlineTypes)},
     }),
-  });
-  if (!response.ok) throw Error('Gemini could not process the image (' + response.status + '). Check the API key and quota.');
+  };
+  let response;
+  try {
+    response = await fetch('https://generativelanguage.googleapis.com/v1beta/interactions', request);
+  } catch (error) {
+    if (error.name === 'TimeoutError') throw Error('Gemini took too long to respond. Try scanning again.');
+    if (error instanceof TypeError) throw Error('The browser could not reach Gemini. Check your connection and try scanning again.');
+    throw error;
+  }
+  if (response.status === 429) throw Error('Gemini reached its request or quota limit. Try again later or check your API quota.');
+  if ([401, 403].includes(response.status)) throw Error('Gemini did not accept the API key. Check the key under Calendar → Gemini key.');
+  if (!response.ok) throw Error('Gemini could not process the image (HTTP ' + response.status + '). Try scanning again.');
   const payload = await response.json();
-  const output = payload.steps?.findLast(step => step.type === 'model_output')?.content
-    ?.filter(part => part.type === 'text').map(part => part.text).join('');
+  const parts = payload.steps?.findLast(step => step.type === 'model_output')?.content || payload.outputs;
+  const output = parts?.filter(part => part.type === 'text').map(part => part.text).join('');
   if (!output) throw Error('Gemini did not return an event draft.');
   const draft = normalizeScannedEvent(JSON.parse(output), options, deadlineTypes);
   if (!Object.values(draft).some(value => typeof value === 'string' ? value : value.length > 0)) {
