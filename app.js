@@ -6,8 +6,23 @@ const APP_VERSION='Academic Desk v26.12.01';
 const NAV=[['lab','Lab Workspace Dashboard'],['events','All events'],['deadlines','Submission deadlines'],['calendar','Calendar'],['submissions','My submissions'],['notifications','Notifications'],['reports','Reports'],['backup','Data backup & sync'],['settings','Settings']];
 const EVENT_CATEGORIES = [
   ['conferences', 'Conferences'],
-  ['journals', 'Journals, special issues & calls for papers'],
+  ['journals', 'Articles'],
+  ['others', 'Others'],
 ];
+const eventListRoutes = new Set(['events', ...EVENT_CATEGORIES.map(([key]) => key), 'cfp']);
+
+function eventCategory(event) {
+  const type = String(event.type || '').trim();
+  const article = /\b(?:journals?|special[ -]issues?|calls?[ -]for[ -](?:papers?|manuscripts?)|cfp|articles?)\b/i;
+  if (article.test(type)) return 'journals';
+  if (/^(?:conference|other|unknown|unspecified)?$/i.test(type)) {
+    const journalDeadline = (event.deadlines || []).some(deadline => /journal submission|special[ -]issue deadline/i.test(deadline.type));
+    const articleTitle = article.test(event.title || '');
+    if (journalDeadline || articleTitle || (!/^conference$/i.test(type) && article.test(event.publication || ''))) return 'journals';
+    if (/^conference$/i.test(type) || /\bconference\b/i.test(event.title || '')) return 'conferences';
+  }
+  return 'others';
+}
 const types=['Abstract submission','Full paper submission','Extended abstract','Registration','Camera-ready submission','Revised paper submission','Payment deadline','Conference date','Journal submission','Special issue deadline'];const stages=['Interested','Research in Progress','Abstract Prepared','Paper Drafting','Submitted','Under Review','Revision Required','Accepted','Camera-Ready Submitted','Completed','Rejected','Withdrawn'];
 const id=()=>crypto.randomUUID(),dateIso=d=>`${d.getFullYear()}-${String(d.getMonth()+1).padStart(2,'0')}-${String(d.getDate()).padStart(2,'0')}`,days=v=>{let [y,m,d]=String(v||'').split('-').map(Number),now=new Date();return Math.round((Date.UTC(y,m-1,d)-Date.UTC(now.getFullYear(),now.getMonth(),now.getDate()))/86400000)},esc=s=>String(s??'').replace(/[&<>'"]/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;',"'":'&#39;','"':'&quot;'}[c]));const fmt=v=>v?new Intl.DateTimeFormat(undefined,{day:'numeric',month:'short',year:'numeric'}).format(new Date(v+'T00:00:00')):'Not set';
 function demo(){let plus=n=>{let d=new Date(today);d.setDate(d.getDate()+n);return dateIso(d)};return[{id:id(),demo:true,title:'DEMO: International AI & Society Conference',type:'Conference',priority:'High',organizer:'Example Academic Network',publication:'Demo proceedings',country:'India',city:'New Delhi',mode:'Hybrid',scope:'International',startDate:plus(32),endDate:plus(34),tags:'Artificial Intelligence, Social Sciences',notes:'Demo record. Verify all information before acting.',deadlines:[{id:id(),type:'Abstract submission',date:plus(5),status:'Pending'},{id:id(),type:'Full paper submission',date:plus(15),status:'Pending'}],createdAt:Date.now(),updatedAt:Date.now()},{id:id(),demo:true,title:'DEMO: Inclusive Education Special Issue',type:'Journal Special Issue',priority:'Medium',organizer:'Example Journal',publication:'Journal of Example Studies',country:'Online',mode:'Online',scope:'International',startDate:'',tags:'Education, Accessibility',notes:'Demo record. No indexing claim is verified.',deadlines:[{id:id(),type:'Journal submission',date:plus(10),status:'Pending'}],createdAt:Date.now(),updatedAt:Date.now()},{id:id(),demo:true,title:'DEMO: Regional Research Methods Workshop',type:'Workshop',priority:'Low',organizer:'Example University',country:'India',city:'Varanasi',mode:'Offline',scope:'National',startDate:plus(21),endDate:plus(21),tags:'Research Methods',notes:'Demo record.',deadlines:[{id:id(),type:'Registration',date:plus(8),status:'Pending'}],createdAt:Date.now(),updatedAt:Date.now()}]}
@@ -30,23 +45,46 @@ function render() {
   $('#pageTitle').textContent = [...NAV, ...EVENT_CATEGORIES].find(([key]) => key === activeRoute)?.[1] || 'Academic Desk';
   const pages = {
     dashboard, events: eventList,
-    conferences: () => eventList(event => event.type === 'Conference'),
-    journals: () => eventList(event => ['Journal Special Issue', 'Call for Papers'].includes(event.type)),
+    conferences: () => eventList(event => eventCategory(event) === 'conferences'),
+    journals: () => eventList(event => eventCategory(event) === 'journals'),
+    others: () => eventList(event => eventCategory(event) === 'others'),
     deadlines: deadlineList, calendar, submissions: submissionList, notifications, reports, backup, settings,
   };
   (pages[activeRoute] || dashboard)();
 }
 function dashboard(){let ds=deadlines(),up=ds.filter(d=>d.status!=='Completed'&&days(d.date)>=0),monthEvents=events.filter(e=>e.startDate&&new Date(e.startDate+'T00:00:00').getMonth()===today.getMonth());let cards=[[events.length,'Total upcoming events','events'],[countType('Conference'),'Conferences','events:Conference'],[up.filter(d=>d.type.includes('paper')||d.type.includes('Journal')).length,'Paper submissions','deadlines:paper'],[up.filter(d=>d.type==='Abstract submission').length,'Abstract deadlines','deadlines:Abstract submission'],[countType('Journal Special Issue'),'Special issues','events:Journal Special Issue'],[up.filter(d=>days(d.date)<=7).length,'Within 7 days','deadlines:week'],[ds.filter(d=>days(d.date)<0&&d.status!=='Completed').length,'Overdue','deadlines:overdue'],[events.filter(e=>!active(e)).length,'Completed events','events:completed']];view.innerHTML=`<div class="toolbar dashboard-tools"><button class="secondary" id="dashboardImportIcs">Import ICS</button><button class="secondary" id="dashboardRestore">Restore JSON backup</button><button class="primary" id="dashboardAdd">+ Add event</button></div><div class="cards">${cards.map(([v,l,f])=>`<button class="card stat dashboard-card" data-dashboard-filter="${f}" style="text-align:left"><span>${l}</span><strong>${v}</strong><small>${l==='Conferences'?monthEvents.length+' this month':'Click to view'}</small></button>`).join('')}</div><div class="grid"><section class="panel"><div class="section-head"><div><h2>Upcoming deadline timeline</h2><p class="muted">Click a deadline to open its event details.</p></div><button class="secondary" data-go="deadlines">Open tracker</button></div>${deadlineItems(up.slice(0,7))}</section><section class="panel"><div class="section-head"><div><h2>Event mix</h2><button class="secondary" data-go="events">Manage events</button></div>${Object.entries(events.reduce((a,e)=>(a[e.type]=(a[e.type]||0)+1,a),{})).map(([k,v])=>`<div class="pipeline-row"><span>${esc(k)}</span><b>${v}</b></div>`).join('')||'<p class="empty">No events yet.</p>'}<hr><h3 style="margin-top:15px">Submission progress</h3>${stages.slice(0,6).map(s=>{let v=submissions.filter(x=>x.stage===s).length;return `<div class="bar" title="${s}: ${v}"><i style="width:${Math.min(100,v*25)}%"></i></div>`}).join('')}</section></div>`;$('#dashboardImportIcs').onclick=importIcs;$('#dashboardRestore').onclick=()=>$('#importDialog').showModal();$('#dashboardAdd').onclick=()=>openEvent()}
-function deadlineItems(ds){return ds.length?`<div class="list">${ds.map(d=>{let n=days(d.date),dt=new Date(d.date+'T00:00:00');return `<button class="item deadline-open" data-event-id="${d.event.id}" style="text-align:left;background:transparent;width:100%"><div class="date-box">${dt.getDate()}<small>${dt.toLocaleString(undefined,{month:'short'}).toUpperCase()}</small></div><div><b>${esc(d.event.title)}</b><div class="muted">${esc(d.type)} · ${esc(d.event.type)}</div></div><span class="deadline ${urgency(d.date)}">${n<0?Math.abs(n)+'d overdue':n===0?'Today':n+'d'}</span></button>`}).join('')}</div>`:'<p class="empty">No matching deadlines.</p>'}
-function filteredEvents(fn=()=>true){let q=search.toLowerCase();return events.filter(e=>fn(e)&&(!q||[e.title,e.type,e.publication,e.organizer,e.country,e.tags].join(' ').toLowerCase().includes(q))).sort((a,b)=>(a.startDate||'9999').localeCompare(b.startDate||'9999'))}
-function eventList(fn=()=>true){view.innerHTML=`<div class="toolbar"><input id="pageSearch" value="${esc(search)}" aria-label="Search this event list" placeholder="Search this list"><select id="modeFilter" aria-label="Filter by mode"><option value="">All modes</option><option>Online</option><option>Offline</option><option>Hybrid</option></select><select id="scopeFilter" aria-label="Filter by scope"><option value="">National and international</option><option>National</option><option>International</option></select><button class="secondary" id="mergeEvents" ${events.length<2?'disabled':''}>Merge events</button><button class="secondary" id="listReset">Clear filters</button></div><p id="eventCount" class="muted" role="status"></p><section class="panel table-wrap"><table class="table event-table" role="table" aria-label="Personal events"><thead role="rowgroup"><tr role="row"><th role="columnheader">Event</th><th role="columnheader">Type</th><th role="columnheader">Location</th><th role="columnheader">Next deadline</th><th role="columnheader">Actions</th></tr></thead><tbody id="eventRows" role="rowgroup"></tbody></table></section>`;
+function deadlineItems(ds){return ds.length?`<div class="list">${ds.map(d=>{let dt=new Date(d.date+'T00:00:00');return `<button class="item deadline-open" data-event-id="${d.event.id}" style="text-align:left;background:transparent;width:100%"><div class="date-box">${dt.getDate()}<small>${dt.toLocaleString(undefined,{month:'short'}).toUpperCase()}</small></div><div><b>${esc(d.event.title)}</b><div class="muted">${esc(d.type)} · ${esc(d.event.type)}</div></div><span class="deadline ${urgency(d.date)}">${deadlineLabel(d)}</span></button>`}).join('')}</div>`:'<p class="empty">No matching deadlines.</p>'}
+function eventListRows(match) {
+  const query = search.trim().toLowerCase();
+  return [...events.map(event => ({event, shared:false})), ...labState.events.map(event => ({event, shared:true}))]
+    .filter(({event}) => match(event) && (!query || [event.title, event.type, event.publication, event.organizer, event.country, event.tags, event.authorName].join(' ').toLowerCase().includes(query)))
+    .sort((a, b) => (a.event.startDate || a.event.date || '9999').localeCompare(b.event.startDate || b.event.date || '9999'));
+}
+let refreshEventList;
+function eventList(fn=()=>true){view.innerHTML=`<div class="toolbar"><input id="pageSearch" value="${esc(search)}" aria-label="Search this event list" placeholder="Search this list"><select id="modeFilter" aria-label="Filter by mode"><option value="">All modes</option><option>Online</option><option>Offline</option><option>Hybrid</option></select><select id="scopeFilter" aria-label="Filter by scope"><option value="">National and international</option><option>National</option><option>International</option></select><button class="secondary" id="mergeEvents" ${events.length<2?'disabled':''}>Merge personal events</button><button class="secondary" id="listReset">Clear filters</button></div><p id="eventCount" class="muted" role="status"></p><section class="panel table-wrap"><table class="table event-table" role="table" aria-label="Personal and shared lab events"><thead role="rowgroup"><tr role="row"><th role="columnheader">Event</th><th role="columnheader">Type</th><th role="columnheader">Location</th><th role="columnheader">Next deadline</th><th role="columnheader">Actions</th></tr></thead><tbody id="eventRows" role="rowgroup"></tbody></table></section>`;
   $('#mergeEvents').onclick = openPersonalEventMerge;
   const mode = $('#modeFilter'), scope = $('#scopeFilter');
   const draw = () => {
-    const list = filteredEvents(event => fn(event) && (!mode.value || event.mode === mode.value) && (!scope.value || event.scope === scope.value));
+    const list = eventListRows(event => fn(event) && (!mode.value || event.mode === mode.value) && (!scope.value || event.scope === scope.value));
     $('#eventCount').textContent = list.length === 1 ? '1 event' : list.length + ' events';
     $('#listReset').disabled = !search && !mode.value && !scope.value;
-    $('#eventRows').innerHTML = list.map(e=>{let d=(e.deadlines||[]).filter(x=>!['Completed','Archived'].includes(x.status)).sort((a,b)=>a.date.localeCompare(b.date))[0];return `<tr role="row"><td role="cell"><button class="text-button event-open" data-id="${e.id}"><b>${esc(e.title)}</b></button>${e.demo?'<span class="badge">DEMO</span>':''}<div class="muted">${esc(e.organizer||e.publication||'No organizer')}</div>${e.startDate?`<div class="muted">Event date · ${fmt(e.startDate)}</div>`:''}</td><td role="cell" data-label="Type">${esc(e.type)}</td><td role="cell" data-label="Location">${esc(e.city||e.country||e.mode||'Not set')}</td><td role="cell" data-label="Next date">${d?`<span class="deadline ${urgency(d.date)}">${fmt(d.date)}</span><div class="muted">${esc(d.type)}</div>`:'—'}</td><td role="cell"><div class="actions"><button class="small edit" data-id="${e.id}">Edit</button><button class="small duplicate" data-id="${e.id}">Duplicate</button><button class="small danger delete" data-id="${e.id}">Delete</button></div></td></tr>`}).join('')||'<tr><td colspan="5" class="empty">No events match your search.</td></tr>';
+    $('#eventRows').innerHTML = list.map(({event, shared}) => {
+      const key = esc(event.id);
+      const deadline = (event.deadlines || []).filter(date => date.date && !['Completed','Archived'].includes(date.status))
+        .sort((a,b) => a.date.localeCompare(b.date))[0];
+      const eventDate = event.startDate || (shared && !event.sourcePersonalId ? event.date : '');
+      const eventDateLabel = eventDate && !Number.isNaN(new Date(eventDate + 'T00:00:00').getTime()) ? fmt(eventDate) : esc(eventDate);
+      return `<tr role="row"><td role="cell"><button class="text-button ${shared ? 'shared-event-open' : 'event-open'}" data-id="${key}"><b>${esc(event.title)}</b></button>${event.demo ? '<span class="badge">DEMO</span>' : ''}${shared ? '<span class="badge">Shared</span>' : ''}
+        <div class="muted">${esc(event.organizer || event.publication || 'No organizer')}</div>${eventDateLabel ? `<div class="muted">Event date · ${eventDateLabel}</div>` : ''}</td>
+        <td role="cell" data-label="Type">${esc(event.type || ({journals:'Article',conferences:'Conference',others:'Other'})[eventCategory(event)])}</td>
+        <td role="cell" data-label="Location">${esc(event.city || event.country || event.mode || 'Not set')}</td>
+        <td role="cell" data-label="Next date">${deadline ? `<span class="deadline ${urgency(deadline.date)}">${fmt(deadline.date)}</span><div class="muted">${esc(deadline.type)}</div>` : '—'}</td>
+        <td role="cell">${shared ? '<span class="muted">Lab workspace</span>' : `<div class="actions"><button class="small edit" data-id="${key}">Edit</button><button class="small duplicate" data-id="${key}">Duplicate</button><button class="small danger delete" data-id="${key}">Delete</button></div>`}</td></tr>`;
+    }).join('') || '<tr><td colspan="5" class="empty">No events match this view.</td></tr>';
+    $('#eventRows').querySelectorAll('.shared-event-open').forEach(button => button.onclick = () => {
+      const record = labState.events.find(event => event.id === button.dataset.id);
+      if (record) showSharedDetails(record);
+    });
   };
   const query = $('#pageSearch');
   query.oninput = () => { search = query.value; $('#globalSearch').value = search; draw(); };
@@ -56,6 +94,7 @@ function eventList(fn=()=>true){view.innerHTML=`<div class="toolbar"><input id="
     draw();
     query.focus();
   };
+  refreshEventList = draw;
   draw();
 }
 function openPersonalEventMerge() {
@@ -190,7 +229,7 @@ function toggleTheme(){document.body.classList.toggle('dark');localStorage.setIt
 function updateConnectionOnline(){let on=navigator.onLine;$('#connection').textContent=on?'Online · local data saved':'Offline · local data saved';$('#connection').className='connection '+(on?'online':'offline');$('#syncText').textContent=on?'Online. Cloud sync needs a configured server.':'Offline mode. All core tools stay available.'}
 function bind(){window.addEventListener('hashchange',()=>{route=location.hash.slice(1)||'lab';render()});window.addEventListener('online',updateConnection);window.addEventListener('offline',updateConnection);$('#quickAdd').onclick=()=>openEvent();$('#themeToggle').onclick=toggleTheme;$('#menuButton').onclick=()=>$('.sidebar').classList.toggle('open');$('#globalSearch').oninput = event => {
     search = event.target.value;
-    if (['events', 'conferences', 'journals', 'cfp'].includes(route)) {
+    if (eventListRoutes.has(route)) {
       const query = $('#pageSearch');
       if (query) { query.value = search; query.dispatchEvent(new Event('input')); }
     } else {
@@ -213,7 +252,6 @@ const driveFetch=window.fetch.bind(window);window.fetch=(input,init={})=>{let ur
 let baseRender=render,labSdk,labUser,labAdmin=localStorage.getItem('academic-desk-lab-admin')==='true',labState={members:[],events:[],updates:[],announcements:[],reminders:[]},labUnsubscribers=[];
 render=()=>{if(route==='lab'){renderNav();$('#pageTitle').textContent='Lab Workspace Dashboard';labWorkspace();return}baseRender()};
 const labEsc = esc;
-const labTime = value => value?.toDate ? value.toDate().toLocaleString() : value ? new Date(value).toLocaleString() : 'Just now';
 const labMemberPalette = ['#1E40AF', '#9A3412', '#6B21A8', '#115E59', '#9D174D', '#374151', '#854D0E', '#3730A3'];
 
 function labAuthorBadge(uid, savedName) {
@@ -235,8 +273,8 @@ function loadLabSdk() {
   return labSdkLoading;
 }
 async function initializeLabSdk(){let config=await import('./lab-config.js');if(!config.labFirebaseConfig.apiKey||!config.labFirebaseConfig.appId)throw Error('The shared workspace is being configured. Please refresh in a minute.');let [app,auth,store]=await Promise.all([import('https://www.gstatic.com/firebasejs/10.13.2/firebase-app.js'),import('https://www.gstatic.com/firebasejs/10.13.2/firebase-auth.js'),import('https://www.gstatic.com/firebasejs/10.13.2/firebase-firestore.js')]);let firebase=app.initializeApp(config.labFirebaseConfig),database=store.initializeFirestore(firebase,{localCache:store.persistentLocalCache({tabManager:store.persistentMultipleTabManager()})});let identity=auth.getAuth(firebase);await identity.authStateReady();labUser=identity.currentUser;labSdk={...store,db:database,auth:identity,authApi:auth};return labSdk}
-function labWorkspace(){view.innerHTML='<section class="panel"><h2>Shared Lab Workspace</h2><p class="muted">Connecting your guest workspace…</p></section>';startLab().catch(error=>{view.innerHTML=`<section class="panel"><h2>Shared Lab Workspace</h2><p class="muted">${labEsc(error.message||'The workspace is unavailable while offline.')}</p><button class="secondary" id="retryLab">Retry</button></section>`;$('#retryLab').onclick=()=>labWorkspace()})}
-async function startLab(){let sdk=await loadLabSdk();if(!labUser)throw Error('Sign in with your linked lab account.');let {db,doc,getDoc,setDoc,onSnapshot,collection}=sdk,memberRef=doc(db,'labMembers',labUser.uid),member=await getDoc(memberRef);if(!member.exists())throw Error('This account is not on the lab roster.');let admin=await getDoc(doc(db,'labSettings','admin'));labAdmin=admin.exists()&&admin.data().uid===labUser.uid;localStorage.setItem('academic-desk-lab-admin',String(labAdmin));labState.adminUnclaimed=!admin.exists();labUnsubscribers.forEach(stop=>stop());labUnsubscribers=[];let watch=(name,path)=>labUnsubscribers.push(onSnapshot(collection(db,path),snap=>{labState[name]=snap.docs.map(d=>({id:d.id,...d.data()}));paintLab()},error=>{console.error('Shared workspace sync:',error);labState.syncError='Shared data could not be loaded: '+error.message;paintLab()}));watch('members','labMembers');watch('events','labEvents');watch('updates','labUpdates');watch('announcements','labAnnouncements');watch('reminders','labReminders');paintLab()}
+function labWorkspace(){view.innerHTML='<section class="panel"><h2>Shared Lab Workspace</h2><p class="muted">Connecting your guest workspace…</p></section>';startLab().catch(error=>{if(route!=='lab')return;view.innerHTML=`<section class="panel"><h2>Shared Lab Workspace</h2><p class="muted">${labEsc(error.message||'The workspace is unavailable while offline.')}</p><button class="secondary" id="retryLab">Retry</button></section>`;$('#retryLab').onclick=()=>labWorkspace()})}
+async function startLab(){let sdk=await loadLabSdk();if(!labUser)throw Error('Sign in with your linked lab account.');let {db,doc,getDoc,setDoc,onSnapshot,collection}=sdk,memberRef=doc(db,'labMembers',labUser.uid),member=await getDoc(memberRef);if(!member.exists())throw Error('This account is not on the lab roster.');let admin=await getDoc(doc(db,'labSettings','admin'));labAdmin=admin.exists()&&admin.data().uid===labUser.uid;localStorage.setItem('academic-desk-lab-admin',String(labAdmin));labState.adminUnclaimed=!admin.exists();labUnsubscribers.forEach(stop=>stop());labUnsubscribers=[];let watch=(name,path)=>labUnsubscribers.push(onSnapshot(collection(db,path),snap=>{labState[name]=snap.docs.map(d=>({...d.data(),id:d.id}));if(name==='events'&&eventListRoutes.has(route))refreshEventList?.();paintLab()},error=>{console.error('Shared workspace sync:',error);labState.syncError='Shared data could not be loaded: '+error.message;paintLab()}));watch('members','labMembers');watch('events','labEvents');watch('updates','labUpdates');watch('announcements','labAnnouncements');watch('reminders','labReminders');paintLab()}
 function labCard(title, body, action = '', id = '') {
   return '<section class="panel lab-panel"' + (id ? ' id="' + id + '"' : '') +
     '><div class="section-head"><h2 tabindex="-1">' + title + '</h2>' + action + '</div>' + body + '</section>';
@@ -289,9 +327,7 @@ function labPersonalSummary() {
     let label = '';
     if (row.date) {
       dateInfo = row.type + ' · ' + fmt(row.date) + ' · ' + (event.authorName || 'Lab member');
-      const daysLeft = days(row.date);
-      const countdown = daysLeft < 0 ? Math.abs(daysLeft) + 'd overdue' : daysLeft === 0 ? 'Today' : daysLeft + 'd';
-      label = '<span class="deadline">' + countdown + '</span>';
+      label = '<span class="deadline">' + deadlineLabel(row) + '</span>';
     }
     return '<button type="button" class="lab-overview-row" data-lab-record="' + esc(event.id) + '" data-lab-kind="event"' +
       (row.date ? ' data-submission-date="' + esc(row.date) + '" data-submission-status="' + esc(row.status) + '"' : '') +
@@ -348,9 +384,10 @@ function paintLab() {
     esc(labUser.uid.slice(0,10)) + (labAdmin ? ' · Administrator' : '') +
     '</p></div><div class="lab-name"><input id="labName" value="' + esc(name) +
     '" maxlength="48" aria-label="Your display name"><button id="saveLabName" class="secondary">Save name</button></div></div>';
-  const shortcuts = '<div class="lab-section-links" role="group" aria-label="Jump to a lab section">' +
-    labSections.map(section => '<button type="button" class="secondary" data-lab-jump="' + section.id + '">' +
-      section.title + '</button>').join('') + '</div>';
+  const shortcuts = '<div class="lab-section-links" role="group" aria-label="Lab sections and notifications">' +
+    labSections.map(section => `<div class="lab-section-shortcut"><button type="button" class="lab-section-jump" data-lab-jump="${section.id}">
+      ${section.title}<small class="lab-section-author" hidden></small></button>
+      <button type="button" class="lab-section-count" data-lab-notices="${section.records}" hidden></button></div>`).join('') + '</div>';
   const setup = labState.adminUnclaimed
     ? labCard('Administrator setup', 'This lab has no administrator yet. Claim this role on the owner’s browser before sharing the link.',
       '<button id="claimLabAdmin" class="primary">Claim administrator</button>') : '';
@@ -366,6 +403,7 @@ function paintLab() {
     const section = document.getElementById(button.dataset.labJump);
     if (section) section.querySelector('h2').focus();
   });
+  view.querySelectorAll('[data-lab-notices]').forEach(button => button.onclick = () => openLabNotices(button.dataset.labNotices));
   view.querySelectorAll('.lab-details').forEach(button => button.onclick = () => {
     const record = labState.events.find(event => event.id === button.dataset.id);
     if (record) showSharedDetails(record);
@@ -628,7 +666,7 @@ async function scanEventImage(file, basicOnly = false) {
 // Sharing publishes a separate snapshot; personal records remain local.
 let personalEventDetail=detail;
 detail=event=>{personalEventDetail(event);let button=document.createElement('button');button.className='secondary';button.textContent='Share with lab';button.onclick=async()=>{if(!confirm('Share this event and all its details, including notes and deadlines, with everyone in the lab?'))return;button.disabled=true;try{let sdk=await loadLabSdk(),ref=sdk.doc(sdk.db,'labEvents','personal-'+labUser.uid+'-'+event.id),existing=await sdk.getDoc(ref);if(existing.exists()&&!confirm('A shared copy already exists. Replace it with the current personal event details?'))return;let copy=structuredClone(event);delete copy.id;delete copy.demo;let validDates=(copy.deadlines||[]).filter(d=>d.date&&d.status!=='Completed').map(d=>d.date).sort();await sdk.setDoc(ref,{...copy,date:copy.startDate||validDates[0]||'',authorId:labUser.uid,authorName:localStorage.getItem('academic-desk-lab-name')||'Guest',sourcePersonalId:event.id,createdAt:existing.exists()?existing.data().createdAt:Date.now(),updatedAt:Date.now()});alert('Shared with the lab. Future edits to your personal event are not sent automatically; use Share with lab again to update the shared copy.')}catch(error){alert('Could not share the event: '+(error.message||'Check your connection and try again.'))}finally{button.disabled=false}};$('#detailContent .modal-footer').prepend(button)};
-function showSharedDetails(event){let fields=[['Details',event.description||event.note],['Date',event.date||event.dueDate],['Type',event.type],['Organizer',event.organizer],['Conference or journal',event.publication],['Location',[event.city,event.country,event.mode].filter(Boolean).join(', ')],['Start',event.startDate],['End',event.endDate],['Website',event.website],['Registration link',event.registrationUrl],['Submission link',event.cfpUrl],['Indexing',event.indexing],['Fee',event.fee],['Research areas',event.tags],['Notes',event.notes]];$('#detailContent').innerHTML=`<div class="modal-head"><h2>${esc(event.title)}</h2><button type="button" class="icon" data-close="detailDialog">×</button></div><p class="muted">Shared by ${esc(event.authorName||'Lab member')}</p><div class="detail-grid">${fields.filter(([,value])=>value).map(([label,value])=>`<div><b>${esc(label)}</b>${esc(value)}</div>`).join('')}</div><h3>Important dates</h3>${(event.deadlines||[]).map(d=>`<p>${esc(d.type)}: ${esc(d.date)} (${esc(d.status||'Pending')})</p>`).join('')||'<p>No deadlines provided.</p>'}`;$('#detailDialog').showModal()}
+function showSharedDetails(event, {showAuthor = true} = {}){let fields=[['Details',event.description||event.note],['Date',event.date||event.dueDate],['Type',event.type],['Organizer',event.organizer],['Conference or journal',event.publication],['Location',[event.city,event.country,event.mode].filter(Boolean).join(', ')],['Start',event.startDate],['End',event.endDate],['Website',event.website],['Registration link',event.registrationUrl],['Submission link',event.cfpUrl],['Indexing',event.indexing],['Fee',event.fee],['Research areas',event.tags],['Notes',event.notes]];$('#detailContent').innerHTML=`<div class="modal-head"><h2>${esc(event.title)}</h2><button type="button" class="icon" data-close="detailDialog">×</button></div>${showAuthor ? '<p class="muted">Shared by ' + esc(event.authorName || 'Lab member') + '</p>' : ''}<div class="detail-grid">${fields.filter(([,value])=>value).map(([label,value])=>`<div><b>${esc(label)}</b>${esc(value)}</div>`).join('')}</div><h3>Important dates</h3>${(event.deadlines||[]).map(d=>`<p>${esc(d.type)}: ${esc(d.date)} (${esc(d.status||'Pending')})</p>`).join('')||'<p>No deadlines provided.</p>'}`;$('#detailDialog').showModal()}
 let interactiveLabPaint=paintLab;
 paintLab=()=>{interactiveLabPaint();if(route!=='lab')return;document.querySelectorAll('[data-lab-filter]').forEach(button=>button.onclick=()=>{labOverviewFilter=button.dataset.labFilter;paintLab()});document.querySelectorAll('[data-lab-record]').forEach(button=>button.onclick=()=>{let list=button.dataset.labKind==='event'?labState.events:labState.reminders;let record=list.find(x=>x.id===button.dataset.labRecord);if(record)showSharedDetails(record)})};
 let dashboardStyle=document.createElement('style');dashboardStyle.textContent=`.lab-hero h2{font-size:17px;overflow-wrap:anywhere}.lab-name{min-width:0!important;width:min(100%,280px)}.lab-name input{min-width:0;flex:1}.lab-name button{white-space:nowrap}.lab-summary .compact-cards{margin-bottom:14px}.lab-filter{text-align:left;color:var(--text);transition:border-color .15s,transform .15s}.lab-filter:hover,.lab-filter:focus-visible,.lab-filter.selected{border-color:var(--primary);outline:0}.lab-filter:hover{transform:translateY(-2px)}.lab-filter small{font-size:11px;color:var(--muted)}.lab-overview-row{width:100%;display:flex;align-items:center;justify-content:space-between;gap:16px;padding:14px 8px;text-align:left;border-bottom:1px solid var(--line);background:transparent;color:var(--text);border-radius:6px}.lab-overview-row:hover,.lab-overview-row:focus-visible{background:var(--soft);outline:2px solid transparent}.lab-overview-text{display:block;min-width:0;flex:1}.lab-overview-text b{display:block;white-space:normal;overflow-wrap:anywhere}.lab-overview-text small{display:block;color:var(--muted);font-size:11px;margin-top:4px}.lab-overview-row .deadline{white-space:nowrap;flex-shrink:0}.lab-item>div:first-child{min-width:0;flex:1;overflow-wrap:anywhere}.lab-item .actions{flex-wrap:wrap;justify-content:flex-end}.author-name{font-size:11px}.lab-panel h2{overflow-wrap:anywhere}@media(max-width:700px){.lab-name{width:100%}.lab-item{flex-wrap:wrap}.lab-item .actions{width:100%;justify-content:flex-start}.lab-overview-row{gap:8px}.lab-summary .compact-cards{grid-template-columns:repeat(2,minmax(0,1fr))}}`;document.head.append(dashboardStyle);
@@ -637,16 +675,159 @@ paintLab=()=>{document.querySelector('.topbar .lab-hero')?.remove();compactHeade
 let compactHeaderRender=render;
 render=()=>{if(route!=='lab')document.querySelector('.topbar .lab-hero')?.remove();compactHeaderRender()};
 let compactHeaderStyle=document.createElement('style');compactHeaderStyle.textContent=`.topbar .top-actions{align-items:center}.topbar .lab-hero{margin:0;padding:7px 10px;gap:10px;border-radius:9px}.topbar .lab-hero .eyebrow{display:none}.topbar .lab-hero h2{font-size:13px;white-space:nowrap}.topbar .lab-hero .muted{font-size:10px}.topbar .lab-name{width:auto;gap:5px}.topbar .lab-name input{width:105px;padding:6px;font-size:12px}.topbar .lab-name button{padding:6px 8px;font-size:11px}@media(max-width:1100px){.topbar{flex-wrap:wrap}.topbar .top-actions{flex-wrap:wrap;justify-content:flex-end}.topbar .lab-hero{display:flex}.topbar .lab-name{width:auto}}@media(max-width:560px){.topbar .top-actions{width:100%;justify-content:flex-start}.topbar .lab-hero{flex:1;min-width:0}.topbar .lab-hero h2{white-space:normal}.topbar .lab-name input{width:75px}.topbar .lab-hero .muted{display:none}}`;document.head.append(compactHeaderStyle);
-// Read state is local to the browser; shared content remains in Firestore.
-const labNoticeKey='academic-desk-lab-notices-read';
-function noticeRecords(){return [['events','Event'],['reminders','Reminder'],['announcements','Announcement'],['updates','Research activity']].flatMap(([kind,label])=>labState[kind].filter(x=>x.authorId!==labUser?.uid).map(x=>({key:kind+':'+x.id,kind,label,record:x}))).sort((a,b)=>(b.record.createdAt||0)-(a.record.createdAt||0))}
-function readNotices(){try{let value=JSON.parse(localStorage.getItem(labNoticeKey)||'[]');return Array.isArray(value)?value:[]}catch{return []}}
-function updateLabBell(){let bell=$('#labNotificationBell');if(!bell)return;let read=new Set(readNotices()),count=noticeRecords().filter(x=>!read.has(x.key)).length;bell.querySelector('.notice-dot').hidden=count===0;bell.setAttribute('aria-label',count?'Lab notifications, '+count+' unread':'Lab notifications, no unread');bell.title=count?count+' unread lab notifications':'Lab notifications'}
-function openLabNotices(){let records=noticeRecords(),read=new Set(readNotices()),dialog=document.createElement('dialog');dialog.className='lab-notices-dialog';let renderNotices=()=>{dialog.innerHTML=`<div class="modal"><div class="modal-head"><h2>Lab notifications</h2><button type="button" class="icon notice-close" aria-label="Close notifications">×</button></div><p class="muted">Shared activity from other lab members. Read status is saved on this device.</p><div class="notice-list">${records.length?records.map((x,i)=>`<button class="notice-row ${read.has(x.key)?'':'unread'}" data-notice-index="${i}"><span><b>${esc(x.label)}: ${esc(x.record.title||'Untitled')}</b><small>${esc(x.record.authorName||'Lab member')} · ${esc(labTime(x.record.createdAt))}</small></span>${read.has(x.key)?'':'<span class="notice-unread">Unread</span>'}</button>`).join(''):'<p class="empty">No shared activity yet.</p>'}</div><div class="modal-footer"><button class="secondary notice-mark-all">Mark all as read</button></div></div>`;dialog.querySelector('.notice-close').onclick=()=>dialog.close();dialog.querySelector('.notice-mark-all').onclick=()=>{for(let x of records)read.add(x.key);localStorage.setItem(labNoticeKey,JSON.stringify([...read]));updateLabBell();renderNotices()};dialog.querySelectorAll('[data-notice-index]').forEach(button=>button.onclick=()=>{let item=records[Number(button.dataset.noticeIndex)];read.add(item.key);localStorage.setItem(labNoticeKey,JSON.stringify([...read]));updateLabBell();dialog.close();showSharedDetails(item.record)})};dialog.addEventListener('close',()=>dialog.remove(),{once:true});document.body.append(dialog);renderNotices();dialog.showModal()}
-let bellPaint=paintLab;paintLab=()=>{bellPaint();updateLabBell()};
-let bell=document.createElement('button');bell.id='labNotificationBell';bell.className='lab-bell secondary';bell.type='button';bell.innerHTML='<span aria-hidden="true">&#128276;</span><span class="notice-dot" hidden></span>';bell.setAttribute('aria-label','Lab notifications');bell.onclick=openLabNotices;document.querySelector('.top-actions').insertBefore(bell,$('#quickAdd'));
-let bellStyle=document.createElement('style');bellStyle.textContent=`.lab-bell{position:relative;line-height:1;padding:10px;font-size:17px}.notice-dot{position:absolute;top:4px;right:4px;width:9px;height:9px;border-radius:50%;background:#df213d;border:1px solid white}.notice-dot[hidden]{display:none}.notice-list{display:grid;max-height:55vh;overflow:auto;margin-top:12px}.notice-row{display:flex;justify-content:space-between;gap:12px;text-align:left;background:transparent;color:var(--text);padding:12px;border-bottom:1px solid var(--line);overflow-wrap:anywhere}.notice-row:hover,.notice-row:focus-visible{background:var(--soft)}.notice-row.unread{background:var(--soft)}.notice-row small{display:block;color:var(--muted);margin-top:4px}.notice-unread{color:var(--danger);font-size:11px;white-space:nowrap}`;document.head.append(bellStyle);
-let initWithNotifications=init;init=async()=>{await initWithNotifications();if(route!=='lab')startLab().catch(error=>{console.error('Lab notifications unavailable:',error)})};
+// Read state is local to this browser; the notices come from shared records.
+const labNoticeKey = 'academic-desk-lab-notices-read';
+
+function sharedCalendarReminders() {
+  const reminders = new Map();
+  for (const event of labState.events) {
+    const start = event.startDate || (!event.sourcePersonalId ? event.date : '');
+    const dates = [
+      {type:'Event', date:start},
+      ...submissionDatesForLab(event).filter(date => !['Completed','Archived'].includes(date.status)),
+    ];
+    for (const {type, date} of dates) {
+      if (!date || !calendarReminderDue(date)) continue;
+      const key = 'calendar:' + JSON.stringify([event.id, type, date, days(date)]);
+      reminders.set(key, {key, event, title:event.title, type, date});
+    }
+  }
+  return [...reminders.values()];
+}
+
+function noticeRecords() {
+  if (!labUser) return [];
+  const records = labSections.flatMap(section => labState[section.records]
+    .filter(record => record.authorId !== labUser.uid)
+    .map(record => ({
+      key:section.records + ':' + record.id,
+      kind:section.records,
+      record,
+      title:record.title || record.text || 'Untitled',
+      author:labState.members.find(member => member.id === record.authorId)?.displayName || record.authorName || 'Lab member',
+      timestamp:record.createdAt?.toMillis?.() ?? Number(record.createdAt || 0),
+    })));
+  const todayStart = new Date();
+  todayStart.setHours(0, 0, 0, 0);
+  const reminders = sharedCalendarReminders().map(reminder => ({
+    key:reminder.key,
+    kind:'reminders',
+    record:reminder.event,
+    title:reminder.title,
+    detail:reminder.type + ' · ' + fmt(reminder.date),
+    timestamp:todayStart.getTime(),
+  }));
+  return records.concat(reminders).sort((a, b) => b.timestamp - a.timestamp || a.key.localeCompare(b.key));
+}
+
+function readNotices() {
+  try {
+    const value = JSON.parse(localStorage.getItem(labNoticeKey) || '[]');
+    return new Set(Array.isArray(value) ? value : []);
+  } catch {
+    return new Set();
+  }
+}
+
+function updateLabNotices() {
+  const read = readNotices();
+  const unread = noticeRecords().filter(notice => !read.has(notice.key));
+  const bell = $('#labNotificationBell');
+  if (bell) {
+    const count = unread.length;
+    const dot = bell.querySelector('.notice-dot');
+    dot.hidden = count === 0;
+    dot.textContent = count || '';
+    const label = count ? 'Lab notifications, ' + count + ' unread' : 'Lab notifications';
+    bell.setAttribute('aria-label', label);
+    bell.title = label;
+  }
+  for (const section of labSections) {
+    const badge = view.querySelector('[data-lab-notices="' + section.records + '"]');
+    if (!badge) continue;
+    const entries = unread.filter(notice => notice.kind === section.records);
+    badge.hidden = !entries.length;
+    badge.textContent = entries.length || '';
+    badge.setAttribute('aria-label', section.title + ', ' + entries.length + ' unread notifications');
+    const author = badge.parentElement.querySelector('.lab-section-author');
+    const name = entries[0]?.author || '';
+    author.hidden = !name;
+    author.textContent = name;
+    author.title = name;
+  }
+}
+
+function openLabNotices(kind) {
+  const section = labSections.find(item => item.records === kind);
+  const records = noticeRecords().filter(notice => !section || notice.kind === kind);
+  const dialog = document.createElement('dialog');
+  dialog.className = 'lab-notices-dialog';
+  dialog.setAttribute('aria-labelledby', 'labNoticesTitle');
+  const markRead = keys => {
+    const read = readNotices();
+    keys.forEach(key => read.add(key));
+    localStorage.setItem(labNoticeKey, JSON.stringify([...read]));
+    updateLabNotices();
+  };
+  const renderNotices = () => {
+    const read = readNotices();
+    dialog.innerHTML = `<div class="modal"><div class="modal-head"><h2 id="labNoticesTitle">${section?.title || 'Lab notifications'}</h2>
+      <button type="button" class="icon notice-close" aria-label="Close notifications">×</button></div>
+      <div class="notice-list">${records.length ? records.map((notice, index) => {
+        const unread = !read.has(notice.key);
+        const detail = notice.author || notice.detail || '';
+        const source = section ? '' : labSections.find(item => item.records === notice.kind).title;
+        return `<button type="button" class="notice-row${unread ? ' unread' : ''}" data-notice-index="${index}"><span>
+          <b>${esc(notice.title)}</b><small>${esc([source, detail].filter(Boolean).join(' · '))}</small></span>
+          ${unread ? '<span class="notice-unread">New</span>' : ''}</button>`;
+      }).join('') : '<p class="empty">No notifications yet.</p>'}</div>
+      <div class="modal-footer"><button class="secondary notice-mark-all" ${records.some(notice => !read.has(notice.key)) ? '' : 'disabled'}>Mark all as read</button></div></div>`;
+    const close = dialog.querySelector('.notice-close');
+    close.onclick = () => dialog.close();
+    dialog.querySelector('.notice-mark-all').onclick = () => {
+      markRead(records.map(notice => notice.key));
+      renderNotices();
+      dialog.querySelector('.notice-close').focus();
+    };
+    dialog.querySelectorAll('[data-notice-index]').forEach(button => button.onclick = () => {
+      const notice = records[Number(button.dataset.noticeIndex)];
+      markRead([notice.key]);
+      dialog.close();
+      showSharedDetails(notice.record, {showAuthor:Boolean(notice.author)});
+    });
+  };
+  dialog.addEventListener('close', () => dialog.remove(), {once:true});
+  document.body.append(dialog);
+  renderNotices();
+  dialog.showModal();
+}
+
+let bellPaint = paintLab;
+paintLab = () => { bellPaint(); updateLabNotices(); };
+const bell = document.createElement('button');
+bell.id = 'labNotificationBell';
+bell.className = 'lab-bell secondary';
+bell.type = 'button';
+bell.innerHTML = '<span aria-hidden="true">&#128276;</span><span class="notice-dot" aria-hidden="true" hidden></span>';
+bell.setAttribute('aria-label', 'Lab notifications');
+bell.onclick = () => openLabNotices();
+document.querySelector('.top-actions').insertBefore(bell, $('#quickAdd'));
+let initWithNotifications = init;
+init = async () => {
+  await initWithNotifications();
+  if (route !== 'lab') startLab().catch(error => { console.error('Lab notifications unavailable:',error); });
+  let noticeDay = dateIso(new Date());
+  setInterval(() => {
+    const day = dateIso(new Date());
+    if (day === noticeDay) return;
+    noticeDay = day;
+    if (view.querySelector('[data-lab-notices]')) paintLab();
+    else updateLabNotices();
+  }, 60000);
+  window.addEventListener('storage', event => {
+    if (event.key === labNoticeKey) updateLabNotices();
+  });
+};
 let deadlineGradientPaint=paintLab;
 paintLab=()=>{deadlineGradientPaint();if(route!=='lab')return;let list=document.querySelector('.lab-overview-list');if(!list)return;let legend=document.createElement('p');legend.className='deadline-gradient-legend';legend.textContent='Deadline colour: red = near or past · green = 30+ days away';list.before(legend);list.querySelectorAll('[data-lab-record]').forEach(row=>{let records=row.dataset.labKind==='event'?labState.events:labState.reminders,record=records.find(x=>x.id===row.dataset.labRecord),date=record&&(row.dataset.labKind==='event'?record.date:record.dueDate);if(!date)return;let remaining=days(date),hue=Math.round(Math.max(0,Math.min(30,remaining))*120/30);row.style.setProperty('--deadline-hue',String(hue));row.classList.add('deadline-gradient-row')})};
 let deadlineGradientStyle=document.createElement('style');deadlineGradientStyle.textContent=`.deadline-gradient-legend{font-size:11px;color:var(--muted);margin:12px 8px 4px}.lab-overview-row.deadline-gradient-row{position:relative;border-left:5px solid hsl(var(--deadline-hue) 75% 42%);background:linear-gradient(90deg,hsl(var(--deadline-hue) 75% 50% / .16),transparent 80%);padding-left:12px;margin:4px 0}.lab-overview-row.deadline-gradient-row:hover,.lab-overview-row.deadline-gradient-row:focus-visible{background:linear-gradient(90deg,hsl(var(--deadline-hue) 75% 50% / .27),var(--soft))}.lab-overview-row.deadline-gradient-row .deadline{color:var(--text);font-weight:750}`;document.head.append(deadlineGradientStyle);
@@ -654,8 +835,14 @@ let deadlineGradientStyle=document.createElement('style');deadlineGradientStyle.
 function submissionDatesForLab(event){return (Array.isArray(event.deadlines)?event.deadlines:[]).filter(d=>/submission|extended abstract|special issue deadline/i.test(d.type||'')&&/^\d{4}-\d{2}-\d{2}$/.test(d.date||''))}
 let submissionGradientPaint=paintLab;paintLab=()=>{submissionGradientPaint();if(route!=='lab')return;document.querySelectorAll('.lab-overview-row').forEach(row=>{let date=row.dataset.submissionDate;if(!date){row.classList.remove('deadline-gradient-row');row.style.removeProperty('--deadline-hue');return}row.style.setProperty('--deadline-hue',String(days(date)<=3?0:days(date)<=7?30:days(date)<=15?50:120));row.classList.add('deadline-gradient-row')});document.querySelectorAll('.lab-edit[data-kind="event"]').forEach(button=>{let event=labState.events.find(x=>x.id===button.dataset.id);if(!event)return;let add=document.createElement('button');add.className='small';add.textContent='+ Submission date';add.onclick=async()=>{let type=prompt('Submission type: Abstract submission, Full paper submission, Journal submission, Special issue deadline, Extended abstract, Camera-ready submission, or Revised paper submission','Abstract submission');if(type===null)return;if(!types.includes(type)||!/submission|extended abstract|special issue deadline/i.test(type))return alert('Choose one of the listed submission types.');let date=prompt('Submission deadline (YYYY-MM-DD)');if(date===null)return;let parsed=new Date(date+'T00:00:00Z');if(!/^\d{4}-\d{2}-\d{2}$/.test(date)||Number.isNaN(parsed.getTime())||parsed.toISOString().slice(0,10)!==date)return alert('Enter a valid date in YYYY-MM-DD format.');try{await labSdk.updateDoc(labSdk.doc(labSdk.db,'labEvents',event.id),{deadlines:labSdk.arrayUnion({id:crypto.randomUUID(),type,date,status:'Pending'}),updatedAt:Date.now()})}catch(error){alert('Could not save the submission deadline: '+error.message)}};button.before(add)})};
 // Calendar and tracker operate on this browser's personal events.
+function deadlineLabel(deadline) {
+  if (['Completed', 'Archived'].includes(deadline.status)) return deadline.status;
+  const remaining = days(deadline.date);
+  if (remaining < 0) return 'Deadline passed';
+  return remaining === 0 ? 'Today' : remaining + 'd';
+}
 function deadlineClass(d){return ['Completed','Archived'].includes(d.status)?'grey':urgency(d.date)||'green'}
-deadlineItems=ds=>ds.length?`<div class="list">${ds.map(d=>{let n=days(d.date),dt=new Date(d.date+'T00:00:00'),label=['Completed','Archived'].includes(d.status)?d.status:n<0?Math.abs(n)+'d overdue':n===0?'Today':n+'d';return `<button class="item deadline-open" data-event-id="${esc(d.event.id)}" style="text-align:left;background:transparent;width:100%"><div class="date-box">${dt.getDate()}<small>${dt.toLocaleString(undefined,{month:'short'}).toUpperCase()}</small></div><div><b>${esc(d.event.title)}</b><div class="muted">${esc(d.type)} · ${esc(d.event.type)}</div></div><span class="deadline ${deadlineClass(d)}">${label}</span></button>`}).join('')}</div>`:'<p class="empty">No matching deadlines.</p>';
+deadlineItems=ds=>ds.length?`<div class="list">${ds.map(d=>{let dt=new Date(d.date+'T00:00:00'),label=deadlineLabel(d);return `<button class="item deadline-open" data-event-id="${esc(d.event.id)}" style="text-align:left;background:transparent;width:100%"><div class="date-box">${dt.getDate()}<small>${dt.toLocaleString(undefined,{month:'short'}).toUpperCase()}</small></div><div><b>${esc(d.event.title)}</b><div class="muted">${esc(d.type)} · ${esc(d.event.type)}</div></div><span class="deadline ${deadlineClass(d)}">${label}</span></button>`}).join('')}</div>`:'<p class="empty">No matching deadlines.</p>';
 deadlineList=()=>{let filters=[['all','All pending'],['today','Today'],['tomorrow','Tomorrow'],['week','This week'],['next15','Next 15 days'],['month','This month'],['custom','Custom date range'],['overdue','Overdue'],['completed','Completed'],['archived','Archived']];view.innerHTML=`<div class="toolbar">${filters.map(([key,label])=>`<button class="filter-btn ${deadlineQuickFilter===key?'selected':''}" data-filter="${key}">${label}</button>`).join('')}</div><div id="deadlineRange" class="toolbar" ${deadlineQuickFilter==='custom'?'':'hidden'}><label>From<input id="rangeStart" type="date"></label><label>To<input id="rangeEnd" type="date"></label></div><section class="panel"><div class="section-head"><div><h2>Deadline tracker</h2><p class="muted">Red: ≤3 days or overdue · orange: ≤7 · yellow: ≤15 · green: later · grey: completed or archived.</p></div>${deadlineTypeFilter?'<button class="secondary" id="clearDeadlineType">Clear type filter</button>':''}</div><div id="deadlineResults"></div></section>`;let draw=()=>{let now=new Date(),start=new Date(now.getFullYear(),now.getMonth(),now.getDate()),endWeek=new Date(start);endWeek.setDate(start.getDate()+6-start.getDay());let rows=deadlines().filter(d=>{if(deadlineTypeFilter&&!(deadlineTypeFilter==='paper'?/paper|Journal/i.test(d.type):d.type===deadlineTypeFilter))return false;let status=d.status||'Pending',n=days(d.date),filter=deadlineQuickFilter;if(filter==='completed')return status==='Completed';if(filter==='archived')return status==='Archived';if(status==='Completed'||status==='Archived')return false;if(filter==='today')return n===0;if(filter==='tomorrow')return n===1;if(filter==='week')return n>=0&&d.date<=dateIso(endWeek);if(filter==='next15')return n>=0&&n<=15;if(filter==='month')return n>=0&&d.date.slice(0,7)===dateIso(now).slice(0,7);if(filter==='overdue')return n<0;if(filter==='custom'){let a=$('#rangeStart').value,b=$('#rangeEnd').value;return(!a||d.date>=a)&&(!b||d.date<=b)}return true});$('#deadlineResults').innerHTML=deadlineItems(rows)};document.querySelectorAll('[data-filter]').forEach(button=>button.onclick=()=>{deadlineQuickFilter=button.dataset.filter;document.querySelectorAll('[data-filter]').forEach(b=>b.classList.toggle('selected',b===button));$('#deadlineRange').hidden=deadlineQuickFilter!=='custom';draw()});$('#rangeStart').onchange=draw;$('#rangeEnd').onchange=draw;let clear=$('#clearDeadlineType');if(clear)clear.onclick=()=>{deadlineTypeFilter='';clear.remove();draw()};draw()};
 let calendarMode = 'month';
 let calendarCursor = new Date(today);
@@ -964,11 +1151,7 @@ paintLab = () => {
     reader.readAsDataURL(file);
   };
 
-  const shared = labState.events.flatMap(event => [
-    {title:event.title, type:'Event', date:event.startDate || (!event.sourcePersonalId ? event.date : '')},
-    ...submissionDatesForLab(event).filter(d => !['Completed','Archived'].includes(d.status))
-      .map(d => ({title:event.title, type:d.type, date:d.date}))
-  ]).filter(d => d.date && calendarReminderDue(d.date));
+  const shared = sharedCalendarReminders();
   const panel = $('#addLabReminder')?.closest('.lab-panel');
   if (panel && shared.length) {
     panel.insertAdjacentHTML('beforeend', '<h3>Calendar reminders due today</h3>' +

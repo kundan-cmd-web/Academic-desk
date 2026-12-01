@@ -166,7 +166,22 @@ body.dark .calendar-swatch[data-tone="finished"] { background: #BAC6DA; }
 @media(max-width: 560px){.year-calendar{grid-template-columns:minmax(0,1fr)}}
 
 .lab-section-links { display: grid; grid-template-columns: repeat(4, minmax(0,1fr)); gap: 8px; margin-bottom: 14px; }
-.lab-section-links button { min-height: 42px; overflow-wrap: anywhere; }
+.lab-section-shortcut { display: flex; align-items: center; min-width: 0; min-height: 44px; border-radius: 8px; background: var(--soft); }
+.lab-section-jump { flex: 1; min-width: 0; min-height: 44px; padding: 7px 9px; background: transparent; color: var(--text); font-size: 13px; font-weight: 650; overflow-wrap: anywhere; }
+.lab-section-jump:hover { text-decoration: underline; }
+.lab-section-author { display: block; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; color: var(--muted); font-size: 11px; font-weight: 500; }
+.lab-section-count, .notice-dot { min-width: 20px; padding: 3px 5px; border-radius: 999px; color: #fff; background: #B91C1C; font-size: 11px; font-weight: 700; font-variant-numeric: tabular-nums; line-height: 1.15; text-align: center; }
+.lab-section-count { min-width: 24px; min-height: 24px; margin: 0 8px 0 0; }
+.lab-section-count:hover { background: #991B1B; }
+.lab-section-author[hidden], .lab-section-count[hidden], .notice-dot[hidden] { display: none; }
+.lab-bell { position: relative; padding: 10px; font-size: 17px; line-height: 1; }
+.notice-dot { position: absolute; top: -5px; right: -5px; border: 1px solid var(--panel); }
+.notice-list { display: grid; max-height: 55vh; overflow: auto; margin-top: 12px; }
+.notice-row { display: flex; justify-content: space-between; gap: 12px; text-align: left; background: transparent; color: var(--text); padding: 10px 12px; border-bottom: 1px solid var(--line); overflow-wrap: anywhere; }
+.notice-row > span:first-child { min-width: 0; }
+.notice-row:hover, .notice-row:focus-visible, .notice-row.unread { background: var(--soft); }
+.notice-row small { display: block; color: var(--muted); margin-top: 3px; }
+.notice-unread { color: var(--danger); font-size: 11px; white-space: nowrap; }
 .lab-disclosure { padding-block: 8px; }
 .lab-disclosure summary { cursor: pointer; color: var(--primary); font-weight: 600; padding: 5px 0; }
 .lab-disclosure[open] > summary { margin-bottom: 6px; }
