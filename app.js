@@ -1,9 +1,9 @@
-import{all,put,remove,clear,saveMergedEvent}from'./db.js?v=26.12.01-1';
+import { all, put, remove, saveMergedEvent, isBinned, changePersonalBin, applyPersonalBackup } from './db.js?v=26.12.01-6';
 import { eventSourceUrl, requestGeminiEventDraft, requestGeminiLinkDraft, verifiedScanAdmin } from './image-event-scan.js?v=26.12.01-1';
 import { combineEventDetails, mergePersonalEvents, omitMergedCopies } from './event-merge.js';
 const $=s=>document.querySelector(s),view=$('#view'),today=new Date();today.setHours(0,0,0,0);let events=[],submissions=[],route='lab',month=new Date(today.getFullYear(),today.getMonth(),1),search='',googleClientId=localStorage.getItem('academic-desk-google-client-id')||'',googleTokenClient,deadlineTypeFilter='',deadlineQuickFilter='all',autoDriveSync=localStorage.getItem('academic-desk-auto-drive-sync')==='true',syncTimer;
 const APP_VERSION='Academic Desk v26.12.01';
-const NAV=[['lab','Lab Workspace Dashboard'],['events','All events'],['deadlines','Submission deadlines'],['calendar','Calendar'],['submissions','My submissions'],['notifications','Notifications'],['reports','Reports'],['backup','Data backup & sync'],['settings','Settings']];
+const NAV=[['lab','Lab Workspace Dashboard'],['events','All events'],['deadlines','Submission deadlines'],['calendar','Calendar'],['submissions','My submissions'],['notifications','Notifications'],['reports','Reports'],['bin','Bin'],['backup','Data backup & sync'],['settings','Settings']];
 const EVENT_CATEGORIES = [
   ['conferences', 'Conferences'],
   ['journals', 'Articles'],
@@ -26,7 +26,27 @@ function eventCategory(event) {
 const types=['Abstract submission','Full paper submission','Extended abstract','Registration','Camera-ready submission','Revised paper submission','Payment deadline','Conference date','Journal submission','Special issue deadline'];const stages=['Interested','Research in Progress','Abstract Prepared','Paper Drafting','Submitted','Under Review','Revision Required','Accepted','Camera-Ready Submitted','Completed','Rejected','Withdrawn'];
 const id=()=>crypto.randomUUID(),dateIso=d=>`${d.getFullYear()}-${String(d.getMonth()+1).padStart(2,'0')}-${String(d.getDate()).padStart(2,'0')}`,days=v=>{let [y,m,d]=String(v||'').split('-').map(Number),now=new Date();return Math.round((Date.UTC(y,m-1,d)-Date.UTC(now.getFullYear(),now.getMonth(),now.getDate()))/86400000)},esc=s=>String(s??'').replace(/[&<>'"]/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;',"'":'&#39;','"':'&quot;'}[c]));const fmt=v=>v?new Intl.DateTimeFormat(undefined,{day:'numeric',month:'short',year:'numeric'}).format(new Date(v+'T00:00:00')):'Not set';
 function demo(){let plus=n=>{let d=new Date(today);d.setDate(d.getDate()+n);return dateIso(d)};return[{id:id(),demo:true,title:'DEMO: International AI & Society Conference',type:'Conference',priority:'High',organizer:'Example Academic Network',publication:'Demo proceedings',country:'India',city:'New Delhi',mode:'Hybrid',scope:'International',startDate:plus(32),endDate:plus(34),tags:'Artificial Intelligence, Social Sciences',notes:'Demo record. Verify all information before acting.',deadlines:[{id:id(),type:'Abstract submission',date:plus(5),status:'Pending'},{id:id(),type:'Full paper submission',date:plus(15),status:'Pending'}],createdAt:Date.now(),updatedAt:Date.now()},{id:id(),demo:true,title:'DEMO: Inclusive Education Special Issue',type:'Journal Special Issue',priority:'Medium',organizer:'Example Journal',publication:'Journal of Example Studies',country:'Online',mode:'Online',scope:'International',startDate:'',tags:'Education, Accessibility',notes:'Demo record. No indexing claim is verified.',deadlines:[{id:id(),type:'Journal submission',date:plus(10),status:'Pending'}],createdAt:Date.now(),updatedAt:Date.now()},{id:id(),demo:true,title:'DEMO: Regional Research Methods Workshop',type:'Workshop',priority:'Low',organizer:'Example University',country:'India',city:'Varanasi',mode:'Offline',scope:'National',startDate:plus(21),endDate:plus(21),tags:'Research Methods',notes:'Demo record.',deadlines:[{id:id(),type:'Registration',date:plus(8),status:'Pending'}],createdAt:Date.now(),updatedAt:Date.now()}]}
-async function init(){route=location.hash.slice(1)||'lab';events=omitMergedCopies(await all('events'));if(!events.length&&!localStorage.getItem('academic-desk-demo-dismissed')){events=demo();for(const e of events)await put('events',e)}submissions=await all('submissions');document.title=APP_VERSION;renderNav();bind();render();if('serviceWorker'in navigator)navigator.serviceWorker.register('./service-worker.js');updateConnection();scheduleCloudSync()}
+async function init() {
+  route = location.hash.slice(1) || 'lab';
+  let priorDeletions;
+  try { priorDeletions = JSON.parse(localStorage.getItem('academic-desk-deleted-submissions') || '[]'); } catch {}
+  if (Array.isArray(priorDeletions) && priorDeletions.length) {
+    await applyPersonalBackup({bin:{submissions:priorDeletions.filter(id => typeof id === 'string' && id)
+      .map(id => ({id, purged:true, binUpdatedAt:1}))}});
+  }
+  await reloadPersonalRecords();
+  if (!events.length && !personalBin.events.length && !localStorage.getItem('academic-desk-demo-dismissed')) {
+    events = demo();
+    for (const event of events) await put('events', event);
+  }
+  document.title = APP_VERSION;
+  renderNav();
+  bind();
+  render();
+  if ('serviceWorker' in navigator) navigator.serviceWorker.register('./service-worker.js');
+  updateConnection();
+  scheduleCloudSync();
+}
 function renderNav() {
   const activeRoute = route === 'cfp' ? 'journals' : route;
   const link = ([key, label]) => {
@@ -48,7 +68,7 @@ function render() {
     conferences: () => eventList(event => eventCategory(event) === 'conferences'),
     journals: () => eventList(event => eventCategory(event) === 'journals'),
     others: () => eventList(event => eventCategory(event) === 'others'),
-    deadlines: deadlineList, calendar, submissions: submissionList, notifications, reports, backup, settings,
+    deadlines: deadlineList, calendar, submissions: submissionList, notifications, reports, bin: renderBin, backup, settings,
   };
   (pages[activeRoute] || dashboard)();
 }
@@ -79,7 +99,7 @@ function eventList(fn=()=>true){view.innerHTML=`<div class="toolbar"><input id="
         <td role="cell" data-label="Type">${esc(event.type || ({journals:'Article',conferences:'Conference',others:'Other'})[eventCategory(event)])}</td>
         <td role="cell" data-label="Location">${esc(event.city || event.country || event.mode || 'Not set')}</td>
         <td role="cell" data-label="Next date">${deadline ? `<span class="deadline ${urgency(deadline.date)}">${fmt(deadline.date)}</span><div class="muted">${esc(deadline.type)}</div>` : '—'}</td>
-        <td role="cell">${shared ? '<span class="muted">Lab workspace</span>' : `<div class="actions"><button class="small edit" data-id="${key}">Edit</button><button class="small duplicate" data-id="${key}">Duplicate</button><button class="small danger delete" data-id="${key}">Delete</button></div>`}</td></tr>`;
+        <td role="cell">${shared ? '<span class="muted">Lab workspace</span>' : `<div class="actions"><button class="small edit" data-id="${key}">Edit</button><button class="small duplicate" data-id="${key}">Duplicate</button><button class="small danger delete" data-id="${key}">Move to Bin</button></div>`}</td></tr>`;
     }).join('') || '<tr><td colspan="5" class="empty">No events match this view.</td></tr>';
     $('#eventRows').querySelectorAll('.shared-event-open').forEach(button => button.onclick = () => {
       const record = labState.events.find(event => event.id === button.dataset.id);
@@ -194,6 +214,7 @@ async function saveEvent() {
   value.id ||= id();
   value.demo = false;
   value.createdAt = old?.createdAt || Date.now();
+  if (old?.binUpdatedAt) value.binUpdatedAt = old.binUpdatedAt;
   if (old?.mergedFrom) value.mergedFrom = old.mergedFrom;
   value.updatedAt = Date.now();
   button.disabled = true;
@@ -212,22 +233,78 @@ async function saveEvent() {
   $('#eventDialog').close();
   render();
 }
-function detail(event){let d=(event.deadlines||[]).sort((a,b)=>a.date.localeCompare(b.date));$('#detailContent').innerHTML=`<div class="modal-head"><div><h2>${esc(event.title)}</h2><p class="muted">${esc(event.type)}${event.demo?' · DEMO RECORD':''}</p></div><button type="button" class="icon" data-close="detailDialog">×</button></div><div class="detail-grid">${[['Organizer',event.organizer],['Journal / conference',event.publication],['Location',[event.city,event.country,event.mode].filter(Boolean).join(', ')],['Scope',event.scope],['Dates',event.startDate?fmt(event.startDate)+(event.endDate?' – '+fmt(event.endDate):''):'Not set'],['Indexing',event.indexing],['Tags',event.tags],['Fee',event.fee]].map(([k,v])=>`<div><b>${k}</b>${esc(v||'Not set')}</div>`).join('')}</div><h3>Important dates</h3>${deadlineItems(d.map(x=>({...x,event})).filter(Boolean))}<p style="margin-top:14px">${esc(event.notes||'No notes')}</p><div class="modal-footer"><button class="secondary detail-edit" data-id="${event.id}">Edit event</button><button class="secondary mark-complete" data-id="${event.id}">Mark completed</button>${event.website?`<a class="primary" href="${esc(event.website)}" target="_blank" rel="noopener">Official website</a>`:''}</div>`;$('#detailDialog').showModal()}
-function snapshot(){return{version:1,exportedAt:new Date().toISOString(),events,submissions}}
+function detail(event){let d=(event.deadlines||[]).sort((a,b)=>a.date.localeCompare(b.date));$('#detailContent').innerHTML=`<div class="modal-head"><div><h2>${esc(event.title)}</h2><p class="muted">${esc(event.type)}${event.demo?' · DEMO RECORD':''}</p></div><button type="button" class="icon" data-close="detailDialog">×</button></div><div class="detail-grid">${[['Organizer',event.organizer],['Journal / conference',event.publication],['Location',[event.city,event.country,event.mode].filter(Boolean).join(', ')],['Scope',event.scope],['Dates',event.startDate?fmt(event.startDate)+(event.endDate?' – '+fmt(event.endDate):''):'Not set'],['Indexing',event.indexing],['Tags',event.tags],['Fee',event.fee]].map(([k,v])=>`<div><b>${k}</b>${esc(v||'Not set')}</div>`).join('')}</div><h3>Important dates</h3>${deadlineItems(d.map(x=>({...x,event})).filter(Boolean))}<p style="margin-top:14px">${esc(event.notes||'No notes')}</p><div class="modal-footer"><button class="secondary detail-edit" data-id="${event.id}">Edit event</button><button class="secondary mark-complete" data-id="${event.id}">Mark completed</button><button class="secondary danger delete" data-id="${esc(event.id)}">Move to Bin</button>${event.website?`<a class="primary" href="${esc(event.website)}" target="_blank" rel="noopener">Official website</a>`:''}</div>`;$('#detailDialog').showModal()}
+const personalBin = {events:[], submissions:[]};
+async function snapshot() {
+  const [eventRecords, submissionRecords] = await Promise.all([all('events'), all('submissions')]);
+  return {
+    version:2, exportedAt:new Date().toISOString(),
+    events:omitMergedCopies(eventRecords).filter(record => !isBinned(record)),
+    submissions:submissionRecords.filter(record => !isBinned(record)),
+    bin:{events:eventRecords.filter(isBinned), submissions:submissionRecords.filter(isBinned)},
+  };
+}
+
+async function reloadPersonalRecords() {
+  const data = await snapshot();
+  events = data.events;
+  submissions = data.submissions;
+  personalBin.events = data.bin.events;
+  personalBin.submissions = data.bin.submissions;
+}
+
+async function loadPersonalBackup(data, replace = false) {
+  if (!['events', 'submissions'].every(key => Array.isArray(data?.[key]) &&
+      (data.bin?.[key] === undefined || Array.isArray(data.bin[key])))) {
+    throw Error('The backup is not a valid Academic Desk backup.');
+  }
+  await applyPersonalBackup(data, {replace, excludeDemo:Boolean(localStorage.getItem('academic-desk-demo-dismissed'))});
+  await reloadPersonalRecords();
+}
+
+async function updatePersonalBin(name, recordId, action, button, expectedBinUpdate) {
+  button.disabled = true;
+  try {
+    await changePersonalBin(name, recordId, action, expectedBinUpdate);
+    await reloadPersonalRecords();
+    scheduleCloudSync();
+    if (action === 'move') $('#detailDialog').close();
+    render();
+  } catch (error) {
+    alert(error.message || 'Could not update the Bin.');
+  } finally {
+    button.disabled = false;
+  }
+}
+
 function loadGoogleScript(){return new Promise((resolve,reject)=>{if(window.google?.accounts?.oauth2)return resolve();let script=document.createElement('script');script.src='https://accounts.google.com/gsi/client';script.async=true;script.onload=resolve;script.onerror=()=>reject(Error('Could not load Google sign-in. Check your connection.'));document.head.append(script)})}
 async function googleToken(silent=false){if(!googleClientId)throw Error('Add your Google OAuth client ID in Settings first.');await loadGoogleScript();return new Promise((resolve,reject)=>{googleTokenClient=google.accounts.oauth2.initTokenClient({client_id:googleClientId,scope:'https://www.googleapis.com/auth/drive.appdata',callback:r=>r.error?reject(Error(r.error)):resolve(r.access_token)});googleTokenClient.requestAccessToken({prompt:silent?'':'consent'})})}
 async function googleFailure(response,action){let detail='';try{let body=await response.json();detail=body?.error?.message||''}catch{}throw Error(`${action} failed (${response.status})${detail?`: ${detail}`:''}`)}
 async function driveFile(token){let r=await fetch('https://www.googleapis.com/drive/v3/files?spaces=appDataFolder&q='+encodeURIComponent("name='academic-desk-sync.json'")+'&fields=files(id,name,modifiedTime)',{headers:{Authorization:'Bearer '+token}});if(!r.ok)await googleFailure(r,'Google Drive search');return(await r.json()).files?.[0]}
-async function googleSync(mode){if(!navigator.onLine)return alert('Google Drive sync needs an internet connection. Your local data is unchanged.');try{let token=await googleToken(),file=await driveFile(token);if(mode==='restore'){if(!file)return alert('No Academic Desk backup was found in this Google account.');if(!confirm('Replace local events and submissions with the Drive backup? Export a local JSON backup first if needed.'))return;let r=await fetch('https://www.googleapis.com/drive/v3/files/'+file.id+'?alt=media',{headers:{Authorization:'Bearer '+token}});if(!r.ok)await googleFailure(r,'Google Drive download');let data=await r.json();if(!Array.isArray(data.events)||!Array.isArray(data.submissions))throw Error('The Drive backup is invalid.');await clear('events');await clear('submissions');for(const e of data.events)await put('events',e);for(const s of data.submissions)await put('submissions',s);events=omitMergedCopies(await all('events'));submissions=await all('submissions');alert('Restored from Google Drive.');render();return}let metadata={name:'academic-desk-sync.json',mimeType:'application/json',parents:['appDataFolder']},boundary='academic-desk-'+id(),body=`--${boundary}\r\nContent-Type: application/json; charset=UTF-8\r\n\r\n${JSON.stringify(metadata)}\r\n--${boundary}\r\nContent-Type: application/json\r\n\r\n${JSON.stringify(snapshot())}\r\n--${boundary}--`;let url=file?'https://www.googleapis.com/upload/drive/v3/files/'+file.id+'?uploadType=multipart':'https://www.googleapis.com/upload/drive/v3/files?uploadType=multipart';let r=await fetch(url,{method:file?'PATCH':'POST',headers:{Authorization:'Bearer '+token,'Content-Type':'multipart/related; boundary='+boundary},body});if(!r.ok)await googleFailure(r,'Google Drive upload');localStorage.setItem('academic-desk-last-google-sync',new Date().toISOString());alert('Backup uploaded to Google Drive.')}catch(e){alert(e.message||'Google Drive sync did not finish. Confirm your OAuth client ID, authorized origin, Drive API, and consent-screen data-access scope.')}}
-function exportJson(){let blob=new Blob([JSON.stringify(snapshot(),null,2)],{type:'application/json'});download(blob,'academic-desk-backup.json')}
+function googleSync(mode) { return mergedGoogleSync(mode); }
+async function exportJson() {
+  const blob = new Blob([JSON.stringify(await snapshot(), null, 2)], {type:'application/json'});
+  download(blob,'academic-desk-backup.json');
+}
 function exportIcs(){let lines=['BEGIN:VCALENDAR','VERSION:2.0','PRODID:-//Academic Desk//EN'];events.forEach(e=>{if(!e.startDate)return;lines.push('BEGIN:VEVENT',`UID:${e.id}@academic-desk`,`DTSTART;VALUE=DATE:${e.startDate.replaceAll('-','')}`,`SUMMARY:${e.title.replace(/[\\,;]/g,'\\$&')}`,`DESCRIPTION:${(e.notes||'').replace(/\n/g,'\\n')}`,'END:VEVENT')});lines.push('END:VCALENDAR');download(new Blob([lines.join('\r\n')],{type:'text/calendar'}),'academic-events.ics')}
 function icsDate(value){let m=(value||'').match(/^(\d{4})(\d{2})(\d{2})/);return m?`${m[1]}-${m[2]}-${m[3]}`:''}function unfoldIcs(text){return text.replace(/\r?\n[ \t]/g,'').split(/\r?\n/)}function unescapeIcs(value=''){return value.replace(/\\n/g,'\n').replace(/\\([,;\\])/g,'$1')}
 function importIcs(){let input=document.createElement('input');input.type='file';input.accept='.ics,text/calendar';input.onchange=async()=>{let file=input.files?.[0];if(!file)return;try{let lines=unfoldIcs(await file.text()),records=[],current=null;for(const line of lines){if(line==='BEGIN:VEVENT'){current={}}else if(line==='END:VEVENT'){if(current?.SUMMARY&&current.DTSTART)records.push(current);current=null}else if(current){let i=line.indexOf(':');if(i>0){let key=line.slice(0,i).split(';')[0],value=line.slice(i+1);current[key]=value}}}if(!records.length)return alert('No calendar events were found in this ICS file.');let added=0,skipped=0;for(const r of records){let title=unescapeIcs(r.SUMMARY),startDate=icsDate(r.DTSTART),endDate=icsDate(r.DTEND)||startDate;if(events.some(e=>e.title===title&&e.startDate===startDate)){skipped++;continue}let event={id:id(),title,type:'Other',priority:'Medium',organizer:'Imported from ICS',publication:'',country:'',city:'',mode:'Offline',scope:'National',startDate,endDate,website:'',registrationUrl:'',cfpUrl:'',indexing:'Not specified',fee:'',tags:'Imported calendar',notes:unescapeIcs(r.DESCRIPTION||''),deadlines:[{id:id(),type:'Conference date',date:startDate,status:'Pending'}],createdAt:Date.now(),updatedAt:Date.now(),demo:false};events.push(event);await put('events',event);added++}alert(`Imported ${added} event${added===1?'':'s'}${skipped?`; skipped ${skipped} duplicate${skipped===1?'':'s'}`:''}.`);render()}catch{alert('This file could not be read as an ICS calendar.')}};input.click()}
 function download(blob,name){let a=document.createElement('a');a.href=URL.createObjectURL(blob);a.download=name;a.click();setTimeout(()=>URL.revokeObjectURL(a.href),200)}
-async function restore(){let file=$('#backupFile').files[0];if(!file)return $('#importMessage').textContent='Select a backup file first.';try{let data=JSON.parse(await file.text());if(!Array.isArray(data.events)||!Array.isArray(data.submissions))throw Error();for(const e of data.events)await put('events',e);for(const s of data.submissions)await put('submissions',s);events=omitMergedCopies(await all('events'));submissions=await all('submissions');$('#importDialog').close();render()}catch{$('#importMessage').textContent='This file is not a valid Academic Desk backup.'}}
+async function restore() {
+  const file = $('#backupFile').files[0];
+  if (!file) return $('#importMessage').textContent = 'Select a backup file first.';
+  try {
+    await loadPersonalBackup(JSON.parse(await file.text()));
+    $('#importDialog').close();
+    scheduleCloudSync();
+    render();
+  } catch (error) {
+    $('#importMessage').textContent = error.message || 'Could not restore this backup.';
+  }
+}
 function toggleTheme(){document.body.classList.toggle('dark');localStorage.setItem('academic-desk-theme',document.body.classList.contains('dark')?'dark':'light')}
 function updateConnectionOnline(){let on=navigator.onLine;$('#connection').textContent=on?'Online · local data saved':'Offline · local data saved';$('#connection').className='connection '+(on?'online':'offline');$('#syncText').textContent=on?'Online. Cloud sync needs a configured server.':'Offline mode. All core tools stay available.'}
-function bind(){window.addEventListener('hashchange',()=>{route=location.hash.slice(1)||'lab';render()});window.addEventListener('online',updateConnection);window.addEventListener('offline',updateConnection);$('#quickAdd').onclick=()=>openEvent();$('#themeToggle').onclick=toggleTheme;$('#menuButton').onclick=()=>$('.sidebar').classList.toggle('open');$('#globalSearch').oninput = event => {
+function bind(){window.addEventListener('hashchange',()=>{route=location.hash.slice(1)||'lab';render()});window.addEventListener('online',()=>{updateConnection();scheduleCloudSync()});window.addEventListener('offline',updateConnection);$('#quickAdd').onclick=()=>openEvent();$('#themeToggle').onclick=toggleTheme;$('#menuButton').onclick=()=>$('.sidebar').classList.toggle('open');$('#globalSearch').oninput = event => {
     search = event.target.value;
     if (eventListRoutes.has(route)) {
       const query = $('#pageSearch');
@@ -235,18 +312,71 @@ function bind(){window.addEventListener('hashchange',()=>{route=location.hash.sl
     } else {
       location.hash = 'events';
     }
-  };document.addEventListener('click',async e=>{let c=e.target.closest('[data-close]');if(c)$('#'+c.dataset.close).close();let go=e.target.closest('[data-go]');if(go){route=go.dataset.go;location.hash=route}let dash=e.target.closest('[data-dashboard-filter]');if(dash){let [target,value]=dash.dataset.dashboardFilter.split(':');route=target;if(target==='deadlines'){deadlineTypeFilter=value==='week'||value==='overdue'?'':value;deadlineQuickFilter=value==='week'?'week':value==='overdue'?'overdue':'all'}else{search=value==='completed'?'':value||''}location.hash=route;render()}let edit=e.target.closest('.edit,.detail-edit');if(edit){let x=events.find(q=>q.id===edit.dataset.id);if(x){$('#detailDialog').close();openEvent(x)}}let dup=e.target.closest('.duplicate');if(dup){let x=events.find(q=>q.id===dup.dataset.id);if(x){let copy=structuredClone(x);copy.id='';copy.title+=' (copy)';openEvent(copy)}}let del=e.target.closest('.delete');if(del&&confirm('Delete this event and its deadlines?')){await remove('events',del.dataset.id);events=events.filter(q=>q.id!==del.dataset.id);render()}let op=e.target.closest('.event-open,.deadline-open,.calendar-open');if(op){let eventId=op.dataset.id||op.dataset.eventId;let x=events.find(q=>q.id===eventId);if(x)detail(x)}let complete=e.target.closest('.mark-complete');if(complete){let x=events.find(q=>q.id===complete.dataset.id);x.deadlines.forEach(d=>d.status='Completed');x.updatedAt=Date.now();await put('events',x);$('#detailDialog').close();render()}let rm=e.target.closest('.remove-deadline');if(rm)rm.parentElement.remove()});$('#addDeadline').onclick=()=>$('#deadlineFields').insertAdjacentHTML('beforeend',deadlineRow());$('#eventForm').addEventListener('submit',e=>{e.preventDefault();saveEvent()});$('#restoreBackup').onclick=restore;if(localStorage.getItem('academic-desk-theme')==='dark')document.body.classList.add('dark')}
+  };document.addEventListener('click',async e=>{let c=e.target.closest('[data-close]');if(c)$('#'+c.dataset.close).close();let go=e.target.closest('[data-go]');if(go){route=go.dataset.go;location.hash=route}let dash=e.target.closest('[data-dashboard-filter]');if(dash){let [target,value]=dash.dataset.dashboardFilter.split(':');route=target;if(target==='deadlines'){deadlineTypeFilter=value==='week'||value==='overdue'?'':value;deadlineQuickFilter=value==='week'?'week':value==='overdue'?'overdue':'all'}else{search=value==='completed'?'':value||''}location.hash=route;render()}let edit=e.target.closest('.edit,.detail-edit');if(edit){let x=events.find(q=>q.id===edit.dataset.id);if(x){$('#detailDialog').close();openEvent(x)}}let dup=e.target.closest('.duplicate');if(dup){let x=events.find(q=>q.id===dup.dataset.id);if(x){let copy=structuredClone(x);copy.id='';copy.title+=' (copy)';openEvent(copy)}}let del=e.target.closest('.delete');if(del)await updatePersonalBin('events',del.dataset.id,'move',del);let op=e.target.closest('.event-open,.deadline-open,.calendar-open');if(op){let eventId=op.dataset.id||op.dataset.eventId;let x=events.find(q=>q.id===eventId);if(x)detail(x)}let complete=e.target.closest('.mark-complete');if(complete){let x=events.find(q=>q.id===complete.dataset.id);x.deadlines.forEach(d=>d.status='Completed');x.updatedAt=Date.now();await put('events',x);$('#detailDialog').close();render()}let rm=e.target.closest('.remove-deadline');if(rm)rm.parentElement.remove()});$('#addDeadline').onclick=()=>$('#deadlineFields').insertAdjacentHTML('beforeend',deadlineRow());$('#eventForm').addEventListener('submit',e=>{e.preventDefault();saveEvent()});$('#restoreBackup').onclick=restore;if(localStorage.getItem('academic-desk-theme')==='dark')document.body.classList.add('dark')}
 // Hybrid operation: IndexedDB handles offline use; Drive sync is optional when online.
-function mergeRecords(local=[],remote=[]){let byId=new Map();for(const record of [...remote,...local]){let prior=byId.get(record.id);if(!prior||(record.updatedAt||record.updated||0)>=(prior.updatedAt||prior.updated||0))byId.set(record.id,record)}return [...byId.values()]}
-function scheduleCloudSync(){if(!autoDriveSync||!googleClientId||!navigator.onLine)return;clearTimeout(syncTimer);syncTimer=setTimeout(()=>mergedGoogleSync('sync',true),1200)}
-async function mergedGoogleSync(mode='sync',silent=false){if(!navigator.onLine){if(!silent)alert('Google Drive sync needs an internet connection. Your local data is unchanged.');return}try{let token=await googleToken(silent),file=await driveFile(token),remote={events:[],submissions:[]};if(file){let downloadResponse=await fetch('https://www.googleapis.com/drive/v3/files/'+file.id+'?alt=media',{headers:{Authorization:'Bearer '+token}});if(!downloadResponse.ok)await googleFailure(downloadResponse,'Google Drive download');remote=await downloadResponse.json();if(!Array.isArray(remote.events)||!Array.isArray(remote.submissions))throw Error('The Drive backup is invalid.')}if(mode==='restore'){if(!file){if(!silent)alert('No Academic Desk backup was found in this Google account.');return}if(!confirm('Replace local events and submissions with the Drive backup? Export a local JSON backup first if needed.'))return;await clear('events');await clear('submissions');for(const e of remote.events)await put('events',e);for(const s of remote.submissions)await put('submissions',s);events=omitMergedCopies(remote.events);submissions=remote.submissions;if(!silent)alert('Restored from Google Drive.');render();return}let combined={events:omitMergedCopies(mergeRecords(events,remote.events)),submissions:mergeRecords(submissions,remote.submissions)};events=combined.events;submissions=combined.submissions;for(const e of events)await put('events',e);for(const s of submissions)await put('submissions',s);let metadata={name:'academic-desk-sync.json',mimeType:'application/json',parents:['appDataFolder']},boundary='academic-desk-'+id(),body=`--${boundary}\r\nContent-Type: application/json; charset=UTF-8\r\n\r\n${JSON.stringify(metadata)}\r\n--${boundary}\r\nContent-Type: application/json\r\n\r\n${JSON.stringify({version:1,exportedAt:new Date().toISOString(),...combined})}\r\n--${boundary}--`,url=file?'https://www.googleapis.com/upload/drive/v3/files/'+file.id+'?uploadType=multipart':'https://www.googleapis.com/upload/drive/v3/files?uploadType=multipart',uploadResponse=await fetch(url,{method:file?'PATCH':'POST',headers:{Authorization:'Bearer '+token,'Content-Type':'multipart/related; boundary='+boundary},body});if(!uploadResponse.ok)await googleFailure(uploadResponse,'Google Drive upload');localStorage.setItem('academic-desk-last-google-sync',new Date().toISOString());if(!silent)alert(mode==='sync'?'Devices synchronized with Google Drive.':'Backup uploaded to Google Drive.');render()}catch(e){if(!silent)alert(e.message||'Google Drive sync did not finish. Confirm your OAuth client ID, authorized origin, Drive API, and consent-screen data-access scope.')}}
+let driveSyncQueue = Promise.resolve();
+function scheduleCloudSync() {
+  if (!autoDriveSync || !googleClientId || !navigator.onLine) return;
+  clearTimeout(syncTimer);
+  syncTimer = setTimeout(() => mergedGoogleSync('sync', true), 1200);
+}
+function mergedGoogleSync(mode = 'sync', silent = false) {
+  driveSyncQueue = driveSyncQueue.then(() => syncPersonalBackup(mode, silent));
+  return driveSyncQueue;
+}
+async function syncPersonalBackup(mode, silent) {
+  if (!navigator.onLine) {
+    if (!silent) alert('Google Drive sync needs an internet connection.');
+    return;
+  }
+  try {
+    const token = await googleToken(silent);
+    const file = await driveFile(token);
+    const headers = {Authorization:'Bearer ' + token};
+    if (mode === 'restore' && !file) {
+      if (!silent) alert('No Academic Desk backup was found in this Google account.');
+      return;
+    }
+    if (file) {
+      const response = await fetch('https://www.googleapis.com/drive/v3/files/' + file.id + '?alt=media', {headers});
+      if (!response.ok) await googleFailure(response, 'Google Drive download');
+      const remote = await response.json();
+      if (mode === 'restore' && !confirm('Replace local events and submissions with the Drive backup? Items in the Bin are kept.')) return;
+      await loadPersonalBackup(remote, mode === 'restore');
+    }
+    if (mode !== 'restore') {
+      const metadata = {name:'academic-desk-sync.json', mimeType:'application/json'};
+      if (!file) metadata.parents = ['appDataFolder'];
+      const boundary = 'academic-desk-' + id();
+      const body = ['--' + boundary, 'Content-Type: application/json; charset=UTF-8', '', JSON.stringify(metadata),
+        '--' + boundary, 'Content-Type: application/json; charset=UTF-8', '', JSON.stringify(await snapshot()),
+        '--' + boundary + '--'].join('\r\n');
+      const url = 'https://www.googleapis.com/upload/drive/v3/files' + (file ? '/' + file.id : '') + '?uploadType=multipart';
+      const response = await fetch(url,{method:file ? 'PATCH' : 'POST',headers:{...headers,'Content-Type':'multipart/related; boundary=' + boundary},body});
+      if (!response.ok) await googleFailure(response,'Google Drive upload');
+      localStorage.setItem('academic-desk-last-google-sync',new Date().toISOString());
+    }
+    if (!silent) alert(mode === 'restore' ? 'Restored from Google Drive.' : 'Devices synchronized with Google Drive.');
+    render();
+  } catch (error) {
+    if (!silent) alert(error.message || 'Google Drive sync did not finish.');
+    console.error('Google Drive sync:', error);
+  }
+}
 function backup(){return backupOnline()}
 function settings(){settingsOnline();let connect=$('#connectDrive');if(connect)connect.onclick=()=>mergedGoogleSync('sync')}
 function updateConnection(){let online=navigator.onLine;$('#connection').textContent=online?'Online · local data saved':'Offline · local data saved';$('#connection').className='connection '+(online?'online':'offline');$('#syncText').textContent=online?'Personal events stay on this device unless shared or synced.':'Offline mode. All core tools stay available locally.'}
 let baseBackup=backup;backup=()=>{baseBackup();let button=document.createElement('button');button.className='secondary';button.textContent='Recover from Google Drive';button.title='Merge a Drive backup with local data without replacing local records';button.onclick=()=>mergedGoogleSync('sync');$('#restoreDrive').before(button)}
-let deletedSubmissionIds=JSON.parse(localStorage.getItem('academic-desk-deleted-submissions')||'[]'),baseMergeRecords=mergeRecords;mergeRecords=(local,remote)=>baseMergeRecords(local,remote).filter(record=>!deletedSubmissionIds.includes(record.id));let baseSubmissionList=submissionList;submissionList=()=>{baseSubmissionList();document.querySelectorAll('.submission-delete').forEach(button=>{button.onclick=async()=>{if(!confirm('Delete this submission?'))return;let submissionId=button.dataset.id;deletedSubmissionIds=[...new Set([...deletedSubmissionIds,submissionId])];localStorage.setItem('academic-desk-deleted-submissions',JSON.stringify(deletedSubmissionIds));await remove('submissions',submissionId);submissions=submissions.filter(x=>x.id!==submissionId);scheduleCloudSync();render()}});document.querySelectorAll('.stage-select').forEach(select=>{let edit=document.createElement('button');edit.className='small submission-edit';edit.textContent='Edit';edit.onclick=async()=>{let submission=submissions.find(x=>x.id===select.dataset.id),title=prompt('Manuscript title',submission.title);if(title===null||!title.trim())return;let eventTitle=prompt('Related conference or journal (optional)',submission.eventTitle||'');if(eventTitle===null)return;submission.title=title.trim();submission.eventTitle=eventTitle.trim();submission.updated=dateIso(new Date());submission.updatedAt=Date.now();await put('submissions',submission);scheduleCloudSync();render()};select.parentElement.append(edit)})}
+let baseSubmissionList = submissionList;
+submissionList = () => {
+  baseSubmissionList();
+  document.querySelectorAll('.submission-delete').forEach(button => {
+    button.textContent = 'Move to Bin';
+    button.onclick = () => updatePersonalBin('submissions', button.dataset.id, 'move', button);
+  });
+  document.querySelectorAll('.stage-select').forEach(select=>{let edit=document.createElement('button');edit.className='small submission-edit';edit.textContent='Edit';edit.onclick=async()=>{let submission=submissions.find(x=>x.id===select.dataset.id),title=prompt('Manuscript title',submission.title);if(title===null||!title.trim())return;let eventTitle=prompt('Related conference or journal (optional)',submission.eventTitle||'');if(eventTitle===null)return;submission.title=title.trim();submission.eventTitle=eventTitle.trim();submission.updated=dateIso(new Date());submission.updatedAt=Date.now();await put('submissions',submission);scheduleCloudSync();render()};select.parentElement.append(edit)})}
 function loadOcr(){return new Promise((resolve,reject)=>{if(window.Tesseract)return resolve(window.Tesseract);let script=document.createElement('script');script.src='https://cdn.jsdelivr.net/npm/tesseract.js@5/dist/tesseract.min.js';script.onload=()=>resolve(window.Tesseract);script.onerror=()=>reject(Error('OCR could not load. Connect once to the internet, then try again.'));document.head.append(script)})}let baseDashboard=dashboard;dashboard=()=>{baseDashboard();let tools=$('.dashboard-tools');if(tools){let button=document.createElement('button');button.className='secondary';button.textContent='Scan image';button.onclick=scanImage;tools.prepend(button)}};let visualPolish=document.createElement('style');visualPolish.textContent='.dashboard-tools{justify-content:flex-end}.panel,.card{transition:transform .18s ease,box-shadow .18s ease}.card:hover,.panel:hover{box-shadow:0 12px 30px #173ea51c}.dashboard-tools button{white-space:nowrap}@media(max-width:560px){.dashboard-tools{justify-content:stretch}.dashboard-tools button{flex:1}}';document.head.append(visualPolish)
-const driveFetch=window.fetch.bind(window);window.fetch=(input,init={})=>{let url=typeof input==='string'?input:input?.url;if(init.method==='PATCH'&&url?.includes('/upload/drive/v3/files/')&&typeof init.body==='string')init={...init,body:init.body.replace(/,"parents":\["appDataFolder"\]/,'')};return driveFetch(input,init)}
+
 // Shared Lab Workspace. Personal events remain only in IndexedDB; these records
 // live in Firestore and are available to every invited browser session.
 let baseRender=render,labSdk,labUser,labAdmin=localStorage.getItem('academic-desk-lab-admin')==='true',labState={members:[],events:[],updates:[],announcements:[],reminders:[]},labUnsubscribers=[];
@@ -274,18 +404,123 @@ function loadLabSdk() {
 }
 async function initializeLabSdk(){let config=await import('./lab-config.js');if(!config.labFirebaseConfig.apiKey||!config.labFirebaseConfig.appId)throw Error('The shared workspace is being configured. Please refresh in a minute.');let [app,auth,store]=await Promise.all([import('https://www.gstatic.com/firebasejs/10.13.2/firebase-app.js'),import('https://www.gstatic.com/firebasejs/10.13.2/firebase-auth.js'),import('https://www.gstatic.com/firebasejs/10.13.2/firebase-firestore.js')]);let firebase=app.initializeApp(config.labFirebaseConfig),database=store.initializeFirestore(firebase,{localCache:store.persistentLocalCache({tabManager:store.persistentMultipleTabManager()})});let identity=auth.getAuth(firebase);await identity.authStateReady();labUser=identity.currentUser;labSdk={...store,db:database,auth:identity,authApi:auth};return labSdk}
 function labWorkspace(){view.innerHTML='<section class="panel"><h2>Shared Lab Workspace</h2><p class="muted">Connecting your guest workspace…</p></section>';startLab().catch(error=>{if(route!=='lab')return;view.innerHTML=`<section class="panel"><h2>Shared Lab Workspace</h2><p class="muted">${labEsc(error.message||'The workspace is unavailable while offline.')}</p><button class="secondary" id="retryLab">Retry</button></section>`;$('#retryLab').onclick=()=>labWorkspace()})}
-async function startLab(){let sdk=await loadLabSdk();if(!labUser)throw Error('Sign in with your linked lab account.');let {db,doc,getDoc,setDoc,onSnapshot,collection}=sdk,memberRef=doc(db,'labMembers',labUser.uid),member=await getDoc(memberRef);if(!member.exists())throw Error('This account is not on the lab roster.');let admin=await getDoc(doc(db,'labSettings','admin'));labAdmin=admin.exists()&&admin.data().uid===labUser.uid;localStorage.setItem('academic-desk-lab-admin',String(labAdmin));labState.adminUnclaimed=!admin.exists();labUnsubscribers.forEach(stop=>stop());labUnsubscribers=[];let watch=(name,path)=>labUnsubscribers.push(onSnapshot(collection(db,path),snap=>{labState[name]=snap.docs.map(d=>({...d.data(),id:d.id}));if(name==='events'&&eventListRoutes.has(route))refreshEventList?.();paintLab()},error=>{console.error('Shared workspace sync:',error);labState.syncError='Shared data could not be loaded: '+error.message;paintLab()}));watch('members','labMembers');watch('events','labEvents');watch('updates','labUpdates');watch('announcements','labAnnouncements');watch('reminders','labReminders');paintLab()}
+async function startLab() {
+  const sdk = await loadLabSdk();
+  if (!labUser) throw Error('Sign in with your linked lab account.');
+  const {db, doc, getDoc, onSnapshot, collection} = sdk;
+  const member = await getDoc(doc(db,'labMembers',labUser.uid));
+  if (!member.exists()) throw Error('This account is not on the lab roster.');
+  const admin = await getDoc(doc(db,'labSettings','admin'));
+  labAdmin = admin.exists() && admin.data().uid === labUser.uid;
+  localStorage.setItem('academic-desk-lab-admin', String(labAdmin));
+  labState.adminUnclaimed = !admin.exists();
+  labUnsubscribers.forEach(stop => stop());
+  labUnsubscribers = [];
+  const watch = (name, path) => labUnsubscribers.push(onSnapshot(collection(db,path), snapshot => {
+    const records = snapshot.docs.map(item => ({...item.data(), id:item.id}));
+    labState[name] = records.filter(record => !record.bin);
+    if (name !== 'members') labBin[name] = records.filter(record => record.bin);
+    if (name === 'events' && eventListRoutes.has(route)) refreshEventList?.();
+    if (route === 'bin') renderBin();
+    paintLab();
+  }, error => {
+    console.error('Shared workspace sync:', error);
+    labState.syncError = 'Shared data could not be loaded: ' + error.message;
+    if (route === 'bin') renderBin();
+    paintLab();
+  }));
+  watch('members','labMembers');
+  labSections.forEach(section => watch(section.records, section.collection));
+  if (route === 'bin') renderBin();
+  paintLab();
+}
 function labCard(title, body, action = '', id = '') {
   return '<section class="panel lab-panel"' + (id ? ' id="' + id + '"' : '') +
     '><div class="section-head"><h2 tabindex="-1">' + title + '</h2>' + action + '</div>' + body + '</section>';
 }
 
 const labSections = [
-  {id:'lab-common-calendar', title:'Common calendar', records:'events', type:'event', actionId:'addLabEvent', action:'+ Add event', empty:'No shared events yet.'},
-  {id:'lab-upcoming-reminders', title:'Upcoming reminders', records:'reminders', type:'reminder', actionId:'addLabReminder', action:'+ Add reminder', empty:'No shared reminders yet.'},
-  {id:'lab-announcements', title:'Lab announcements', records:'announcements', type:'announcement', actionId:'addLabAnnouncement', action:'+ Announce', empty:'No announcements yet.'},
-  {id:'lab-research-activity', title:'Research activity', records:'updates', type:'update', actionId:'addLabUpdate', action:'+ Add update', empty:'No activity updates yet.'},
+  {id:'lab-common-calendar', title:'Common calendar', records:'events', collection:'labEvents', type:'event', itemLabel:'Event', actionId:'addLabEvent', action:'+ Add event', empty:'No shared events yet.'},
+  {id:'lab-upcoming-reminders', title:'Upcoming reminders', records:'reminders', collection:'labReminders', type:'reminder', itemLabel:'Reminder', actionId:'addLabReminder', action:'+ Add reminder', empty:'No shared reminders yet.'},
+  {id:'lab-announcements', title:'Lab announcements', records:'announcements', collection:'labAnnouncements', type:'announcement', itemLabel:'Announcement', actionId:'addLabAnnouncement', action:'+ Announce', empty:'No announcements yet.'},
+  {id:'lab-research-activity', title:'Research activity', records:'updates', collection:'labUpdates', type:'update', itemLabel:'Research update', actionId:'addLabUpdate', action:'+ Add update', empty:'No activity updates yet.'},
 ];
+const labBin = {events:[], reminders:[], announcements:[], updates:[]};
+
+function canManageLabRecord(record) {
+  return Boolean(labUser && (labAdmin || record.authorId === labUser.uid));
+}
+
+async function moveSharedToBin(kind, recordId, button) {
+  const section = labSections.find(section => section.type === kind);
+  const record = labState[section.records].find(item => item.id === recordId);
+  if (!record || !canManageLabRecord(record)) return;
+  button.disabled = true;
+  try {
+    await labSdk.updateDoc(labSdk.doc(labSdk.db, section.collection, recordId), {
+      bin:{id:id(), deletedAt:Date.now(), deletedBy:labUser.uid},
+    });
+  } catch (error) {
+    alert(error.message || 'Could not move the shared item to the Bin.');
+  } finally {
+    button.disabled = false;
+  }
+}
+
+async function resolveSharedBin(entry, action, button) {
+  if (!navigator.onLine) return alert('Connect to the internet to update a shared item in the Bin.');
+  button.disabled = true;
+  try {
+    const {db, doc, runTransaction, deleteField} = labSdk;
+    const ref = doc(db, entry.collection, entry.record.id);
+    await runTransaction(db, async transaction => {
+      const current = await transaction.get(ref);
+      const item = current.data();
+      if (!item || item.bin?.id !== entry.record.bin.id || !canManageLabRecord(item)) {
+        throw Error('This item has changed. Refresh the Bin and try again.');
+      }
+      if (action === 'purge') transaction.delete(ref);
+      else transaction.update(ref, {bin:deleteField(), updatedAt:Date.now()});
+    });
+  } catch (error) {
+    alert(error.message || 'Could not update the shared Bin.');
+  } finally {
+    button.disabled = false;
+  }
+}
+
+function renderBin() {
+  const personal = [
+    ...personalBin.events.filter(record => !record.purged).map(record => ({record, name:'events', label:'Event'})),
+    ...personalBin.submissions.filter(record => !record.purged).map(record => ({record, name:'submissions', label:'Submission'})),
+  ];
+  const shared = labSections.flatMap(section => labBin[section.records].filter(canManageLabRecord)
+    .map(record => ({record, collection:section.collection, label:section.itemLabel})));
+  const deletedAt = entry => entry.record.deletedAt || entry.record.bin?.deletedAt;
+  const list = (entries, empty) => entries.sort((a, b) => deletedAt(b) - deletedAt(a))
+    .map(entry => `<div class="lab-item"><div class="lab-item-content"><b>${esc(entry.record.title || entry.record.text || 'Untitled')}</b>
+      <p class="muted">${entry.label} · ${esc(new Date(deletedAt(entry)).toLocaleDateString())}</p></div>
+      <div class="actions"><button type="button" class="secondary" data-bin-action="restore">Restore</button>
+      <button type="button" class="secondary danger" data-bin-action="purge">Permanently delete</button></div></div>`).join('') || `<p class="empty">${empty}</p>`;
+  const personalEmpty = 'No personal items in the Bin.';
+  const sharedEmpty = labUnsubscribers.length ? 'No shared items you can manage are in the Bin.' : 'Open the <a href="#lab">Lab Workspace Dashboard</a> to connect to the shared Bin.';
+  view.innerHTML = `<div class="grid"><section class="panel bin-panel" id="personalBin"><h2>Personal Bin</h2>
+    ${list(personal, personalEmpty)}</section><section class="panel bin-panel" id="sharedBin"><h2>Shared lab Bin</h2>
+    <p class="muted">Owners and administrators can manage deleted lab items while online.</p>${list(shared, sharedEmpty)}</section></div>`;
+  const bindRows = (entries, selector) => {
+    view.querySelectorAll(selector + ' .lab-item').forEach((row, index) => {
+      const entry = entries[index];
+      row.querySelectorAll('[data-bin-action]').forEach(button => button.onclick = () => {
+        const action = button.dataset.binAction;
+        if (action === 'purge' && !confirm('Permanently delete “' + (entry.record.title || entry.record.text || 'Untitled') + '”? This cannot be undone.')) return;
+        if (entry.collection) resolveSharedBin(entry, action, button);
+        else updatePersonalBin(entry.name, entry.record.id, action, button, entry.record.binUpdatedAt);
+      });
+    });
+  };
+  bindRows(personal, '#personalBin');
+  bindRows(shared, '#sharedBin');
+}
 const openLabDisclosures = new Set();
 
 function labDisclosure(key, label, body) {
@@ -349,9 +584,9 @@ function labRecordRow(record, kind) {
   const description = esc(record.description || record.note || record.date || record.dueDate || '');
   const key = esc(record.id);
   const details = kind === 'event' ? '<button class="small lab-details" data-id="' + key + '">Details</button>' : '';
-  const edit = labAdmin || record.authorId === labUser.uid
+  const edit = canManageLabRecord(record)
     ? '<button class="small lab-edit" data-kind="' + kind + '" data-id="' + key + '">Edit</button>' +
-      '<button class="small danger lab-delete" data-kind="' + kind + '" data-id="' + key + '">Delete</button>' : '';
+      '<button class="small danger lab-delete" data-kind="' + kind + '" data-id="' + key + '">Move to Bin</button>' : '';
   return '<div class="lab-item"><div class="lab-item-content"><b>' + title + '</b>' + (description ? '<p class="muted">' + description + '</p>' : '') +
     labAuthorBadge(record.authorId, record.authorName) +
     '</div>' + (details || edit ? '<div class="actions">' + details + edit + '</div>' : '') + '</div>';
@@ -409,11 +644,11 @@ function paintLab() {
     if (record) showSharedDetails(record);
   });
 }
-function bindLabControls(){let sdk=labSdk,{db,doc,setDoc,addDoc,collection,deleteDoc,updateDoc}=sdk;$('#saveLabName').onclick=async()=>{let displayName=$('#labName').value.trim();if(!displayName)return;localStorage.setItem('academic-desk-lab-name',displayName);await setDoc(doc(db,'labMembers',labUser.uid),{displayName,updatedAt:Date.now()},{merge:true})};let claim=$('#claimLabAdmin');if(claim)claim.onclick=async()=>{await setDoc(doc(db,'labSettings','admin'),{uid:labUser.uid,claimedAt:Date.now()});labAdmin=true;localStorage.setItem('academic-desk-lab-admin','true');labState.adminUnclaimed=false;renderNav();paintLab()};$('#addLabEvent').onclick=()=>labAdd('labEvents','Shared event title','Date (YYYY-MM-DD)','date');$('#addLabReminder').onclick=()=>labAdd('labReminders','Reminder title','Due date (YYYY-MM-DD)','dueDate');$('#addLabAnnouncement').onclick=()=>labAdd('labAnnouncements','Announcement','Details','description');$('#addLabUpdate').onclick=()=>labAdd('labUpdates','Research activity','Details','description');document.querySelectorAll('.lab-edit').forEach(button=>button.onclick=()=>labEdit(button.dataset.kind,button.dataset.id));document.querySelectorAll('.lab-delete').forEach(button=>button.onclick=async()=>{if(confirm('Delete this shared record for all lab members?'))await deleteDoc(doc(db,'lab'+button.dataset.kind[0].toUpperCase()+button.dataset.kind.slice(1)+'s',button.dataset.id))});document.querySelectorAll('.save-member').forEach(button=>button.onclick=async()=>{let displayName=document.querySelector(`[data-member-name="${button.dataset.id}"]`).value.trim();if(displayName)await updateDoc(doc(db,'labMembers',button.dataset.id),{displayName,updatedAt:Date.now()})});document.querySelectorAll('.delete-member').forEach(button=>button.onclick=async()=>{if(confirm('Remove this guest from the lab workspace? Their shared records remain available for review.'))await deleteDoc(doc(db,'labMembers',button.dataset.id))})}
+function bindLabControls(){let sdk=labSdk,{db,doc,setDoc,addDoc,collection,deleteDoc,updateDoc}=sdk;$('#saveLabName').onclick=async()=>{let displayName=$('#labName').value.trim();if(!displayName)return;localStorage.setItem('academic-desk-lab-name',displayName);await setDoc(doc(db,'labMembers',labUser.uid),{displayName,updatedAt:Date.now()},{merge:true})};let claim=$('#claimLabAdmin');if(claim)claim.onclick=async()=>{await setDoc(doc(db,'labSettings','admin'),{uid:labUser.uid,claimedAt:Date.now()});labAdmin=true;localStorage.setItem('academic-desk-lab-admin','true');labState.adminUnclaimed=false;renderNav();paintLab()};$('#addLabEvent').onclick=()=>labAdd('labEvents','Shared event title','Date (YYYY-MM-DD)','date');$('#addLabReminder').onclick=()=>labAdd('labReminders','Reminder title','Due date (YYYY-MM-DD)','dueDate');$('#addLabAnnouncement').onclick=()=>labAdd('labAnnouncements','Announcement','Details','description');$('#addLabUpdate').onclick=()=>labAdd('labUpdates','Research activity','Details','description');document.querySelectorAll('.lab-edit').forEach(button=>button.onclick=()=>labEdit(button.dataset.kind,button.dataset.id));document.querySelectorAll('.lab-delete').forEach(button=>button.onclick=()=>moveSharedToBin(button.dataset.kind,button.dataset.id,button));document.querySelectorAll('.save-member').forEach(button=>button.onclick=async()=>{let displayName=document.querySelector(`[data-member-name="${button.dataset.id}"]`).value.trim();if(displayName)await updateDoc(doc(db,'labMembers',button.dataset.id),{displayName,updatedAt:Date.now()})});document.querySelectorAll('.delete-member').forEach(button=>button.onclick=async()=>{if(confirm('Remove this guest from the lab workspace? Their shared records remain available for review.'))await deleteDoc(doc(db,'labMembers',button.dataset.id))})}
 async function labEdit(kind,recordId){let map={event:['events','labEvents','date','Date (YYYY-MM-DD)'],reminder:['reminders','labReminders','dueDate','Due date (YYYY-MM-DD)'],announcement:['announcements','labAnnouncements','description','Details'],update:['updates','labUpdates','description','Details']}[kind],record=labState[map[0]].find(x=>x.id===recordId);if(!record)return;let title=prompt('Title',record.title||'');if(!title?.trim())return;let value=prompt(map[3],record[map[2]]||'');if(value===null)return;await labSdk.updateDoc(labSdk.doc(labSdk.db,map[1],recordId),{title:title.trim(),[map[2]]:value.trim(),updatedAt:Date.now()})}
 async function labAdd(path,titleLabel,valueLabel,valueKey){let title=prompt(titleLabel);if(!title?.trim())return;let value=prompt(valueLabel);if(value===null)return;await labSdk.addDoc(labSdk.collection(labSdk.db,path),{title:title.trim(),[valueKey]:value.trim(),authorId:labUser.uid,authorName:labState.members.find(x=>x.id===labUser.uid)?.displayName||'Guest',createdAt:Date.now(),updatedAt:Date.now()})}
 let labStyle=document.createElement('style');labStyle.textContent='.lab-hero{display:flex;align-items:center;justify-content:space-between;gap:16px;background:linear-gradient(135deg,#173ea5,#294fac);color:#fff;border-radius:14px;padding:22px;margin-bottom:18px}.lab-hero .muted{color:#e2e9ff}.eyebrow{text-transform:uppercase;letter-spacing:.08em;font-size:10px;color:#bfd0ff}.lab-name{display:flex;gap:8px;min-width:260px}.lab-name input{background:#fff}.lab-grid{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:18px}.lab-panel{min-height:190px}.lab-summary{margin-bottom:18px}.compact-cards{grid-template-columns:repeat(4,minmax(100px,1fr));margin:0}.user-dot{display:inline-block;width:9px;height:9px;border-radius:50%;margin-right:6px}.author-name{font-weight:700}.lab-members{display:grid;gap:8px;margin-top:12px}.lab-member{display:grid;grid-template-columns:auto 1fr auto auto auto;gap:8px;align-items:center}.lab-member small{color:var(--muted)}@media(max-width:700px){.lab-hero{display:grid}.lab-name{min-width:0}.lab-grid{grid-template-columns:1fr}.compact-cards{grid-template-columns:repeat(2,1fr)}.lab-member{grid-template-columns:auto 1fr auto}}';document.head.append(labStyle);
-let baseThemeToggle=toggleTheme;toggleTheme=()=>{document.body.classList.toggle('dark');let dark=document.body.classList.contains('dark');document.documentElement.style.colorScheme=dark?'dark':'light';localStorage.setItem('academic-desk-theme',dark?'dark':'light')};let baseBackupView=backup;backup=()=>{baseBackupView();let clearDemo=$('#clearDemo');if(clearDemo)clearDemo.onclick=async()=>{if(!confirm('Remove only demo records?'))return;for(const event of events.filter(event=>event.demo))await remove('events',event.id);events=events.filter(event=>!event.demo);localStorage.setItem('academic-desk-demo-dismissed','true');render()}};let mergeWithDemoGuard=mergeRecords;mergeRecords=(local,remote)=>mergeWithDemoGuard(local,remote).filter(record=>!(localStorage.getItem('academic-desk-demo-dismissed')&&record.demo));
+let baseThemeToggle=toggleTheme;toggleTheme=()=>{document.body.classList.toggle('dark');let dark=document.body.classList.contains('dark');document.documentElement.style.colorScheme=dark?'dark':'light';localStorage.setItem('academic-desk-theme',dark?'dark':'light')};let baseBackupView=backup;backup=()=>{baseBackupView();let clearDemo=$('#clearDemo');if(clearDemo)clearDemo.onclick=async()=>{if(!confirm('Remove only demo records?'))return;for(const event of events.filter(event=>event.demo))await remove('events',event.id);events=events.filter(event=>!event.demo);localStorage.setItem('academic-desk-demo-dismissed','true');render()}}
 const geminiKeyStorage = 'academic-desk-gemini-key';
 
 async function scanAdministrator() {
@@ -665,7 +900,7 @@ async function scanEventImage(file, basicOnly = false) {
 }
 // Sharing publishes a separate snapshot; personal records remain local.
 let personalEventDetail=detail;
-detail=event=>{personalEventDetail(event);let button=document.createElement('button');button.className='secondary';button.textContent='Share with lab';button.onclick=async()=>{if(!confirm('Share this event and all its details, including notes and deadlines, with everyone in the lab?'))return;button.disabled=true;try{let sdk=await loadLabSdk(),ref=sdk.doc(sdk.db,'labEvents','personal-'+labUser.uid+'-'+event.id),existing=await sdk.getDoc(ref);if(existing.exists()&&!confirm('A shared copy already exists. Replace it with the current personal event details?'))return;let copy=structuredClone(event);delete copy.id;delete copy.demo;let validDates=(copy.deadlines||[]).filter(d=>d.date&&d.status!=='Completed').map(d=>d.date).sort();await sdk.setDoc(ref,{...copy,date:copy.startDate||validDates[0]||'',authorId:labUser.uid,authorName:localStorage.getItem('academic-desk-lab-name')||'Guest',sourcePersonalId:event.id,createdAt:existing.exists()?existing.data().createdAt:Date.now(),updatedAt:Date.now()});alert('Shared with the lab. Future edits to your personal event are not sent automatically; use Share with lab again to update the shared copy.')}catch(error){alert('Could not share the event: '+(error.message||'Check your connection and try again.'))}finally{button.disabled=false}};$('#detailContent .modal-footer').prepend(button)};
+detail=event=>{personalEventDetail(event);let button=document.createElement('button');button.className='secondary';button.textContent='Share with lab';button.onclick=async()=>{if(!confirm('Share this event and all its details, including notes and deadlines, with everyone in the lab?'))return;button.disabled=true;try{let sdk=await loadLabSdk(),ref=sdk.doc(sdk.db,'labEvents','personal-'+labUser.uid+'-'+event.id),existing=await sdk.getDoc(ref);if(existing.data()?.bin)return alert('Restore the shared copy from the Bin before updating it.');if(existing.exists()&&!confirm('A shared copy already exists. Replace it with the current personal event details?'))return;let copy=structuredClone(event);delete copy.id;delete copy.demo;delete copy.deletedAt;delete copy.binUpdatedAt;let validDates=(copy.deadlines||[]).filter(d=>d.date&&d.status!=='Completed').map(d=>d.date).sort();await (existing.exists()?sdk.updateDoc:sdk.setDoc)(ref,{...copy,date:copy.startDate||validDates[0]||'',authorId:labUser.uid,authorName:localStorage.getItem('academic-desk-lab-name')||'Guest',sourcePersonalId:event.id,createdAt:existing.exists()?existing.data().createdAt:Date.now(),updatedAt:Date.now()});alert('Shared with the lab. Future edits to your personal event are not sent automatically; use Share with lab again to update the shared copy.')}catch(error){alert('Could not share the event: '+(error.message||'Check your connection and try again.'))}finally{button.disabled=false}};$('#detailContent .modal-footer').prepend(button)};
 function showSharedDetails(event, {showAuthor = true} = {}){let fields=[['Details',event.description||event.note],['Date',event.date||event.dueDate],['Type',event.type],['Organizer',event.organizer],['Conference or journal',event.publication],['Location',[event.city,event.country,event.mode].filter(Boolean).join(', ')],['Start',event.startDate],['End',event.endDate],['Website',event.website],['Registration link',event.registrationUrl],['Submission link',event.cfpUrl],['Indexing',event.indexing],['Fee',event.fee],['Research areas',event.tags],['Notes',event.notes]];$('#detailContent').innerHTML=`<div class="modal-head"><h2>${esc(event.title)}</h2><button type="button" class="icon" data-close="detailDialog">×</button></div>${showAuthor ? '<p class="muted">Shared by ' + esc(event.authorName || 'Lab member') + '</p>' : ''}<div class="detail-grid">${fields.filter(([,value])=>value).map(([label,value])=>`<div><b>${esc(label)}</b>${esc(value)}</div>`).join('')}</div><h3>Important dates</h3>${(event.deadlines||[]).map(d=>`<p>${esc(d.type)}: ${esc(d.date)} (${esc(d.status||'Pending')})</p>`).join('')||'<p>No deadlines provided.</p>'}`;$('#detailDialog').showModal()}
 let interactiveLabPaint=paintLab;
 paintLab=()=>{interactiveLabPaint();if(route!=='lab')return;document.querySelectorAll('[data-lab-filter]').forEach(button=>button.onclick=()=>{labOverviewFilter=button.dataset.labFilter;paintLab()});document.querySelectorAll('[data-lab-record]').forEach(button=>button.onclick=()=>{let list=button.dataset.labKind==='event'?labState.events:labState.reminders;let record=list.find(x=>x.id===button.dataset.labRecord);if(record)showSharedDetails(record)})};
