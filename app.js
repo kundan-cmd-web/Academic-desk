@@ -1,7 +1,8 @@
-import{all,put,remove,clear}from'./db.js';
-import { eventSourceUrl, requestGeminiEventDraft, requestGeminiLinkDraft, verifiedScanAdmin } from './image-event-scan.js?v=26.11.30-4';
+import{all,put,remove,clear,saveMergedEvent}from'./db.js?v=26.12.01-1';
+import { eventSourceUrl, requestGeminiEventDraft, requestGeminiLinkDraft, verifiedScanAdmin } from './image-event-scan.js?v=26.12.01-1';
+import { combineEventDetails, mergePersonalEvents, omitMergedCopies } from './event-merge.js';
 const $=s=>document.querySelector(s),view=$('#view'),today=new Date();today.setHours(0,0,0,0);let events=[],submissions=[],route='lab',month=new Date(today.getFullYear(),today.getMonth(),1),search='',googleClientId=localStorage.getItem('academic-desk-google-client-id')||'',googleTokenClient,deadlineTypeFilter='',deadlineQuickFilter='all',autoDriveSync=localStorage.getItem('academic-desk-auto-drive-sync')==='true',syncTimer;
-const APP_VERSION='Academic Desk v26.11.30';
+const APP_VERSION='Academic Desk v26.12.01';
 const NAV=[['lab','Lab Workspace Dashboard'],['events','All events'],['deadlines','Submission deadlines'],['calendar','Calendar'],['submissions','My submissions'],['notifications','Notifications'],['reports','Reports'],['backup','Data backup & sync'],['settings','Settings']];
 const EVENT_CATEGORIES = [
   ['conferences', 'Conferences'],
@@ -10,7 +11,7 @@ const EVENT_CATEGORIES = [
 const types=['Abstract submission','Full paper submission','Extended abstract','Registration','Camera-ready submission','Revised paper submission','Payment deadline','Conference date','Journal submission','Special issue deadline'];const stages=['Interested','Research in Progress','Abstract Prepared','Paper Drafting','Submitted','Under Review','Revision Required','Accepted','Camera-Ready Submitted','Completed','Rejected','Withdrawn'];
 const id=()=>crypto.randomUUID(),dateIso=d=>`${d.getFullYear()}-${String(d.getMonth()+1).padStart(2,'0')}-${String(d.getDate()).padStart(2,'0')}`,days=v=>{let [y,m,d]=String(v||'').split('-').map(Number),now=new Date();return Math.round((Date.UTC(y,m-1,d)-Date.UTC(now.getFullYear(),now.getMonth(),now.getDate()))/86400000)},esc=s=>String(s??'').replace(/[&<>'"]/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;',"'":'&#39;','"':'&quot;'}[c]));const fmt=v=>v?new Intl.DateTimeFormat(undefined,{day:'numeric',month:'short',year:'numeric'}).format(new Date(v+'T00:00:00')):'Not set';
 function demo(){let plus=n=>{let d=new Date(today);d.setDate(d.getDate()+n);return dateIso(d)};return[{id:id(),demo:true,title:'DEMO: International AI & Society Conference',type:'Conference',priority:'High',organizer:'Example Academic Network',publication:'Demo proceedings',country:'India',city:'New Delhi',mode:'Hybrid',scope:'International',startDate:plus(32),endDate:plus(34),tags:'Artificial Intelligence, Social Sciences',notes:'Demo record. Verify all information before acting.',deadlines:[{id:id(),type:'Abstract submission',date:plus(5),status:'Pending'},{id:id(),type:'Full paper submission',date:plus(15),status:'Pending'}],createdAt:Date.now(),updatedAt:Date.now()},{id:id(),demo:true,title:'DEMO: Inclusive Education Special Issue',type:'Journal Special Issue',priority:'Medium',organizer:'Example Journal',publication:'Journal of Example Studies',country:'Online',mode:'Online',scope:'International',startDate:'',tags:'Education, Accessibility',notes:'Demo record. No indexing claim is verified.',deadlines:[{id:id(),type:'Journal submission',date:plus(10),status:'Pending'}],createdAt:Date.now(),updatedAt:Date.now()},{id:id(),demo:true,title:'DEMO: Regional Research Methods Workshop',type:'Workshop',priority:'Low',organizer:'Example University',country:'India',city:'Varanasi',mode:'Offline',scope:'National',startDate:plus(21),endDate:plus(21),tags:'Research Methods',notes:'Demo record.',deadlines:[{id:id(),type:'Registration',date:plus(8),status:'Pending'}],createdAt:Date.now(),updatedAt:Date.now()}]}
-async function init(){route=location.hash.slice(1)||'lab';events=await all('events');if(!events.length&&!localStorage.getItem('academic-desk-demo-dismissed')){events=demo();for(const e of events)await put('events',e)}submissions=await all('submissions');document.title=APP_VERSION;renderNav();bind();render();if('serviceWorker'in navigator)navigator.serviceWorker.register('./service-worker.js');updateConnection();scheduleCloudSync()}
+async function init(){route=location.hash.slice(1)||'lab';events=omitMergedCopies(await all('events'));if(!events.length&&!localStorage.getItem('academic-desk-demo-dismissed')){events=demo();for(const e of events)await put('events',e)}submissions=await all('submissions');document.title=APP_VERSION;renderNav();bind();render();if('serviceWorker'in navigator)navigator.serviceWorker.register('./service-worker.js');updateConnection();scheduleCloudSync()}
 function renderNav() {
   const activeRoute = route === 'cfp' ? 'journals' : route;
   const link = ([key, label]) => {
@@ -38,7 +39,8 @@ function render() {
 function dashboard(){let ds=deadlines(),up=ds.filter(d=>d.status!=='Completed'&&days(d.date)>=0),monthEvents=events.filter(e=>e.startDate&&new Date(e.startDate+'T00:00:00').getMonth()===today.getMonth());let cards=[[events.length,'Total upcoming events','events'],[countType('Conference'),'Conferences','events:Conference'],[up.filter(d=>d.type.includes('paper')||d.type.includes('Journal')).length,'Paper submissions','deadlines:paper'],[up.filter(d=>d.type==='Abstract submission').length,'Abstract deadlines','deadlines:Abstract submission'],[countType('Journal Special Issue'),'Special issues','events:Journal Special Issue'],[up.filter(d=>days(d.date)<=7).length,'Within 7 days','deadlines:week'],[ds.filter(d=>days(d.date)<0&&d.status!=='Completed').length,'Overdue','deadlines:overdue'],[events.filter(e=>!active(e)).length,'Completed events','events:completed']];view.innerHTML=`<div class="toolbar dashboard-tools"><button class="secondary" id="dashboardImportIcs">Import ICS</button><button class="secondary" id="dashboardRestore">Restore JSON backup</button><button class="primary" id="dashboardAdd">+ Add event</button></div><div class="cards">${cards.map(([v,l,f])=>`<button class="card stat dashboard-card" data-dashboard-filter="${f}" style="text-align:left"><span>${l}</span><strong>${v}</strong><small>${l==='Conferences'?monthEvents.length+' this month':'Click to view'}</small></button>`).join('')}</div><div class="grid"><section class="panel"><div class="section-head"><div><h2>Upcoming deadline timeline</h2><p class="muted">Click a deadline to open its event details.</p></div><button class="secondary" data-go="deadlines">Open tracker</button></div>${deadlineItems(up.slice(0,7))}</section><section class="panel"><div class="section-head"><div><h2>Event mix</h2><button class="secondary" data-go="events">Manage events</button></div>${Object.entries(events.reduce((a,e)=>(a[e.type]=(a[e.type]||0)+1,a),{})).map(([k,v])=>`<div class="pipeline-row"><span>${esc(k)}</span><b>${v}</b></div>`).join('')||'<p class="empty">No events yet.</p>'}<hr><h3 style="margin-top:15px">Submission progress</h3>${stages.slice(0,6).map(s=>{let v=submissions.filter(x=>x.stage===s).length;return `<div class="bar" title="${s}: ${v}"><i style="width:${Math.min(100,v*25)}%"></i></div>`}).join('')}</section></div>`;$('#dashboardImportIcs').onclick=importIcs;$('#dashboardRestore').onclick=()=>$('#importDialog').showModal();$('#dashboardAdd').onclick=()=>openEvent()}
 function deadlineItems(ds){return ds.length?`<div class="list">${ds.map(d=>{let n=days(d.date),dt=new Date(d.date+'T00:00:00');return `<button class="item deadline-open" data-event-id="${d.event.id}" style="text-align:left;background:transparent;width:100%"><div class="date-box">${dt.getDate()}<small>${dt.toLocaleString(undefined,{month:'short'}).toUpperCase()}</small></div><div><b>${esc(d.event.title)}</b><div class="muted">${esc(d.type)} · ${esc(d.event.type)}</div></div><span class="deadline ${urgency(d.date)}">${n<0?Math.abs(n)+'d overdue':n===0?'Today':n+'d'}</span></button>`}).join('')}</div>`:'<p class="empty">No matching deadlines.</p>'}
 function filteredEvents(fn=()=>true){let q=search.toLowerCase();return events.filter(e=>fn(e)&&(!q||[e.title,e.type,e.publication,e.organizer,e.country,e.tags].join(' ').toLowerCase().includes(q))).sort((a,b)=>(a.startDate||'9999').localeCompare(b.startDate||'9999'))}
-function eventList(fn=()=>true){view.innerHTML=`<div class="toolbar"><input id="pageSearch" value="${esc(search)}" aria-label="Search this event list" placeholder="Search this list"><select id="modeFilter" aria-label="Filter by mode"><option value="">All modes</option><option>Online</option><option>Offline</option><option>Hybrid</option></select><select id="scopeFilter" aria-label="Filter by scope"><option value="">National and international</option><option>National</option><option>International</option></select><button class="secondary" id="listReset">Clear filters</button></div><p id="eventCount" class="muted" role="status"></p><section class="panel table-wrap"><table class="table event-table" role="table" aria-label="Personal events"><thead role="rowgroup"><tr role="row"><th role="columnheader">Event</th><th role="columnheader">Type</th><th role="columnheader">Location</th><th role="columnheader">Next deadline</th><th role="columnheader">Actions</th></tr></thead><tbody id="eventRows" role="rowgroup"></tbody></table></section>`;
+function eventList(fn=()=>true){view.innerHTML=`<div class="toolbar"><input id="pageSearch" value="${esc(search)}" aria-label="Search this event list" placeholder="Search this list"><select id="modeFilter" aria-label="Filter by mode"><option value="">All modes</option><option>Online</option><option>Offline</option><option>Hybrid</option></select><select id="scopeFilter" aria-label="Filter by scope"><option value="">National and international</option><option>National</option><option>International</option></select><button class="secondary" id="mergeEvents" ${events.length<2?'disabled':''}>Merge events</button><button class="secondary" id="listReset">Clear filters</button></div><p id="eventCount" class="muted" role="status"></p><section class="panel table-wrap"><table class="table event-table" role="table" aria-label="Personal events"><thead role="rowgroup"><tr role="row"><th role="columnheader">Event</th><th role="columnheader">Type</th><th role="columnheader">Location</th><th role="columnheader">Next deadline</th><th role="columnheader">Actions</th></tr></thead><tbody id="eventRows" role="rowgroup"></tbody></table></section>`;
+  $('#mergeEvents').onclick = openPersonalEventMerge;
   const mode = $('#modeFilter'), scope = $('#scopeFilter');
   const draw = () => {
     const list = filteredEvents(event => fn(event) && (!mode.value || event.mode === mode.value) && (!scope.value || event.scope === scope.value));
@@ -56,6 +58,69 @@ function eventList(fn=()=>true){view.innerHTML=`<div class="toolbar"><input id="
   };
   draw();
 }
+function openPersonalEventMerge() {
+  const candidates = new Map(events.map(event => [event.id, event]));
+  if (candidates.size < 2) return;
+  const options = [...events].sort((a, b) => a.title.localeCompare(b.title)).map(event =>
+    '<option value="' + esc(event.id) + '">' + esc(event.title) +
+    (event.startDate ? ' · ' + esc(fmt(event.startDate)) : '') + '</option>'
+  ).join('');
+  const dialog = document.createElement('dialog');
+  dialog.setAttribute('aria-labelledby', 'eventMergeTitle');
+  dialog.innerHTML = '<form class="modal">' +
+    '<div class="modal-head"><div><h2 id="eventMergeTitle">Merge personal events</h2>' +
+    '<p class="muted">Choose the event to keep and the duplicate to merge into it. This affects your personal events.</p></div></div>' +
+    '<div class="form-grid">' +
+    '<label>Keep this event<select name="keep" required><option value="">Select an event</option>' + options + '</select></label>' +
+    '<label>Merge this duplicate<select name="duplicate" required><option value="">Select a duplicate</option>' + options + '</select></label>' +
+    '</div><p class="muted" role="status"></p>' +
+    '<div class="modal-footer"><button type="button" class="secondary">Cancel</button>' +
+    '<button type="submit" class="primary" disabled>Merge events</button></div></form>';
+  const form = dialog.querySelector('form');
+  const keepField = form.elements.namedItem('keep');
+  const duplicateField = form.elements.namedItem('duplicate');
+  const status = dialog.querySelector('[role="status"]');
+  const submit = form.querySelector('[type="submit"]');
+  const cancel = form.querySelector('[type="button"]');
+  const selected = () => [candidates.get(keepField.value), candidates.get(duplicateField.value)];
+  cancel.onclick = () => dialog.close();
+  dialog.addEventListener('close', () => dialog.remove(), {once: true});
+  dialog.addEventListener('cancel', event => { if (cancel.disabled) event.preventDefault(); });
+  form.onchange = () => {
+    const [keep, duplicate] = selected();
+    submit.disabled = !keep || !duplicate || keep.id === duplicate.id;
+    if (keep && duplicate && keep.id === duplicate.id) status.textContent = 'Choose two different events.';
+    else if (!submit.disabled) {
+      const result = mergePersonalEvents(keep, duplicate, Date.now());
+      const count = result.deadlines.length;
+      status.textContent = 'Keep “' + keep.title + '” with ' + count + ' distinct deadline' +
+        (count === 1 ? '' : 's') + '. Differing details go in Notes. The duplicate will be removed.';
+    } else status.textContent = '';
+  };
+  form.onsubmit = async event => {
+    event.preventDefault();
+    if (submit.disabled) return;
+    const [keep, duplicate] = selected();
+    submit.disabled = cancel.disabled = keepField.disabled = duplicateField.disabled = true;
+    try {
+      const result = mergePersonalEvents(keep, duplicate, Date.now());
+      for (const row of result.deadlines) row.id ||= id();
+      await saveMergedEvent(result, keep, duplicate);
+      events = omitMergedCopies(events.filter(entry => entry.id !== duplicate.id)
+        .map(entry => entry.id === keep.id ? result : entry));
+      dialog.close();
+      scheduleCloudSync();
+      render();
+      detail(result);
+    } catch (error) {
+      status.textContent = error.message || 'Could not merge the events. Please try again.';
+    } finally {
+      submit.disabled = cancel.disabled = keepField.disabled = duplicateField.disabled = false;
+    }
+  };
+  document.body.append(dialog);
+  dialog.showModal();
+}
 function deadlineList(){let ds=deadlines(),filter=deadlineQuickFilter;const draw=()=>{let x=ds.filter(d=>{if(deadlineTypeFilter&&deadlineTypeFilter==='paper'&&!(/paper|Journal/i.test(d.type)))return false;if(deadlineTypeFilter&&deadlineTypeFilter!=='paper'&&d.type!==deadlineTypeFilter)return false;if(filter==='all')return d.status!=='Completed';if(filter==='today')return days(d.date)===0;if(filter==='week')return days(d.date)>=0&&days(d.date)<=7;if(filter==='month')return days(d.date)>=0&&new Date(d.date+'T00:00:00').getMonth()===today.getMonth();if(filter==='overdue')return days(d.date)<0&&d.status!=='Completed';return d.status==='Completed'});$('#deadlineResults').innerHTML=deadlineItems(x)};view.innerHTML=`<div class="toolbar">${[['all','All pending'],['today','Today'],['week','This week'],['month','This month'],['overdue','Overdue'],['completed','Completed']].map(([v,n])=>`<button class="filter-btn" data-filter="${v}">${n}</button>`).join('')}${deadlineTypeFilter?`<button class="secondary" id="clearDeadlineType">Clear type: ${esc(deadlineTypeFilter)}</button>`:''}</div><section class="panel"><div class="section-head"><div><h2>Deadline tracker</h2><p class="muted">Red ≤3 days or overdue, orange ≤7, yellow ≤15, green later.</p></div></div><div id="deadlineResults"></div></section>`;document.querySelectorAll('[data-filter]').forEach(b=>b.onclick=()=>{filter=b.dataset.filter;deadlineQuickFilter=filter;draw()});let clear=$('#clearDeadlineType');if(clear)clear.onclick=()=>{deadlineTypeFilter='';draw()};draw()}
 function calendar(){const y=month.getFullYear(),m=month.getMonth(),first=new Date(y,m,1).getDay(),last=new Date(y,m+1,0).getDate(),prev=new Date(y,m,0).getDate(),name=month.toLocaleString(undefined,{month:'long',year:'numeric'});let cells='';for(let i=0;i<42;i++){let day=i-first+1,other=false,mm=m;if(day<1){day=prev+day;mm=m-1;other=true}else if(day>last){day-=last;mm=m+1;other=true}let d=new Date(y,mm,day),iso=dateIso(d),items=[...events.filter(e=>e.startDate===iso).map(e=>({t:e.title,c:'',id:e.id})),...deadlines().filter(x=>x.date===iso).map(x=>({t:x.event.title+' · '+x.type,c:'due',id:x.event.id}))],shown=items.slice(0,2);cells+=`<div class="cal-day ${other?'muted':''} ${iso===dateIso(today)?'today':''}" data-date="${iso}"><b>${day}</b>${shown.map(x=>`<button class="cal-event ${x.c} calendar-open" data-event-id="${x.id}" title="${esc(x.t)}">${esc(x.t)}</button>`).join('')}${items.length>shown.length?`<span class="calendar-count">+${items.length-shown.length} more</span>`:''}</div>`}view.innerHTML=`<div class="toolbar"><button class="secondary" id="prevMonth">‹</button><b>${name}</b><button class="secondary" id="nextMonth">›</button><button class="secondary" id="importIcs">Import ICS</button><button class="secondary" id="exportIcs">Export ICS</button><button class="primary" id="calendarAdd">+ Add event</button></div><section class="panel"><div class="calendar">${['Sun','Mon','Tue','Wed','Thu','Fri','Sat'].map(x=>`<div class="cal-label">${x}</div>`).join('')}${cells}</div></section>`;$('#prevMonth').onclick=()=>{month.setMonth(m-1);render()};$('#nextMonth').onclick=()=>{month.setMonth(m+1);render()};$('#calendarAdd').onclick=()=>openEvent();$('#exportIcs').onclick=exportIcs;$('#importIcs').onclick=importIcs;document.querySelectorAll('.cal-day').forEach(x=>x.onclick=e=>{if(e.target.closest('.cal-event'))return;openEvent({startDate:x.dataset.date})})}
 function submissionList(){view.innerHTML=`<div class="toolbar"><button class="primary" id="addSubmission">+ Add submission</button></div><section class="panel"><div class="section-head"><div><h2>Paper submission pipeline</h2><p class="muted">Track manuscript progress independently of an event.</p></div></div><div class="pipeline">${submissions.map(s=>`<div class="pipeline-row"><div><b>${esc(s.title)}</b><div class="muted">${esc(s.eventTitle||'Standalone submission')} · updated ${fmt(s.updated)}</div></div><select class="stage-select" data-id="${s.id}">${stages.map(x=>`<option ${x===s.stage?'selected':''}>${x}</option>`).join('')}</select><button class="small danger submission-delete" data-id="${s.id}">Delete</button></div>`).join('')||'<p class="empty">No submissions tracked yet.</p>'}</div></section>`;$('#addSubmission').onclick=async()=>{let title=prompt('Manuscript title');if(!title)return;let eventTitle=prompt('Related conference or journal (optional)')||'';let s={id:id(),title,eventTitle,stage:'Interested',updated:dateIso(today),updatedAt:Date.now()};submissions.push(s);await put('submissions',s);scheduleCloudSync();render()};document.querySelectorAll('.stage-select').forEach(x=>x.onchange=async()=>{let s=submissions.find(q=>q.id===x.dataset.id);s.stage=x.value;s.updated=dateIso(today);s.updatedAt=Date.now();await put('submissions',s);scheduleCloudSync();render()});document.querySelectorAll('.submission-delete').forEach(x=>x.onclick=async()=>{if(confirm('Delete this submission?')){await remove('submissions',x.dataset.id);submissions=submissions.filter(q=>q.id!==x.dataset.id);scheduleCloudSync();render()}})}
@@ -64,7 +129,7 @@ function reports(){let ds=deadlines().filter(d=>d.status!=='Completed'&&days(d.d
 function backupOnline(){view.innerHTML=`<div class="grid"><section class="panel"><h2>Portable academic database</h2><p class="muted" style="margin:8px 0 16px">Create a JSON backup containing events and submission workflow records. Restore only backups you trust.</p><div class="actions"><button id="exportJson" class="primary">Export JSON backup</button><button id="openImport" class="secondary">Restore JSON backup</button><button id="clearDemo" class="secondary">Remove demo records</button></div></section><section class="panel"><h2>Google Drive sync</h2><p id="syncInfo" class="muted" style="margin:8px 0 16px">${googleClientId?'Configured. Your backup stays in Drive’s private app-data folder.':'Add a Google OAuth client ID in Settings to enable sync.'}</p><div class="actions"><button id="syncNow" class="primary">Upload to Google Drive</button><button id="restoreDrive" class="secondary">Restore from Drive</button></div><p class="muted" style="margin-top:12px">Works only while online. Your local database remains usable offline.</p></section></div>`;$('#exportJson').onclick=exportJson;$('#openImport').onclick=()=>$('#importDialog').showModal();$('#clearDemo').onclick=async()=>{if(confirm('Remove only demo records?')){for(const e of events.filter(e=>e.demo)){await remove('events',e.id)}events=events.filter(e=>!e.demo);render()}};$('#syncNow').onclick=()=>googleSync('upload');$('#restoreDrive').onclick=()=>googleSync('restore')}
 function settingsOnline(){view.innerHTML=`<section class="panel"><h2>Workspace settings</h2><p class="muted" style="margin:8px 0 16px">This PWA stores data in IndexedDB on this browser. Install it from your browser’s app menu for desktop-style use and offline access after its first load.</p><div class="actions"><button class="secondary" id="dark">Toggle theme</button><button class="secondary" id="resetSearch">Clear search</button></div></section><section class="panel" style="margin-top:18px"><h2>Google Drive connection</h2><p class="muted" style="margin:8px 0 14px">Use the same OAuth client ID and Google account on every device. Automatic sync combines records by their latest update time whenever you save while online. A sign-in may still be required on each device.</p><label>Google OAuth client ID<input id="googleClientId" value="${esc(googleClientId)}" placeholder="1234567890-abc.apps.googleusercontent.com"></label><label style="display:flex;grid-template-columns:auto 1fr;align-items:center;gap:8px;margin-top:14px"><input id="autoDriveSync" type="checkbox" ${autoDriveSync?'checked':''} style="width:auto">Automatically sync changes when online</label><div class="actions" style="margin-top:12px"><button id="saveGoogleClient" class="primary">Save Google configuration</button><button id="connectDrive" class="secondary">Connect and sync now</button><button id="clearGoogleClient" class="secondary">Disconnect</button></div></section>`;$('#dark').onclick=toggleTheme;$('#resetSearch').onclick=()=>{search='';render()};$('#saveGoogleClient').onclick=()=>{let v=$('#googleClientId').value.trim();if(!v.endsWith('.apps.googleusercontent.com'))return alert('Enter a valid Google OAuth web client ID.');googleClientId=v;autoDriveSync=$('#autoDriveSync').checked;localStorage.setItem('academic-desk-google-client-id',v);localStorage.setItem('academic-desk-auto-drive-sync',String(autoDriveSync));alert('Google Drive configuration saved.');render()};$('#connectDrive').onclick=()=>googleSync('sync');$('#clearGoogleClient').onclick=()=>{googleClientId='';autoDriveSync=false;localStorage.removeItem('academic-desk-google-client-id');localStorage.removeItem('academic-desk-auto-drive-sync');render()}}
 function deadlineRow(d={type:'Abstract submission',date:'',status:'Pending'}){return `<div class="deadline-row" data-deadline-id="${esc(d.id||'')}"><select name="deadlineType" aria-label="Deadline type">${types.map(x=>`<option ${x===d.type?'selected':''}>${x}</option>`).join('')}</select><input name="deadlineDate" aria-label="Deadline date" type="date" value="${d.date||''}"><select name="deadlineStatus" aria-label="Deadline status"><option ${d.status==='Pending'?'selected':''}>Pending</option><option ${d.status==='Completed'?'selected':''}>Completed</option><option ${d.status==='Archived'?'selected':''}>Archived</option></select><button type="button" class="small danger remove-deadline">Remove</button></div>`}
-function openEvent(data={}){let form=$('#eventForm');form.reset();$('#eventSaveStatus').textContent='';$('#deadlineFields').innerHTML=(data.deadlines||[]).map(deadlineRow).join('');for(const[k,v]of Object.entries(data)){let f=form.elements[k];if(f&&k!=='deadlines')f.value=v||''}$('#eventDialogTitle').textContent=data.id?'Edit personal event':'Add personal event';$('#eventDialog').showModal()}
+function openEvent(data={}){let form=$('#eventForm');form.reset();$('#eventSaveStatus').textContent='';$('#deadlineFields').innerHTML=(data.deadlines||[]).map(deadlineRow).join('');for(const[k,v]of Object.entries(data)){let f=form.elements[k];if(f&&k!=='deadlines')f.value=v||''}$('#eventDialogTitle').textContent=data.id?'Edit personal event':'Add personal event';$('#eventDialog').showModal();setupEventSourceSupplement()}
 async function saveEvent() {
   const form = $('#eventForm');
   const button = $('#savePersonalEvent');
@@ -83,18 +148,15 @@ async function saveEvent() {
     return;
   }
   const old = events.find(event => event.id === value.id);
-  value.deadlines = [...form.querySelectorAll('.deadline-row')].map(row => ({
-    id: row.dataset.deadlineId || id(),
-    type: row.querySelector('[name=deadlineType]').value,
-    date: row.querySelector('[name=deadlineDate]').value,
-    status: row.querySelector('[name=deadlineStatus]').value,
-  })).filter(date => date.date);
+  value.deadlines = readEventDeadlineRows(form).filter(row => row.date)
+    .map(row => ({...row, id: row.id || id()}));
   delete value.deadlineType;
   delete value.deadlineDate;
   delete value.deadlineStatus;
   value.id ||= id();
   value.demo = false;
   value.createdAt = old?.createdAt || Date.now();
+  if (old?.mergedFrom) value.mergedFrom = old.mergedFrom;
   value.updatedAt = Date.now();
   button.disabled = true;
   status.textContent = 'Saving event…';
@@ -118,13 +180,13 @@ function loadGoogleScript(){return new Promise((resolve,reject)=>{if(window.goog
 async function googleToken(silent=false){if(!googleClientId)throw Error('Add your Google OAuth client ID in Settings first.');await loadGoogleScript();return new Promise((resolve,reject)=>{googleTokenClient=google.accounts.oauth2.initTokenClient({client_id:googleClientId,scope:'https://www.googleapis.com/auth/drive.appdata',callback:r=>r.error?reject(Error(r.error)):resolve(r.access_token)});googleTokenClient.requestAccessToken({prompt:silent?'':'consent'})})}
 async function googleFailure(response,action){let detail='';try{let body=await response.json();detail=body?.error?.message||''}catch{}throw Error(`${action} failed (${response.status})${detail?`: ${detail}`:''}`)}
 async function driveFile(token){let r=await fetch('https://www.googleapis.com/drive/v3/files?spaces=appDataFolder&q='+encodeURIComponent("name='academic-desk-sync.json'")+'&fields=files(id,name,modifiedTime)',{headers:{Authorization:'Bearer '+token}});if(!r.ok)await googleFailure(r,'Google Drive search');return(await r.json()).files?.[0]}
-async function googleSync(mode){if(!navigator.onLine)return alert('Google Drive sync needs an internet connection. Your local data is unchanged.');try{let token=await googleToken(),file=await driveFile(token);if(mode==='restore'){if(!file)return alert('No Academic Desk backup was found in this Google account.');if(!confirm('Replace local events and submissions with the Drive backup? Export a local JSON backup first if needed.'))return;let r=await fetch('https://www.googleapis.com/drive/v3/files/'+file.id+'?alt=media',{headers:{Authorization:'Bearer '+token}});if(!r.ok)await googleFailure(r,'Google Drive download');let data=await r.json();if(!Array.isArray(data.events)||!Array.isArray(data.submissions))throw Error('The Drive backup is invalid.');await clear('events');await clear('submissions');for(const e of data.events)await put('events',e);for(const s of data.submissions)await put('submissions',s);events=await all('events');submissions=await all('submissions');alert('Restored from Google Drive.');render();return}let metadata={name:'academic-desk-sync.json',mimeType:'application/json',parents:['appDataFolder']},boundary='academic-desk-'+id(),body=`--${boundary}\r\nContent-Type: application/json; charset=UTF-8\r\n\r\n${JSON.stringify(metadata)}\r\n--${boundary}\r\nContent-Type: application/json\r\n\r\n${JSON.stringify(snapshot())}\r\n--${boundary}--`;let url=file?'https://www.googleapis.com/upload/drive/v3/files/'+file.id+'?uploadType=multipart':'https://www.googleapis.com/upload/drive/v3/files?uploadType=multipart';let r=await fetch(url,{method:file?'PATCH':'POST',headers:{Authorization:'Bearer '+token,'Content-Type':'multipart/related; boundary='+boundary},body});if(!r.ok)await googleFailure(r,'Google Drive upload');localStorage.setItem('academic-desk-last-google-sync',new Date().toISOString());alert('Backup uploaded to Google Drive.')}catch(e){alert(e.message||'Google Drive sync did not finish. Confirm your OAuth client ID, authorized origin, Drive API, and consent-screen data-access scope.')}}
+async function googleSync(mode){if(!navigator.onLine)return alert('Google Drive sync needs an internet connection. Your local data is unchanged.');try{let token=await googleToken(),file=await driveFile(token);if(mode==='restore'){if(!file)return alert('No Academic Desk backup was found in this Google account.');if(!confirm('Replace local events and submissions with the Drive backup? Export a local JSON backup first if needed.'))return;let r=await fetch('https://www.googleapis.com/drive/v3/files/'+file.id+'?alt=media',{headers:{Authorization:'Bearer '+token}});if(!r.ok)await googleFailure(r,'Google Drive download');let data=await r.json();if(!Array.isArray(data.events)||!Array.isArray(data.submissions))throw Error('The Drive backup is invalid.');await clear('events');await clear('submissions');for(const e of data.events)await put('events',e);for(const s of data.submissions)await put('submissions',s);events=omitMergedCopies(await all('events'));submissions=await all('submissions');alert('Restored from Google Drive.');render();return}let metadata={name:'academic-desk-sync.json',mimeType:'application/json',parents:['appDataFolder']},boundary='academic-desk-'+id(),body=`--${boundary}\r\nContent-Type: application/json; charset=UTF-8\r\n\r\n${JSON.stringify(metadata)}\r\n--${boundary}\r\nContent-Type: application/json\r\n\r\n${JSON.stringify(snapshot())}\r\n--${boundary}--`;let url=file?'https://www.googleapis.com/upload/drive/v3/files/'+file.id+'?uploadType=multipart':'https://www.googleapis.com/upload/drive/v3/files?uploadType=multipart';let r=await fetch(url,{method:file?'PATCH':'POST',headers:{Authorization:'Bearer '+token,'Content-Type':'multipart/related; boundary='+boundary},body});if(!r.ok)await googleFailure(r,'Google Drive upload');localStorage.setItem('academic-desk-last-google-sync',new Date().toISOString());alert('Backup uploaded to Google Drive.')}catch(e){alert(e.message||'Google Drive sync did not finish. Confirm your OAuth client ID, authorized origin, Drive API, and consent-screen data-access scope.')}}
 function exportJson(){let blob=new Blob([JSON.stringify(snapshot(),null,2)],{type:'application/json'});download(blob,'academic-desk-backup.json')}
 function exportIcs(){let lines=['BEGIN:VCALENDAR','VERSION:2.0','PRODID:-//Academic Desk//EN'];events.forEach(e=>{if(!e.startDate)return;lines.push('BEGIN:VEVENT',`UID:${e.id}@academic-desk`,`DTSTART;VALUE=DATE:${e.startDate.replaceAll('-','')}`,`SUMMARY:${e.title.replace(/[\\,;]/g,'\\$&')}`,`DESCRIPTION:${(e.notes||'').replace(/\n/g,'\\n')}`,'END:VEVENT')});lines.push('END:VCALENDAR');download(new Blob([lines.join('\r\n')],{type:'text/calendar'}),'academic-events.ics')}
 function icsDate(value){let m=(value||'').match(/^(\d{4})(\d{2})(\d{2})/);return m?`${m[1]}-${m[2]}-${m[3]}`:''}function unfoldIcs(text){return text.replace(/\r?\n[ \t]/g,'').split(/\r?\n/)}function unescapeIcs(value=''){return value.replace(/\\n/g,'\n').replace(/\\([,;\\])/g,'$1')}
 function importIcs(){let input=document.createElement('input');input.type='file';input.accept='.ics,text/calendar';input.onchange=async()=>{let file=input.files?.[0];if(!file)return;try{let lines=unfoldIcs(await file.text()),records=[],current=null;for(const line of lines){if(line==='BEGIN:VEVENT'){current={}}else if(line==='END:VEVENT'){if(current?.SUMMARY&&current.DTSTART)records.push(current);current=null}else if(current){let i=line.indexOf(':');if(i>0){let key=line.slice(0,i).split(';')[0],value=line.slice(i+1);current[key]=value}}}if(!records.length)return alert('No calendar events were found in this ICS file.');let added=0,skipped=0;for(const r of records){let title=unescapeIcs(r.SUMMARY),startDate=icsDate(r.DTSTART),endDate=icsDate(r.DTEND)||startDate;if(events.some(e=>e.title===title&&e.startDate===startDate)){skipped++;continue}let event={id:id(),title,type:'Other',priority:'Medium',organizer:'Imported from ICS',publication:'',country:'',city:'',mode:'Offline',scope:'National',startDate,endDate,website:'',registrationUrl:'',cfpUrl:'',indexing:'Not specified',fee:'',tags:'Imported calendar',notes:unescapeIcs(r.DESCRIPTION||''),deadlines:[{id:id(),type:'Conference date',date:startDate,status:'Pending'}],createdAt:Date.now(),updatedAt:Date.now(),demo:false};events.push(event);await put('events',event);added++}alert(`Imported ${added} event${added===1?'':'s'}${skipped?`; skipped ${skipped} duplicate${skipped===1?'':'s'}`:''}.`);render()}catch{alert('This file could not be read as an ICS calendar.')}};input.click()}
 function download(blob,name){let a=document.createElement('a');a.href=URL.createObjectURL(blob);a.download=name;a.click();setTimeout(()=>URL.revokeObjectURL(a.href),200)}
-async function restore(){let file=$('#backupFile').files[0];if(!file)return $('#importMessage').textContent='Select a backup file first.';try{let data=JSON.parse(await file.text());if(!Array.isArray(data.events)||!Array.isArray(data.submissions))throw Error();for(const e of data.events)await put('events',e);for(const s of data.submissions)await put('submissions',s);events=await all('events');submissions=await all('submissions');$('#importDialog').close();render()}catch{$('#importMessage').textContent='This file is not a valid Academic Desk backup.'}}
+async function restore(){let file=$('#backupFile').files[0];if(!file)return $('#importMessage').textContent='Select a backup file first.';try{let data=JSON.parse(await file.text());if(!Array.isArray(data.events)||!Array.isArray(data.submissions))throw Error();for(const e of data.events)await put('events',e);for(const s of data.submissions)await put('submissions',s);events=omitMergedCopies(await all('events'));submissions=await all('submissions');$('#importDialog').close();render()}catch{$('#importMessage').textContent='This file is not a valid Academic Desk backup.'}}
 function toggleTheme(){document.body.classList.toggle('dark');localStorage.setItem('academic-desk-theme',document.body.classList.contains('dark')?'dark':'light')}
 function updateConnectionOnline(){let on=navigator.onLine;$('#connection').textContent=on?'Online · local data saved':'Offline · local data saved';$('#connection').className='connection '+(on?'online':'offline');$('#syncText').textContent=on?'Online. Cloud sync needs a configured server.':'Offline mode. All core tools stay available.'}
 function bind(){window.addEventListener('hashchange',()=>{route=location.hash.slice(1)||'lab';render()});window.addEventListener('online',updateConnection);window.addEventListener('offline',updateConnection);$('#quickAdd').onclick=()=>openEvent();$('#themeToggle').onclick=toggleTheme;$('#menuButton').onclick=()=>$('.sidebar').classList.toggle('open');$('#globalSearch').oninput = event => {
@@ -139,7 +201,7 @@ function bind(){window.addEventListener('hashchange',()=>{route=location.hash.sl
 // Hybrid operation: IndexedDB handles offline use; Drive sync is optional when online.
 function mergeRecords(local=[],remote=[]){let byId=new Map();for(const record of [...remote,...local]){let prior=byId.get(record.id);if(!prior||(record.updatedAt||record.updated||0)>=(prior.updatedAt||prior.updated||0))byId.set(record.id,record)}return [...byId.values()]}
 function scheduleCloudSync(){if(!autoDriveSync||!googleClientId||!navigator.onLine)return;clearTimeout(syncTimer);syncTimer=setTimeout(()=>mergedGoogleSync('sync',true),1200)}
-async function mergedGoogleSync(mode='sync',silent=false){if(!navigator.onLine){if(!silent)alert('Google Drive sync needs an internet connection. Your local data is unchanged.');return}try{let token=await googleToken(silent),file=await driveFile(token),remote={events:[],submissions:[]};if(file){let downloadResponse=await fetch('https://www.googleapis.com/drive/v3/files/'+file.id+'?alt=media',{headers:{Authorization:'Bearer '+token}});if(!downloadResponse.ok)await googleFailure(downloadResponse,'Google Drive download');remote=await downloadResponse.json();if(!Array.isArray(remote.events)||!Array.isArray(remote.submissions))throw Error('The Drive backup is invalid.')}if(mode==='restore'){if(!file){if(!silent)alert('No Academic Desk backup was found in this Google account.');return}if(!confirm('Replace local events and submissions with the Drive backup? Export a local JSON backup first if needed.'))return;await clear('events');await clear('submissions');for(const e of remote.events)await put('events',e);for(const s of remote.submissions)await put('submissions',s);events=remote.events;submissions=remote.submissions;if(!silent)alert('Restored from Google Drive.');render();return}let combined={events:mergeRecords(events,remote.events),submissions:mergeRecords(submissions,remote.submissions)};events=combined.events;submissions=combined.submissions;for(const e of events)await put('events',e);for(const s of submissions)await put('submissions',s);let metadata={name:'academic-desk-sync.json',mimeType:'application/json',parents:['appDataFolder']},boundary='academic-desk-'+id(),body=`--${boundary}\r\nContent-Type: application/json; charset=UTF-8\r\n\r\n${JSON.stringify(metadata)}\r\n--${boundary}\r\nContent-Type: application/json\r\n\r\n${JSON.stringify({version:1,exportedAt:new Date().toISOString(),...combined})}\r\n--${boundary}--`,url=file?'https://www.googleapis.com/upload/drive/v3/files/'+file.id+'?uploadType=multipart':'https://www.googleapis.com/upload/drive/v3/files?uploadType=multipart',uploadResponse=await fetch(url,{method:file?'PATCH':'POST',headers:{Authorization:'Bearer '+token,'Content-Type':'multipart/related; boundary='+boundary},body});if(!uploadResponse.ok)await googleFailure(uploadResponse,'Google Drive upload');localStorage.setItem('academic-desk-last-google-sync',new Date().toISOString());if(!silent)alert(mode==='sync'?'Devices synchronized with Google Drive.':'Backup uploaded to Google Drive.');render()}catch(e){if(!silent)alert(e.message||'Google Drive sync did not finish. Confirm your OAuth client ID, authorized origin, Drive API, and consent-screen data-access scope.')}}
+async function mergedGoogleSync(mode='sync',silent=false){if(!navigator.onLine){if(!silent)alert('Google Drive sync needs an internet connection. Your local data is unchanged.');return}try{let token=await googleToken(silent),file=await driveFile(token),remote={events:[],submissions:[]};if(file){let downloadResponse=await fetch('https://www.googleapis.com/drive/v3/files/'+file.id+'?alt=media',{headers:{Authorization:'Bearer '+token}});if(!downloadResponse.ok)await googleFailure(downloadResponse,'Google Drive download');remote=await downloadResponse.json();if(!Array.isArray(remote.events)||!Array.isArray(remote.submissions))throw Error('The Drive backup is invalid.')}if(mode==='restore'){if(!file){if(!silent)alert('No Academic Desk backup was found in this Google account.');return}if(!confirm('Replace local events and submissions with the Drive backup? Export a local JSON backup first if needed.'))return;await clear('events');await clear('submissions');for(const e of remote.events)await put('events',e);for(const s of remote.submissions)await put('submissions',s);events=omitMergedCopies(remote.events);submissions=remote.submissions;if(!silent)alert('Restored from Google Drive.');render();return}let combined={events:omitMergedCopies(mergeRecords(events,remote.events)),submissions:mergeRecords(submissions,remote.submissions)};events=combined.events;submissions=combined.submissions;for(const e of events)await put('events',e);for(const s of submissions)await put('submissions',s);let metadata={name:'academic-desk-sync.json',mimeType:'application/json',parents:['appDataFolder']},boundary='academic-desk-'+id(),body=`--${boundary}\r\nContent-Type: application/json; charset=UTF-8\r\n\r\n${JSON.stringify(metadata)}\r\n--${boundary}\r\nContent-Type: application/json\r\n\r\n${JSON.stringify({version:1,exportedAt:new Date().toISOString(),...combined})}\r\n--${boundary}--`,url=file?'https://www.googleapis.com/upload/drive/v3/files/'+file.id+'?uploadType=multipart':'https://www.googleapis.com/upload/drive/v3/files?uploadType=multipart',uploadResponse=await fetch(url,{method:file?'PATCH':'POST',headers:{Authorization:'Bearer '+token,'Content-Type':'multipart/related; boundary='+boundary},body});if(!uploadResponse.ok)await googleFailure(uploadResponse,'Google Drive upload');localStorage.setItem('academic-desk-last-google-sync',new Date().toISOString());if(!silent)alert(mode==='sync'?'Devices synchronized with Google Drive.':'Backup uploaded to Google Drive.');render()}catch(e){if(!silent)alert(e.message||'Google Drive sync did not finish. Confirm your OAuth client ID, authorized origin, Drive API, and consent-screen data-access scope.')}}
 function backup(){return backupOnline()}
 function settings(){settingsOnline();let connect=$('#connectDrive');if(connect)connect.onclick=()=>mergedGoogleSync('sync')}
 function updateConnection(){let online=navigator.onLine;$('#connection').textContent=online?'Online · local data saved':'Offline · local data saved';$('#connection').className='connection '+(online?'online':'offline');$('#syncText').textContent=online?'Personal events stay on this device unless shared or synced.':'Offline mode. All core tools stay available locally.'}
@@ -203,13 +265,14 @@ function setupCalendarScan() {
   scanAdministrator().then(uid => {
     if (uid && keyButton.isConnected) {
       keyButton.hidden = false;
-      scanButton.textContent = 'Scan image with AI';
+      scanButton.textContent = 'Scan image text';
+      scanButton.onclick = () => scanImage(true);
       const importButton = document.createElement('button');
       importButton.type = 'button';
       importButton.className = 'secondary';
-      importButton.textContent = 'Import from link';
-      importButton.onclick = openEventLinkImport;
-      scanButton.after(importButton);
+      importButton.textContent = 'Import link or image with AI';
+      importButton.onclick = () => openEventSourceImport();
+      scanButton.before(importButton);
     }
   });
 }
@@ -227,25 +290,64 @@ function aiDraftReview(draft) {
     '. Review the details against the source before saving.';
 }
 
-function openEventLinkImport() {
+function readEventDeadlineRows(form) {
+  return [...form.querySelectorAll('.deadline-row')].map(row => ({
+    id: row.dataset.deadlineId,
+    type: row.querySelector('[name=deadlineType]').value,
+    date: row.querySelector('[name=deadlineDate]').value,
+    status: row.querySelector('[name=deadlineStatus]').value,
+  }));
+}
+
+function setupEventSourceSupplement() {
+  const button = $('#supplementEventSources');
+  button.hidden = true;
+  button.onclick = () => openEventSourceImport(true);
+  scanAdministrator().then(uid => { if (uid && $('#eventDialog').open) button.hidden = false; });
+}
+
+function supplementEventDraft(draft) {
+  const form = $('#eventForm');
+  const current = Object.fromEntries(new FormData(form));
+  const existing = readEventDeadlineRows(form);
+  current.deadlines = existing;
+  const result = combineEventDetails(current, draft);
+  for (const [name, value] of Object.entries(result)) {
+    if (name === 'id' || name.startsWith('deadline') || typeof value !== 'string') continue;
+    const field = form.elements.namedItem(name);
+    if (field) field.value = value;
+  }
+  const existingKeys = new Set(existing.map(row => row.type + ':' + row.date));
+  const additions = result.deadlines.filter(row => !existingKeys.has(row.type + ':' + row.date));
+  $('#deadlineFields').insertAdjacentHTML('beforeend', additions.map(deadlineRow).join(''));
+  return additions.length;
+}
+
+function openEventSourceImport(supplement = false) {
   const dialog = document.createElement('dialog');
-  dialog.setAttribute('aria-labelledby', 'eventLinkImportTitle');
+  dialog.setAttribute('aria-labelledby', 'eventSourceImportTitle');
   dialog.innerHTML = `<form class="modal">
     <div class="modal-head"><div>
-      <h2 id="eventLinkImportTitle">Import from link</h2>
-      <p class="muted">Academic Desk sends the link to Google Gemini to create a draft. API charges may apply.</p>
+      <h2 id="eventSourceImportTitle">${supplement ? 'Add from link or image' : 'Import link or image with AI'}</h2>
+      <p class="muted">Use a public link, an image, or both. Academic Desk sends the selected sources to Google Gemini. API charges may apply.</p>
     </div></div>
-    <label>Public event or call for papers link
-      <input name="source" type="url" placeholder="https://example.org/conference/deadlines" required>
-    </label>
+    <div class="form-grid">
+      <label>Public event or call for papers link
+        <input name="source" type="url" placeholder="https://example.org/conference/deadlines">
+      </label>
+      <label>Poster or screenshot (PNG, JPEG, or WebP up to 8 MB)
+        <input name="image" type="file" accept="image/png,image/jpeg,image/webp">
+      </label>
+    </div>
     <p class="muted" role="status"></p>
     <div class="modal-footer">
       <button class="secondary" type="button">Cancel</button>
-      <button class="primary" type="submit">Create draft</button>
+      <button class="primary" type="submit">${supplement ? 'Add to draft' : 'Create draft'}</button>
     </div>
   </form>`;
   const form = dialog.querySelector('form');
   const input = form.elements.namedItem('source');
+  const image = form.elements.namedItem('image');
   const status = dialog.querySelector('[role="status"]');
   const submit = dialog.querySelector('[type="submit"]');
   const cancel = dialog.querySelector('[type="button"]');
@@ -255,23 +357,45 @@ function openEventLinkImport() {
   form.onsubmit = async event => {
     event.preventDefault();
     if (submit.disabled) return;
-    submit.disabled = cancel.disabled = true;
+    submit.disabled = cancel.disabled = input.disabled = image.disabled = true;
     status.textContent = 'Checking administrator access…';
     try {
-      const url = eventSourceUrl(input.value);
-      if (!await scanAdministrator()) throw Error('Sign in as the lab administrator while online to import from a link.');
+      const url = input.value.trim() ? eventSourceUrl(input.value) : '';
+      const file = image.files[0];
+      if (!url && !file) throw Error('Enter a public link or choose an image.');
+      if (file && (!['image/png', 'image/jpeg', 'image/webp'].includes(file.type) || file.size > 8 * 1024 * 1024)) {
+        throw Error('Choose a PNG, JPEG, or WebP image up to 8 MB.');
+      }
+      if (!await scanAdministrator()) throw Error('Sign in as the lab administrator while online to import event details.');
       const key = localStorage.getItem(geminiKeyStorage)?.trim();
-      if (!key) throw Error('Save your API key under Calendar → Gemini key before importing a link.');
-      status.textContent = 'Reading the page and matching deadline dates…';
-      const draft = await requestGeminiLinkDraft(url, key, eventScanOptions(), types);
-      draft.indexing ||= 'Not specified';
+      if (!key) throw Error('Save your API key under Calendar → Gemini key before importing.');
+      status.textContent = 'Reading the selected sources and matching deadline dates…';
+      const options = eventScanOptions();
+      const jobs = [];
+      if (url) jobs.push({label: 'Link', request: requestGeminiLinkDraft(url, key, options, types)});
+      if (file) jobs.push({label: 'Image', request: requestGeminiEventDraft(file, key, options, types)});
+      const results = await Promise.allSettled(jobs.map(job => job.request));
+      const drafts = results.filter(result => result.status === 'fulfilled').map(result => result.value);
+      const errors = results.flatMap((result, index) => result.status === 'rejected'
+        ? [jobs[index].label + ': ' + (result.reason?.message || 'Import failed.')] : []);
+      if (!drafts.length) throw Error(errors.join(' '));
+      const draft = drafts.reduce(combineEventDetails);
       dialog.close();
-      openEvent(draft);
-      $('#eventSaveStatus').textContent = aiDraftReview(draft);
+      let feedback;
+      if (supplement) {
+        const added = supplementEventDraft(draft);
+        feedback = 'Added ' + added + ' new deadline' + (added === 1 ? '' : 's') +
+          '. Review the draft and any alternatives in Notes.';
+      } else {
+        draft.indexing ||= 'Not specified';
+        openEvent(draft);
+        feedback = aiDraftReview(draft);
+      }
+      $('#eventSaveStatus').textContent = [feedback, ...errors].join(' ');
     } catch (error) {
       status.textContent = error.message;
     } finally {
-      submit.disabled = cancel.disabled = false;
+      submit.disabled = cancel.disabled = input.disabled = image.disabled = false;
     }
   };
   document.body.append(dialog);
@@ -280,19 +404,19 @@ function openEventLinkImport() {
 }
 
 let scanningImage = false;
-function scanImage() {
+function scanImage(basicOnly = false) {
   if (scanningImage) return;
   const picker = document.createElement('input');
   picker.type = 'file';
   picker.accept = 'image/*';
   picker.onchange = () => {
     const file = picker.files?.[0];
-    if (file && !scanningImage) scanEventImage(file);
+    if (file && !scanningImage) scanEventImage(file, basicOnly === true);
   };
   picker.click();
 }
 
-async function scanEventImage(file) {
+async function scanEventImage(file, basicOnly = false) {
   scanningImage = true;
   let notice;
   let draft;
@@ -309,7 +433,7 @@ async function scanEventImage(file) {
   };
 
   try {
-    const admin = await scanAdministrator();
+    const admin = basicOnly ? null : await scanAdministrator();
     const supportedImage = ['image/png', 'image/jpeg', 'image/webp'].includes(file.type) && file.size <= 8 * 1024 * 1024;
     if (admin && supportedImage &&
         confirm('Send the selected image to Google Gemini to draft your event? API charges may apply. Cancel uses basic text recognition on this device.')) {

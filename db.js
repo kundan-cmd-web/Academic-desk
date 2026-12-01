@@ -5,3 +5,28 @@ export async function all(name){const[s,t]=await store(name);return new Promise(
 export async function put(name,value){const[s,t]=await store(name,'readwrite');s.put(value);return new Promise((res,rej)=>{t.oncomplete=()=>{t.db.close();res(value)};t.onerror=()=>rej(t.error)})}
 export async function remove(name,id){const[s,t]=await store(name,'readwrite');s.delete(id);return new Promise((res,rej)=>{t.oncomplete=()=>{t.db.close();res()};t.onerror=()=>rej(t.error)})}
 export async function clear(name){const[s,t]=await store(name,'readwrite');s.clear();return new Promise((res,rej)=>{t.oncomplete=()=>{t.db.close();res()};t.onerror=()=>rej(t.error)})}
+
+export async function saveMergedEvent(event, keep, duplicate) {
+  if (keep.id !== event.id || keep.id === duplicate.id) throw Error('Choose two different events.');
+  const [events, transaction] = await store('events', 'readwrite');
+  return new Promise((resolve, reject) => {
+    let failure;
+    transaction.oncomplete = () => { transaction.db.close(); resolve(); };
+    transaction.onabort = () => {
+      transaction.db.close();
+      reject(failure || transaction.error || Error('Event merge was interrupted.'));
+    };
+    const sources = [keep, duplicate];
+    const reads = sources.map(source => events.get(source.id));
+    for (const read of reads) read.onsuccess = () => {
+      if (reads.some(request => request.readyState !== 'done')) return;
+      if (reads.some((request, i) => !request.result || request.result.updatedAt !== sources[i].updatedAt)) {
+        failure = Error('An event changed since you opened this dialog. Reopen the merge and try again.');
+        transaction.abort();
+        return;
+      }
+      events.put(event);
+      events.delete(duplicate.id);
+    };
+  });
+}
