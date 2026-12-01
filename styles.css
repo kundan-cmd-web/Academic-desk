@@ -196,6 +196,14 @@ body.dark .calendar-swatch[data-tone="finished"] { background: #BAC6DA; }
 .lab-author .author-name { color: var(--text); font-size: 13px; font-weight: 600; overflow-wrap: anywhere; }
 .lab-panel h2:focus { outline: 2px solid var(--primary); outline-offset: 4px; border-radius: 3px; }
 .lab-grid .lab-panel .empty { padding: 16px; }
+.lab-item {
+  display: flex; flex-wrap: wrap; align-items: flex-start; justify-content: space-between;
+  gap: 8px 10px; padding: 10px 0; border-bottom: 1px solid var(--line); overflow-wrap: anywhere;
+}
+.lab-item:last-child { border-bottom: 0; }
+.lab-item-content { flex: 1 1 min(100%, 14rem); min-width: 0; }
+.lab-item .actions { flex-wrap: wrap; max-width: 100%; min-width: 0; }
+.lab-item .actions > button { max-width: 100%; }
 @media(max-width: 700px){
   .lab-section-links { grid-template-columns: repeat(2, minmax(0,1fr)); }
   .lab-administration .lab-member { grid-template-columns:minmax(0,1fr) auto; }
