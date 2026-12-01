@@ -312,7 +312,7 @@ function bind(){window.addEventListener('hashchange',()=>{route=location.hash.sl
     } else {
       location.hash = 'events';
     }
-  };document.addEventListener('click',async e=>{let c=e.target.closest('[data-close]');if(c)$('#'+c.dataset.close).close();let go=e.target.closest('[data-go]');if(go){route=go.dataset.go;location.hash=route}let dash=e.target.closest('[data-dashboard-filter]');if(dash){let [target,value]=dash.dataset.dashboardFilter.split(':');route=target;if(target==='deadlines'){deadlineTypeFilter=value==='week'||value==='overdue'?'':value;deadlineQuickFilter=value==='week'?'week':value==='overdue'?'overdue':'all'}else{search=value==='completed'?'':value||''}location.hash=route;render()}let edit=e.target.closest('.edit,.detail-edit');if(edit){let x=events.find(q=>q.id===edit.dataset.id);if(x){$('#detailDialog').close();openEvent(x)}}let dup=e.target.closest('.duplicate');if(dup){let x=events.find(q=>q.id===dup.dataset.id);if(x){let copy=structuredClone(x);copy.id='';copy.title+=' (copy)';openEvent(copy)}}let del=e.target.closest('.delete');if(del)await updatePersonalBin('events',del.dataset.id,'move',del);let op=e.target.closest('.event-open,.deadline-open,.calendar-open');if(op){let eventId=op.dataset.id||op.dataset.eventId;let x=events.find(q=>q.id===eventId);if(x)detail(x)}let complete=e.target.closest('.mark-complete');if(complete){let x=events.find(q=>q.id===complete.dataset.id);x.deadlines.forEach(d=>d.status='Completed');x.updatedAt=Date.now();await put('events',x);$('#detailDialog').close();render()}let rm=e.target.closest('.remove-deadline');if(rm)rm.parentElement.remove()});$('#addDeadline').onclick=()=>$('#deadlineFields').insertAdjacentHTML('beforeend',deadlineRow());$('#eventForm').addEventListener('submit',e=>{e.preventDefault();saveEvent()});$('#restoreBackup').onclick=restore;if(localStorage.getItem('academic-desk-theme')==='dark')document.body.classList.add('dark')}
+  };document.addEventListener('click',async e=>{if(route==='calendar'&&!e.target.closest('.calendar-tools'))view.querySelectorAll('.calendar-tools[open]').forEach(menu=>menu.open=false);let c=e.target.closest('[data-close]');if(c)$('#'+c.dataset.close).close();let go=e.target.closest('[data-go]');if(go){route=go.dataset.go;location.hash=route}let dash=e.target.closest('[data-dashboard-filter]');if(dash){let [target,value]=dash.dataset.dashboardFilter.split(':');route=target;if(target==='deadlines'){deadlineTypeFilter=value==='week'||value==='overdue'?'':value;deadlineQuickFilter=value==='week'?'week':value==='overdue'?'overdue':'all'}else{search=value==='completed'?'':value||''}location.hash=route;render()}let edit=e.target.closest('.edit,.detail-edit');if(edit){let x=events.find(q=>q.id===edit.dataset.id);if(x){$('#detailDialog').close();openEvent(x)}}let dup=e.target.closest('.duplicate');if(dup){let x=events.find(q=>q.id===dup.dataset.id);if(x){let copy=structuredClone(x);copy.id='';copy.title+=' (copy)';openEvent(copy)}}let del=e.target.closest('.delete');if(del)await updatePersonalBin('events',del.dataset.id,'move',del);let op=e.target.closest('.event-open,.deadline-open,.calendar-open');if(op){let eventId=op.dataset.id||op.dataset.eventId;let x=events.find(q=>q.id===eventId);if(x)detail(x)}let complete=e.target.closest('.mark-complete');if(complete){let x=events.find(q=>q.id===complete.dataset.id);x.deadlines.forEach(d=>d.status='Completed');x.updatedAt=Date.now();await put('events',x);$('#detailDialog').close();render()}let rm=e.target.closest('.remove-deadline');if(rm)rm.parentElement.remove()});$('#addDeadline').onclick=()=>$('#deadlineFields').insertAdjacentHTML('beforeend',deadlineRow());$('#eventForm').addEventListener('submit',e=>{e.preventDefault();saveEvent()});$('#restoreBackup').onclick=restore;if(localStorage.getItem('academic-desk-theme')==='dark')document.body.classList.add('dark')}
 // Hybrid operation: IndexedDB handles offline use; Drive sync is optional when online.
 let driveSyncQueue = Promise.resolve();
 function scheduleCloudSync() {
@@ -411,7 +411,8 @@ async function startLab() {
   const member = await getDoc(doc(db,'labMembers',labUser.uid));
   if (!member.exists()) throw Error('This account is not on the lab roster.');
   const admin = await getDoc(doc(db,'labSettings','admin'));
-  labAdmin = admin.exists() && admin.data().uid === labUser.uid;
+  labState.adminId = admin.exists() ? admin.data().uid : '';
+  labAdmin = Boolean(labUser.uid === labState.adminId);
   localStorage.setItem('academic-desk-lab-admin', String(labAdmin));
   labState.adminUnclaimed = !admin.exists();
   labUnsubscribers.forEach(stop => stop());
@@ -421,6 +422,7 @@ async function startLab() {
     labState[name] = records.filter(record => !record.bin);
     if (name !== 'members') labBin[name] = records.filter(record => record.bin);
     if (name === 'events' && eventListRoutes.has(route)) refreshEventList?.();
+    if (route === 'calendar' && ['members', 'events'].includes(name)) refreshCalendarEntries?.();
     if (route === 'bin') renderBin();
     paintLab();
   }, error => {
@@ -1069,7 +1071,7 @@ let deadlineGradientStyle=document.createElement('style');deadlineGradientStyle.
 // Only explicit, pending submission dates count as submission deadlines.
 function submissionDatesForLab(event){return (Array.isArray(event.deadlines)?event.deadlines:[]).filter(d=>/submission|extended abstract|special issue deadline/i.test(d.type||'')&&/^\d{4}-\d{2}-\d{2}$/.test(d.date||''))}
 let submissionGradientPaint=paintLab;paintLab=()=>{submissionGradientPaint();if(route!=='lab')return;document.querySelectorAll('.lab-overview-row').forEach(row=>{let date=row.dataset.submissionDate;if(!date){row.classList.remove('deadline-gradient-row');row.style.removeProperty('--deadline-hue');return}row.style.setProperty('--deadline-hue',String(days(date)<=3?0:days(date)<=7?30:days(date)<=15?50:120));row.classList.add('deadline-gradient-row')});document.querySelectorAll('.lab-edit[data-kind="event"]').forEach(button=>{let event=labState.events.find(x=>x.id===button.dataset.id);if(!event)return;let add=document.createElement('button');add.className='small';add.textContent='+ Submission date';add.onclick=async()=>{let type=prompt('Submission type: Abstract submission, Full paper submission, Journal submission, Special issue deadline, Extended abstract, Camera-ready submission, or Revised paper submission','Abstract submission');if(type===null)return;if(!types.includes(type)||!/submission|extended abstract|special issue deadline/i.test(type))return alert('Choose one of the listed submission types.');let date=prompt('Submission deadline (YYYY-MM-DD)');if(date===null)return;let parsed=new Date(date+'T00:00:00Z');if(!/^\d{4}-\d{2}-\d{2}$/.test(date)||Number.isNaN(parsed.getTime())||parsed.toISOString().slice(0,10)!==date)return alert('Enter a valid date in YYYY-MM-DD format.');try{await labSdk.updateDoc(labSdk.doc(labSdk.db,'labEvents',event.id),{deadlines:labSdk.arrayUnion({id:crypto.randomUUID(),type,date,status:'Pending'}),updatedAt:Date.now()})}catch(error){alert('Could not save the submission deadline: '+error.message)}};button.before(add)})};
-// Calendar and tracker operate on this browser's personal events.
+// The deadline tracker operates on this browser's personal events.
 function deadlineLabel(deadline) {
   if (['Completed', 'Archived'].includes(deadline.status)) return deadline.status;
   const remaining = days(deadline.date);
@@ -1081,23 +1083,70 @@ deadlineItems=ds=>ds.length?`<div class="list">${ds.map(d=>{let dt=new Date(d.da
 deadlineList=()=>{let filters=[['all','All pending'],['today','Today'],['tomorrow','Tomorrow'],['week','This week'],['next15','Next 15 days'],['month','This month'],['custom','Custom date range'],['overdue','Overdue'],['completed','Completed'],['archived','Archived']];view.innerHTML=`<div class="toolbar">${filters.map(([key,label])=>`<button class="filter-btn ${deadlineQuickFilter===key?'selected':''}" data-filter="${key}">${label}</button>`).join('')}</div><div id="deadlineRange" class="toolbar" ${deadlineQuickFilter==='custom'?'':'hidden'}><label>From<input id="rangeStart" type="date"></label><label>To<input id="rangeEnd" type="date"></label></div><section class="panel"><div class="section-head"><div><h2>Deadline tracker</h2><p class="muted">Red: ≤3 days or overdue · orange: ≤7 · yellow: ≤15 · green: later · grey: completed or archived.</p></div>${deadlineTypeFilter?'<button class="secondary" id="clearDeadlineType">Clear type filter</button>':''}</div><div id="deadlineResults"></div></section>`;let draw=()=>{let now=new Date(),start=new Date(now.getFullYear(),now.getMonth(),now.getDate()),endWeek=new Date(start);endWeek.setDate(start.getDate()+6-start.getDay());let rows=deadlines().filter(d=>{if(deadlineTypeFilter&&!(deadlineTypeFilter==='paper'?/paper|Journal/i.test(d.type):d.type===deadlineTypeFilter))return false;let status=d.status||'Pending',n=days(d.date),filter=deadlineQuickFilter;if(filter==='completed')return status==='Completed';if(filter==='archived')return status==='Archived';if(status==='Completed'||status==='Archived')return false;if(filter==='today')return n===0;if(filter==='tomorrow')return n===1;if(filter==='week')return n>=0&&d.date<=dateIso(endWeek);if(filter==='next15')return n>=0&&n<=15;if(filter==='month')return n>=0&&d.date.slice(0,7)===dateIso(now).slice(0,7);if(filter==='overdue')return n<0;if(filter==='custom'){let a=$('#rangeStart').value,b=$('#rangeEnd').value;return(!a||d.date>=a)&&(!b||d.date<=b)}return true});$('#deadlineResults').innerHTML=deadlineItems(rows)};document.querySelectorAll('[data-filter]').forEach(button=>button.onclick=()=>{deadlineQuickFilter=button.dataset.filter;document.querySelectorAll('[data-filter]').forEach(b=>b.classList.toggle('selected',b===button));$('#deadlineRange').hidden=deadlineQuickFilter!=='custom';draw()});$('#rangeStart').onchange=draw;$('#rangeEnd').onchange=draw;let clear=$('#clearDeadlineType');if(clear)clear.onclick=()=>{deadlineTypeFilter='';clear.remove();draw()};draw()};
 let calendarMode = 'month';
 let calendarCursor = new Date(today);
+let calendarSort = 'date';
+let calendarContributor = 'all';
+let refreshCalendarEntries;
+const calendarSorts = [
+  ['date','Calendar date'], ['contributor','Contributor A–Z'],
+  ['added-new','Date added: newest first'], ['added-old','Date added: oldest first'],
+  ['due-early','Due date: earliest first'], ['due-late','Due date: latest first'], ['title','Title A–Z'],
+];
+
+function calendarContributorOptions() {
+  const options = [['all','Everyone'], ['personal','My personal events']];
+  if (!labUnsubscribers.length) return options;
+  const members = new Map(labState.members.map(member => [member.id, member.displayName || 'Lab member']));
+  labState.events.forEach(event => {
+    if (event.authorId && !members.has(event.authorId)) members.set(event.authorId, event.authorName || 'Lab member');
+  });
+  options.push(['admin','Administrator'], ['members','Lab members']);
+  return options.concat([...members].sort((a,b) => a[1].localeCompare(b[1])).map(([uid, name]) => ['member:' + uid, name]));
+}
+
+function calendarContributorMatches(event, shared) {
+  if (calendarContributor === 'all') return true;
+  if (calendarContributor === 'personal') return !shared;
+  if (!shared) return false;
+  if (calendarContributor === 'admin') return Boolean(labState.adminId && event.authorId === labState.adminId);
+  if (calendarContributor === 'members') return event.authorId !== labState.adminId;
+  return calendarContributor === 'member:' + event.authorId;
+}
+
+function compareCalendarEntries(a, b) {
+  let order = 0;
+  if (calendarSort === 'contributor') order = a.author.localeCompare(b.author);
+  if (calendarSort === 'title') order = a.title.localeCompare(b.title);
+  if (calendarSort === 'added-new') order = b.addedAt - a.addedAt;
+  if (calendarSort === 'added-old') order = (a.addedAt || Infinity) - (b.addedAt || Infinity);
+  if (calendarSort.startsWith('due-')) {
+    const group = Number(Boolean(b.deadline)) - Number(Boolean(a.deadline));
+    order = group || (a.deadline && b.deadline ? a.date.localeCompare(b.date) * (calendarSort === 'due-late' ? -1 : 1) : 0);
+  }
+  return order || a.date.localeCompare(b.date) || a.label.localeCompare(b.label);
+}
 
 function calendarEntriesByDate() {
   const dates = new Map();
   const add = (date, entry) => {
-    if (!date) return;
+    if (typeof date !== 'string' || !/^\d{4}-\d{2}-\d{2}$/.test(date)) return;
     if (!dates.has(date)) dates.set(date, []);
-    dates.get(date).push(entry);
+    dates.get(date).push({...entry, date});
   };
-  for (const event of events) {
-    add(event.startDate, {event, label: event.title, kind: 'event', tone: 'event'});
+  for (const [records, shared] of [[events, false], [labState.events, true]]) {
+    for (const event of records) {
+      if (!calendarContributorMatches(event, shared)) continue;
+      const author = shared ? labState.members.find(member => member.id === event.authorId)?.displayName || event.authorName || 'Lab member' : 'Personal';
+      const addedAt = event.createdAt?.toMillis?.() ?? (Number(event.createdAt) || Date.parse(event.createdAt) || 0);
+      const title = String(event.title || event.text || 'Untitled event');
+      const common = {event, shared, author, addedAt, title};
+      add(event.startDate || (shared && !event.sourcePersonalId ? event.date : ''), {...common, label:title, kind:'event', tone:'event'});
+      for (const row of event.deadlines || []) {
+        add(row.date, {...common, label:title + ' · ' + (row.type || 'Deadline'), kind:'deadline',
+          tone:deadlineClass(row) === 'grey' ? 'finished' : 'deadline', deadline:row});
+      }
+    }
   }
-  for (const row of deadlines()) {
-    add(row.date, {
-      event: row.event, label: row.event.title + ' · ' + row.type, kind: 'deadline',
-      tone: deadlineClass(row) === 'grey' ? 'finished' : 'deadline', deadline: row,
-    });
-  }
+  dates.forEach(entries => entries.sort(compareCalendarEntries));
   return dates;
 }
 
@@ -1143,6 +1192,27 @@ function calendarYearMarkup(year, currentDate, dates) {
   }).join('') + '</div>';
 }
 
+function calendarEntryMarkup(entry, showAuthor = false) {
+  const description = entry.tone === 'event' ? 'Event: ' : entry.tone === 'finished' ? entry.deadline.status + ': ' : 'Deadline: ';
+  const label = esc(description + entry.label + ' · ' + entry.author);
+  return '<button type="button" class="cal-event" data-tone="' + entry.tone +
+    '" data-calendar-event="' + esc(entry.event.id) + '" data-shared="' + entry.shared + '" data-kind="' + entry.kind +
+    '" data-deadline-id="' + esc(entry.deadline?.id || '') + '" draggable="' + !entry.shared + '" aria-label="' + label +
+    '" title="' + label + '">' + esc(entry.label) + (showAuthor ? '<small>' + esc(entry.author) + '</small>' : '') + '</button>';
+}
+
+function calendarAgendaMarkup(first, count, dates) {
+  const start = dateIso(first);
+  const end = dateIso(calendarDateAt(first, count - 1));
+  const rows = [...dates].filter(([date]) => date >= start && date <= end)
+    .flatMap(([, entries]) => entries).sort(compareCalendarEntries);
+  return '<section class="panel calendar-panel"><div class="calendar-agenda">' +
+    (rows.map(entry => '<div class="cal-day calendar-agenda-row" data-date="' + entry.date +
+      '"><button type="button" class="calendar-date-button" aria-label="Add event on ' + entry.date + '">' +
+      esc(fmt(entry.date)) + '</button>' + calendarEntryMarkup(entry, true) + '</div>').join('') ||
+      '<p class="muted">No matching events or deadlines in this period.</p>') + '</div></section>';
+}
+
 function calendarPeriodMarkup(cursor, first, count, currentDate, dates) {
   const grid = ['month', 'week'].includes(calendarMode);
   const headings = grid ? ['Sun','Mon','Tue','Wed','Thu','Fri','Sat']
@@ -1151,29 +1221,19 @@ function calendarPeriodMarkup(cursor, first, count, currentDate, dates) {
     const date = calendarDateAt(first, index);
     const iso = dateIso(date);
     const entries = dates.get(iso) || [];
-    if (calendarMode === 'agenda' && !entries.length) return '';
     const day = calendarMode === 'month' ? String(date.getDate())
       : date.toLocaleDateString(undefined, {weekday:'short',day:'numeric',month:'short'});
     const otherMonth = calendarMode === 'month' && date.getMonth() !== cursor.getMonth();
     const classes = ['cal-day', otherMonth ? 'muted' : '', iso === currentDate ? 'calendar-is-today' : ''];
-    const items = entries.map(entry => {
-      const description = entry.tone === 'event' ? 'Event: ' : entry.tone === 'finished' ? entry.deadline.status + ': ' : 'Deadline: ';
-      const label = esc(description + entry.label);
-      return '<button draggable="true" class="cal-event" data-tone="' + entry.tone +
-        '" data-calendar-event="' + esc(entry.event.id) + '" data-kind="' + entry.kind +
-        '" data-deadline-id="' + esc(entry.deadline?.id || '') + '" aria-label="' + label +
-        '" title="' + label + '">' + esc(entry.label) + '</button>';
-    }).join('');
+    const items = entries.map(entry => calendarEntryMarkup(entry, !grid)).join('');
     return '<div class="' + classes.join(' ') + '" data-date="' + iso + '">' +
       '<button type="button" class="calendar-date-button" aria-label="Add event on ' + iso + '">' +
       esc(day) + '</button>' + items + '</div>';
   }).join('');
-  const className = grid ? 'calendar' : calendarMode === 'agenda' ? 'calendar-agenda' : 'calendar-single';
-  return '<section class="panel calendar-panel"><div class="' + className + '">' + headings + cells +
-    (cells ? '' : '<p class="muted">No events or deadlines in this period.</p>') + '</div></section>';
+  return '<section class="panel calendar-panel"><div class="' + (grid ? 'calendar' : 'calendar-single') + '">' + headings + cells + '</div></section>';
 }
 
-function calendar() {
+function calendar(keepSortOpen = false) {
   const cursor = new Date(calendarCursor);
   const currentDate = dateIso(new Date());
   const year = cursor.getFullYear();
@@ -1199,22 +1259,27 @@ function calendar() {
   }
 
   const modes = [['month','Month'],['week','Week'],['day','Day'],['agenda','Agenda'],['year','Year']];
-  const dates = calendarEntriesByDate();
+  const optionsMarkup = (options, selected) => options.map(([key,label]) =>
+    '<option value="' + esc(key) + '"' + (key === selected ? ' selected' : '') + '>' + esc(label) + '</option>').join('');
+  const criteriaActive = calendarSort !== 'date' || calendarContributor !== 'all';
   view.innerHTML = '<div class="calendar-controls">' +
     '<div class="calendar-navigation"><button class="secondary" id="calPrev" aria-label="Previous period">‹</button>' +
     '<strong aria-live="polite">' + esc(title) + '</strong>' +
     '<button class="secondary" id="calNext" aria-label="Next period">›</button>' +
     '<button class="secondary" id="calToday">Today</button></div>' +
     '<div class="calendar-actions"><label class="calendar-view-label">View<select id="calendarView">' +
-    modes.map(([key, label]) => '<option value="' + key + '"' + (key === calendarMode ? ' selected' : '') + '>' + label + '</option>').join('') +
+    optionsMarkup(modes, calendarMode) +
     '</select></label><button class="primary" id="calendarAdd">+ Add event</button>' +
+    '<details class="calendar-tools calendar-order"' + (keepSortOpen ? ' open' : '') + '><summary class="secondary">Sort &amp; filter' + (criteriaActive ? ' · On' : '') + '</summary>' +
+    '<div class="panel calendar-tools-menu"><label>Added by<select id="calendarContributor"></select></label>' +
+    '<label>Sort by<select id="calendarSort">' + optionsMarkup(calendarSorts, calendarSort) + '</select></label>' +
+    '<p class="muted">Agenda sorts the selected 30 days. Grid views sort entries within each day.</p></div></details>' +
     '<details class="calendar-tools"><summary class="secondary">More actions</summary>' +
     '<div class="panel calendar-tools-menu"><button class="secondary" id="importIcs">Import ICS</button>' +
     '<button class="secondary" id="exportIcs">Export ICS</button>' +
     '<button class="secondary" id="scanCalendar">Scan image</button>' +
     '<button class="secondary" id="calendarGemini" hidden>Gemini key</button>' +
-    '</div></details></div></div>' + calendarLegend() +
-    (yearView ? calendarYearMarkup(year, currentDate, dates) : calendarPeriodMarkup(cursor, first, count, currentDate, dates));
+    '</div></details></div></div>' + calendarLegend() + '<div id="calendarContent"></div>';
 
   const redraw = focusId => { render(); if (focusId) $(focusId)?.focus(); };
   const shift = (offset, focusId) => {
@@ -1227,36 +1292,61 @@ function calendar() {
   $('#calNext').onclick = () => shift(1, '#calNext');
   $('#calToday').onclick = () => { calendarCursor = new Date(); redraw('#calToday'); };
   $('#calendarView').onchange = event => { calendarMode = event.target.value; redraw('#calendarView'); };
+  $('#calendarContributor').onchange = event => { calendarContributor = event.target.value; calendar(true); $('#calendarContributor').focus(); };
+  $('#calendarSort').onchange = event => {
+    calendarSort = event.target.value;
+    if (calendarSort !== 'date') calendarMode = 'agenda';
+    calendar(true);
+    $('#calendarSort').focus();
+  };
   $('#calendarAdd').onclick = () => openEvent({startDate: dateIso(cursor)});
   $('#importIcs').onclick = importIcs;
   $('#exportIcs').onclick = exportIcs;
   setupCalendarScan();
-  const tools = view.querySelector('.calendar-tools');
-  tools.addEventListener('click', event => { if (event.target.closest('button')) tools.open = false; });
-  tools.addEventListener('keydown', event => {
-    if (event.key === 'Escape' && tools.open) {
-      tools.open = false;
-      tools.querySelector('summary').focus();
-    }
-  });
-  if (yearView) {
-    view.querySelectorAll('[data-year-date]').forEach(button => button.onclick = () => {
-      calendarCursor = new Date(button.dataset.yearDate + 'T00:00:00');
-      calendarMode = 'day';
-      redraw('#calendarView');
+  const menus = [...view.querySelectorAll('.calendar-tools')];
+  for (const menu of menus) {
+    menu.addEventListener('toggle', () => { if (menu.open) menus.filter(other => other !== menu).forEach(other => other.open = false); });
+    menu.addEventListener('click', event => { if (event.target.closest('button')) menu.open = false; });
+    menu.addEventListener('keydown', event => {
+      if (event.key === 'Escape' && menu.open) {
+        menu.open = false;
+        menu.querySelector('summary').focus();
+      }
     });
-  } else {
-    bindCalendarEntries();
   }
+  refreshCalendarEntries = () => {
+    const contributors = $('#calendarContributor');
+    const options = calendarContributorOptions();
+    if (!options.some(([key]) => key === calendarContributor)) calendarContributor = 'all';
+    const markup = optionsMarkup(options, calendarContributor);
+    if (contributors.dataset.options !== markup) {
+      contributors.innerHTML = markup;
+      contributors.dataset.options = markup;
+    }
+    const entries = calendarEntriesByDate();
+    $('#calendarContent').innerHTML = yearView ? calendarYearMarkup(year, currentDate, entries)
+      : calendarMode === 'agenda' ? calendarAgendaMarkup(first, count, entries)
+      : calendarPeriodMarkup(cursor, first, count, currentDate, entries);
+    if (yearView) {
+      view.querySelectorAll('[data-year-date]').forEach(button => button.onclick = () => {
+        calendarCursor = new Date(button.dataset.yearDate + 'T00:00:00');
+        calendarMode = 'day';
+        redraw('#calendarView');
+      });
+    } else bindCalendarEntries();
+  };
+  refreshCalendarEntries();
 }
 
 function bindCalendarEntries() {
   view.querySelectorAll('[data-calendar-event]').forEach(button => {
     button.onclick = event => {
       event.stopPropagation();
-      const record = events.find(item => item.id === button.dataset.calendarEvent);
-      if (record) detail(record);
+      const shared = button.dataset.shared === 'true';
+      const record = (shared ? labState.events : events).find(item => item.id === button.dataset.calendarEvent);
+      if (record) (shared ? showSharedDetails : detail)(record);
     };
+    if (button.dataset.shared === 'true') return;
     button.ondragstart = event => {
       event.dataTransfer.setData('text/plain', JSON.stringify({
         id: button.dataset.calendarEvent, kind: button.dataset.kind, deadlineId: button.dataset.deadlineId,

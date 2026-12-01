@@ -124,6 +124,12 @@ body.dark .cal-day { background: var(--panel); }
   padding: 10px;
 }
 .calendar-tools-menu button { text-align: left; }
+.calendar-order .calendar-tools-menu { width: min(260px, calc(100vw - 32px)); }
+.calendar-order .calendar-tools-menu label { display: grid; gap: 4px; }
+.calendar-order .calendar-tools-menu select { min-width: 0; }
+.calendar-panel .calendar-agenda .calendar-agenda-row { display: grid; grid-template-columns: minmax(92px, auto) minmax(0, 1fr); align-items: start; gap: 8px; min-height: 0; }
+.calendar-agenda-row .calendar-date-button { text-align: left; }
+.cal-event small { display: block; margin-top: 2px; font-size: 11px; }
 @media (max-width: 560px) {
   .calendar-actions { position: relative; width: 100%; }
   .calendar-tools { position: static; }
