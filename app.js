@@ -122,7 +122,6 @@ function openPersonalEventMerge() {
   dialog.showModal();
 }
 function deadlineList(){let ds=deadlines(),filter=deadlineQuickFilter;const draw=()=>{let x=ds.filter(d=>{if(deadlineTypeFilter&&deadlineTypeFilter==='paper'&&!(/paper|Journal/i.test(d.type)))return false;if(deadlineTypeFilter&&deadlineTypeFilter!=='paper'&&d.type!==deadlineTypeFilter)return false;if(filter==='all')return d.status!=='Completed';if(filter==='today')return days(d.date)===0;if(filter==='week')return days(d.date)>=0&&days(d.date)<=7;if(filter==='month')return days(d.date)>=0&&new Date(d.date+'T00:00:00').getMonth()===today.getMonth();if(filter==='overdue')return days(d.date)<0&&d.status!=='Completed';return d.status==='Completed'});$('#deadlineResults').innerHTML=deadlineItems(x)};view.innerHTML=`<div class="toolbar">${[['all','All pending'],['today','Today'],['week','This week'],['month','This month'],['overdue','Overdue'],['completed','Completed']].map(([v,n])=>`<button class="filter-btn" data-filter="${v}">${n}</button>`).join('')}${deadlineTypeFilter?`<button class="secondary" id="clearDeadlineType">Clear type: ${esc(deadlineTypeFilter)}</button>`:''}</div><section class="panel"><div class="section-head"><div><h2>Deadline tracker</h2><p class="muted">Red ≤3 days or overdue, orange ≤7, yellow ≤15, green later.</p></div></div><div id="deadlineResults"></div></section>`;document.querySelectorAll('[data-filter]').forEach(b=>b.onclick=()=>{filter=b.dataset.filter;deadlineQuickFilter=filter;draw()});let clear=$('#clearDeadlineType');if(clear)clear.onclick=()=>{deadlineTypeFilter='';draw()};draw()}
-function calendar(){const y=month.getFullYear(),m=month.getMonth(),first=new Date(y,m,1).getDay(),last=new Date(y,m+1,0).getDate(),prev=new Date(y,m,0).getDate(),name=month.toLocaleString(undefined,{month:'long',year:'numeric'});let cells='';for(let i=0;i<42;i++){let day=i-first+1,other=false,mm=m;if(day<1){day=prev+day;mm=m-1;other=true}else if(day>last){day-=last;mm=m+1;other=true}let d=new Date(y,mm,day),iso=dateIso(d),items=[...events.filter(e=>e.startDate===iso).map(e=>({t:e.title,c:'',id:e.id})),...deadlines().filter(x=>x.date===iso).map(x=>({t:x.event.title+' · '+x.type,c:'due',id:x.event.id}))],shown=items.slice(0,2);cells+=`<div class="cal-day ${other?'muted':''} ${iso===dateIso(today)?'today':''}" data-date="${iso}"><b>${day}</b>${shown.map(x=>`<button class="cal-event ${x.c} calendar-open" data-event-id="${x.id}" title="${esc(x.t)}">${esc(x.t)}</button>`).join('')}${items.length>shown.length?`<span class="calendar-count">+${items.length-shown.length} more</span>`:''}</div>`}view.innerHTML=`<div class="toolbar"><button class="secondary" id="prevMonth">‹</button><b>${name}</b><button class="secondary" id="nextMonth">›</button><button class="secondary" id="importIcs">Import ICS</button><button class="secondary" id="exportIcs">Export ICS</button><button class="primary" id="calendarAdd">+ Add event</button></div><section class="panel"><div class="calendar">${['Sun','Mon','Tue','Wed','Thu','Fri','Sat'].map(x=>`<div class="cal-label">${x}</div>`).join('')}${cells}</div></section>`;$('#prevMonth').onclick=()=>{month.setMonth(m-1);render()};$('#nextMonth').onclick=()=>{month.setMonth(m+1);render()};$('#calendarAdd').onclick=()=>openEvent();$('#exportIcs').onclick=exportIcs;$('#importIcs').onclick=importIcs;document.querySelectorAll('.cal-day').forEach(x=>x.onclick=e=>{if(e.target.closest('.cal-event'))return;openEvent({startDate:x.dataset.date})})}
 function submissionList(){view.innerHTML=`<div class="toolbar"><button class="primary" id="addSubmission">+ Add submission</button></div><section class="panel"><div class="section-head"><div><h2>Paper submission pipeline</h2><p class="muted">Track manuscript progress independently of an event.</p></div></div><div class="pipeline">${submissions.map(s=>`<div class="pipeline-row"><div><b>${esc(s.title)}</b><div class="muted">${esc(s.eventTitle||'Standalone submission')} · updated ${fmt(s.updated)}</div></div><select class="stage-select" data-id="${s.id}">${stages.map(x=>`<option ${x===s.stage?'selected':''}>${x}</option>`).join('')}</select><button class="small danger submission-delete" data-id="${s.id}">Delete</button></div>`).join('')||'<p class="empty">No submissions tracked yet.</p>'}</div></section>`;$('#addSubmission').onclick=async()=>{let title=prompt('Manuscript title');if(!title)return;let eventTitle=prompt('Related conference or journal (optional)')||'';let s={id:id(),title,eventTitle,stage:'Interested',updated:dateIso(today),updatedAt:Date.now()};submissions.push(s);await put('submissions',s);scheduleCloudSync();render()};document.querySelectorAll('.stage-select').forEach(x=>x.onchange=async()=>{let s=submissions.find(q=>q.id===x.dataset.id);s.stage=x.value;s.updated=dateIso(today);s.updatedAt=Date.now();await put('submissions',s);scheduleCloudSync();render()});document.querySelectorAll('.submission-delete').forEach(x=>x.onclick=async()=>{if(confirm('Delete this submission?')){await remove('submissions',x.dataset.id);submissions=submissions.filter(q=>q.id!==x.dataset.id);scheduleCloudSync();render()}})}
 function notifications(){let ds=deadlines().filter(d=>d.status!=='Completed'&&days(d.date)>=0&&days(d.date)<=30);view.innerHTML=`<section class="panel"><div class="section-head"><div><h2>Reminder centre</h2><p class="muted">Browser reminders work when permission is granted and the app is open. Offline reminders use your local event data.</p></div><button class="primary" id="permission">Enable browser notifications</button></div>${deadlineItems(ds)}</section>`;$('#permission').onclick=async()=>{if(!('Notification'in window))return alert('Browser notifications are not available here.');let p=await Notification.requestPermission();alert('Notification permission: '+p)}}
 function reports(){let ds=deadlines().filter(d=>d.status!=='Completed'&&days(d.date)>=0&&days(d.date)<=7);view.innerHTML=`<section class="panel"><div class="section-head"><div><h2>Weekly academic deadline report</h2><p class="muted">Generated from your local database.</p></div><button class="primary" id="printReport">Print report</button></div>${deadlineItems(ds)}</section>`;$('#printReport').onclick=()=>window.print()}
@@ -207,13 +206,28 @@ function settings(){settingsOnline();let connect=$('#connectDrive');if(connect)c
 function updateConnection(){let online=navigator.onLine;$('#connection').textContent=online?'Online · local data saved':'Offline · local data saved';$('#connection').className='connection '+(online?'online':'offline');$('#syncText').textContent=online?'Personal events stay on this device unless shared or synced.':'Offline mode. All core tools stay available locally.'}
 let baseBackup=backup;backup=()=>{baseBackup();let button=document.createElement('button');button.className='secondary';button.textContent='Recover from Google Drive';button.title='Merge a Drive backup with local data without replacing local records';button.onclick=()=>mergedGoogleSync('sync');$('#restoreDrive').before(button)}
 let deletedSubmissionIds=JSON.parse(localStorage.getItem('academic-desk-deleted-submissions')||'[]'),baseMergeRecords=mergeRecords;mergeRecords=(local,remote)=>baseMergeRecords(local,remote).filter(record=>!deletedSubmissionIds.includes(record.id));let baseSubmissionList=submissionList;submissionList=()=>{baseSubmissionList();document.querySelectorAll('.submission-delete').forEach(button=>{button.onclick=async()=>{if(!confirm('Delete this submission?'))return;let submissionId=button.dataset.id;deletedSubmissionIds=[...new Set([...deletedSubmissionIds,submissionId])];localStorage.setItem('academic-desk-deleted-submissions',JSON.stringify(deletedSubmissionIds));await remove('submissions',submissionId);submissions=submissions.filter(x=>x.id!==submissionId);scheduleCloudSync();render()}});document.querySelectorAll('.stage-select').forEach(select=>{let edit=document.createElement('button');edit.className='small submission-edit';edit.textContent='Edit';edit.onclick=async()=>{let submission=submissions.find(x=>x.id===select.dataset.id),title=prompt('Manuscript title',submission.title);if(title===null||!title.trim())return;let eventTitle=prompt('Related conference or journal (optional)',submission.eventTitle||'');if(eventTitle===null)return;submission.title=title.trim();submission.eventTitle=eventTitle.trim();submission.updated=dateIso(new Date());submission.updatedAt=Date.now();await put('submissions',submission);scheduleCloudSync();render()};select.parentElement.append(edit)})}
-function loadOcr(){return new Promise((resolve,reject)=>{if(window.Tesseract)return resolve(window.Tesseract);let script=document.createElement('script');script.src='https://cdn.jsdelivr.net/npm/tesseract.js@5/dist/tesseract.min.js';script.onload=()=>resolve(window.Tesseract);script.onerror=()=>reject(Error('OCR could not load. Connect once to the internet, then try again.'));document.head.append(script)})}let baseDashboard=dashboard;dashboard=()=>{baseDashboard();let tools=$('.dashboard-tools');if(tools){let button=document.createElement('button');button.className='secondary';button.textContent='Scan image';button.onclick=scanImage;tools.prepend(button)}};let baseCalendar=calendar;calendar=()=>{baseCalendar();let button=document.createElement('button');button.className='secondary';button.textContent='Scan image';button.onclick=scanImage;$('#importIcs').before(button)};let visualPolish=document.createElement('style');visualPolish.textContent='.dashboard-tools{justify-content:flex-end}.panel,.card{transition:transform .18s ease,box-shadow .18s ease}.card:hover,.panel:hover{box-shadow:0 12px 30px #173ea51c}.dashboard-tools button{white-space:nowrap}@media(max-width:560px){.dashboard-tools{justify-content:stretch}.dashboard-tools button{flex:1}}';document.head.append(visualPolish)
+function loadOcr(){return new Promise((resolve,reject)=>{if(window.Tesseract)return resolve(window.Tesseract);let script=document.createElement('script');script.src='https://cdn.jsdelivr.net/npm/tesseract.js@5/dist/tesseract.min.js';script.onload=()=>resolve(window.Tesseract);script.onerror=()=>reject(Error('OCR could not load. Connect once to the internet, then try again.'));document.head.append(script)})}let baseDashboard=dashboard;dashboard=()=>{baseDashboard();let tools=$('.dashboard-tools');if(tools){let button=document.createElement('button');button.className='secondary';button.textContent='Scan image';button.onclick=scanImage;tools.prepend(button)}};let visualPolish=document.createElement('style');visualPolish.textContent='.dashboard-tools{justify-content:flex-end}.panel,.card{transition:transform .18s ease,box-shadow .18s ease}.card:hover,.panel:hover{box-shadow:0 12px 30px #173ea51c}.dashboard-tools button{white-space:nowrap}@media(max-width:560px){.dashboard-tools{justify-content:stretch}.dashboard-tools button{flex:1}}';document.head.append(visualPolish)
 const driveFetch=window.fetch.bind(window);window.fetch=(input,init={})=>{let url=typeof input==='string'?input:input?.url;if(init.method==='PATCH'&&url?.includes('/upload/drive/v3/files/')&&typeof init.body==='string')init={...init,body:init.body.replace(/,"parents":\["appDataFolder"\]/,'')};return driveFetch(input,init)}
 // Shared Lab Workspace. Personal events remain only in IndexedDB; these records
 // live in Firestore and are available to every invited browser session.
 let baseRender=render,labSdk,labUser,labAdmin=localStorage.getItem('academic-desk-lab-admin')==='true',labState={members:[],events:[],updates:[],announcements:[],reminders:[]},labUnsubscribers=[];
 render=()=>{if(route==='lab'){renderNav();$('#pageTitle').textContent='Lab Workspace Dashboard';labWorkspace();return}baseRender()};
-const labEsc=esc,labColor=uid=>`hsl(${[...String(uid||'guest')].reduce((sum,char)=>(sum*31+char.charCodeAt(0))>>>0,7)%360} 70% 43%)`,labTime=v=>v?.toDate?v.toDate().toLocaleString():v?new Date(v).toLocaleString():'Just now';
+const labEsc = esc;
+const labTime = value => value?.toDate ? value.toDate().toLocaleString() : value ? new Date(value).toLocaleString() : 'Just now';
+const labMemberPalette = ['#1E40AF', '#9A3412', '#6B21A8', '#115E59', '#9D174D', '#374151', '#854D0E', '#3730A3'];
+
+function labAuthorBadge(uid, savedName) {
+  const roster = [...labState.members].sort((a, b) => (a.createdAt || 0) - (b.createdAt || 0) || a.id.localeCompare(b.id));
+  const memberIds = new Set(roster.map(member => member.id));
+  const otherIds = [...new Set(labState.events.map(event => event.authorId).filter(Boolean))].sort();
+  otherIds.forEach(id => memberIds.add(id));
+  const slot = [...memberIds].indexOf(uid);
+  const name = roster.find(member => member.id === uid)?.displayName || savedName || 'Lab member';
+  const initials = name.trim().split(/\s+/).slice(0, 2).map(word => Array.from(word)[0] || '').join('').toUpperCase() || '?';
+  const color = slot < 0 ? '#374151' : labMemberPalette[slot % labMemberPalette.length];
+  return '<span class="lab-author"><span class="lab-author-mark" style="--member-color:' + color +
+    '" aria-hidden="true">' + esc(initials) + '</span><span class="author-name">' + esc(name) + '</span></span>';
+}
 let labSdkLoading;
 function loadLabSdk() {
   if (labSdk) return Promise.resolve(labSdk);
@@ -223,10 +237,140 @@ function loadLabSdk() {
 async function initializeLabSdk(){let config=await import('./lab-config.js');if(!config.labFirebaseConfig.apiKey||!config.labFirebaseConfig.appId)throw Error('The shared workspace is being configured. Please refresh in a minute.');let [app,auth,store]=await Promise.all([import('https://www.gstatic.com/firebasejs/10.13.2/firebase-app.js'),import('https://www.gstatic.com/firebasejs/10.13.2/firebase-auth.js'),import('https://www.gstatic.com/firebasejs/10.13.2/firebase-firestore.js')]);let firebase=app.initializeApp(config.labFirebaseConfig),database=store.initializeFirestore(firebase,{localCache:store.persistentLocalCache({tabManager:store.persistentMultipleTabManager()})});let identity=auth.getAuth(firebase);await identity.authStateReady();labUser=identity.currentUser;labSdk={...store,db:database,auth:identity,authApi:auth};return labSdk}
 function labWorkspace(){view.innerHTML='<section class="panel"><h2>Shared Lab Workspace</h2><p class="muted">Connecting your guest workspace…</p></section>';startLab().catch(error=>{view.innerHTML=`<section class="panel"><h2>Shared Lab Workspace</h2><p class="muted">${labEsc(error.message||'The workspace is unavailable while offline.')}</p><button class="secondary" id="retryLab">Retry</button></section>`;$('#retryLab').onclick=()=>labWorkspace()})}
 async function startLab(){let sdk=await loadLabSdk();if(!labUser)throw Error('Sign in with your linked lab account.');let {db,doc,getDoc,setDoc,onSnapshot,collection}=sdk,memberRef=doc(db,'labMembers',labUser.uid),member=await getDoc(memberRef);if(!member.exists())throw Error('This account is not on the lab roster.');let admin=await getDoc(doc(db,'labSettings','admin'));labAdmin=admin.exists()&&admin.data().uid===labUser.uid;localStorage.setItem('academic-desk-lab-admin',String(labAdmin));labState.adminUnclaimed=!admin.exists();labUnsubscribers.forEach(stop=>stop());labUnsubscribers=[];let watch=(name,path)=>labUnsubscribers.push(onSnapshot(collection(db,path),snap=>{labState[name]=snap.docs.map(d=>({id:d.id,...d.data()}));paintLab()},error=>{console.error('Shared workspace sync:',error);labState.syncError='Shared data could not be loaded: '+error.message;paintLab()}));watch('members','labMembers');watch('events','labEvents');watch('updates','labUpdates');watch('announcements','labAnnouncements');watch('reminders','labReminders');paintLab()}
-function labCard(title,body,action=''){return `<section class="panel lab-panel"><div class="section-head"><h2>${title}</h2>${action}</div>${body}</section>`}
-let labOverviewFilter='upcoming';
-function labPersonalSummary(){let ds=[...labState.events.filter(x=>/^\d{4}-\d{2}-\d{2}$/.test(x.date||'')).map(x=>({...x,deadline:x.date,kind:'event'})),...labState.reminders.filter(x=>/^\d{4}-\d{2}-\d{2}$/.test(x.dueDate||'')).map(x=>({...x,deadline:x.dueDate,kind:'reminder'}))].sort((a,b)=>a.deadline.localeCompare(b.deadline)),up=ds.filter(x=>!['Completed','Archived'].includes(x.status)&&days(x.deadline)>=0),shown=labOverviewFilter==='past'?ds.filter(x=>!['Completed','Archived'].includes(x.status)&&days(x.deadline)<0):labOverviewFilter==='week'?up.filter(x=>days(x.deadline)<=7):labOverviewFilter==='events'?ds.filter(x=>x.kind==='event'):up;return `<section class="panel lab-summary"><div class="section-head"><div><h2>Lab deadline overview</h2><p class="muted">Shared events and reminders from all lab members.</p></div></div>${labState.syncError?`<p class="muted">${esc(labState.syncError)}</p>`:''}<div class="cards compact-cards">${[[labState.events.length,'Shared events','events'],[up.length,'Upcoming dates','upcoming'],[up.filter(x=>days(x.deadline)<=7).length,'Due within 7 days','week'],[ds.filter(x=>days(x.deadline)<0).length,'Past dates','past']].map(([value,label,filter])=>`<button type="button" class="card stat lab-filter ${labOverviewFilter===filter?'selected':''}" data-lab-filter="${filter}" aria-pressed="${labOverviewFilter===filter}"><span>${label}</span><strong>${value}</strong><small>View dates</small></button>`).join('')}</div><div class="lab-overview-list">${shown.length?shown.map(x=>`<button type="button" class="lab-overview-row" data-lab-record="${esc(x.id)}" data-lab-kind="${x.kind}"><span class="lab-overview-text"><b>${esc(x.title)}</b><small>${fmt(x.deadline)} · ${esc(x.authorName||'Lab member')}</small></span><span class="deadline ${urgency(x.deadline)}">${days(x.deadline)<0?Math.abs(days(x.deadline))+'d ago':days(x.deadline)===0?'Today':days(x.deadline)+'d'}</span></button>`).join(''):'<p class="empty">No dates in this view.</p>'}</div></section>`}
-function paintLab(){if(route!=='lab')return;let me=labState.members.find(x=>x.id===labUser?.uid),name=me?.displayName||localStorage.getItem('academic-desk-lab-name')||'',items=(records,empty,kind)=>records.length?records.map(x=>`<div class="lab-item"><div><b><i class="user-dot" style="background:${labColor(x.authorId||x.id)}"></i>${labEsc(x.title||x.text||x.displayName)}</b><p class="muted">${labEsc(x.description||x.note||x.date||x.dueDate||'')} ${x.authorName?`· <span class="author-name" style="color:${labColor(x.authorId)}">${labEsc(x.authorName)}</span>`:''}</p></div>${kind&&(labAdmin||x.authorId===labUser.uid)?`<div class="actions"><button class="small lab-edit" data-kind="${kind}" data-id="${x.id}">Edit</button><button class="small danger lab-delete" data-kind="${kind}" data-id="${x.id}">Delete</button></div>`:''}</div>`).join(''):`<p class="empty">${empty}</p>`;view.innerHTML=`<div class="lab-hero"><div><p class="eyebrow">${APP_VERSION} · Shared, real-time, offline-ready</p><h2>Welcome, ${labEsc(name)}</h2><p class="muted">Guest ID: ${labEsc(labUser.uid.slice(0,10))}${labAdmin?' · Administrator':''}</p></div><div class="lab-name"><input id="labName" value="${labEsc(name)}" maxlength="48" aria-label="Your display name"><button id="saveLabName" class="secondary">Save name</button></div></div>${labPersonalSummary()}${labState.adminUnclaimed?labCard('Administrator setup','This lab has no administrator yet. Claim this role on the owner’s browser before sharing the link.','<button id="claimLabAdmin" class="primary">Claim administrator</button>'):''}<div class="lab-grid">${labCard('Common calendar',items(labState.events,'No shared events yet.','event'),'<button id="addLabEvent" class="secondary">+ Add event</button>')}${labCard('Upcoming reminders',items(labState.reminders,'No shared reminders yet.','reminder'),'<button id="addLabReminder" class="secondary">+ Add reminder</button>')}${labCard('Lab announcements',items(labState.announcements,'No announcements yet.','announcement'),'<button id="addLabAnnouncement" class="secondary">+ Announce</button>')}${labCard('Research activity',items(labState.updates,'No activity updates yet.','update'),'<button id="addLabUpdate" class="secondary">+ Add update</button>')}</div>${labAdmin?labCard('Administrator controls',`<p class="muted">Edit names or remove guest accounts and shared records.</p><div class="lab-members">${labState.members.map(member=>`<div class="lab-member"><span class="user-dot" style="background:${labColor(member.id)}"></span><input value="${labEsc(member.displayName)}" data-member-name="${member.id}" maxlength="48"><small>${member.id===labUser.uid?'You':member.id.slice(0,10)}</small><button class="small save-member" data-id="${member.id}">Save</button>${member.id===labUser.uid?'':`<button class="small danger delete-member" data-id="${member.id}">Remove</button>`}</div>`).join('')}</div>`):''}`;bindLabControls()}
+function labCard(title, body, action = '', id = '') {
+  return '<section class="panel lab-panel"' + (id ? ' id="' + id + '"' : '') +
+    '><div class="section-head"><h2 tabindex="-1">' + title + '</h2>' + action + '</div>' + body + '</section>';
+}
+
+const labSections = [
+  {id:'lab-common-calendar', title:'Common calendar', records:'events', type:'event', actionId:'addLabEvent', action:'+ Add event', empty:'No shared events yet.'},
+  {id:'lab-upcoming-reminders', title:'Upcoming reminders', records:'reminders', type:'reminder', actionId:'addLabReminder', action:'+ Add reminder', empty:'No shared reminders yet.'},
+  {id:'lab-announcements', title:'Lab announcements', records:'announcements', type:'announcement', actionId:'addLabAnnouncement', action:'+ Announce', empty:'No announcements yet.'},
+  {id:'lab-research-activity', title:'Research activity', records:'updates', type:'update', actionId:'addLabUpdate', action:'+ Add update', empty:'No activity updates yet.'},
+];
+const openLabDisclosures = new Set();
+
+function labDisclosure(key, label, body) {
+  return '<details class="lab-disclosure" data-lab-disclosure="' + key + '"' +
+    (openLabDisclosures.has(key) ? ' open' : '') + '><summary>' + label + '</summary>' + body + '</details>';
+}
+
+function labPreview(records, key, renderItem, empty) {
+  const preview = records.slice(0, 3).map(renderItem).join('');
+  const rest = records.slice(3);
+  return preview + (rest.length ? labDisclosure(key, 'Show ' + rest.length + ' more', rest.map(renderItem).join('')) : '') ||
+    '<p class="empty">' + empty + '</p>';
+}
+
+let labOverviewFilter = 'upcoming';
+function labPersonalSummary() {
+  const deadlines = labState.events.flatMap(event => submissionDatesForLab(event)
+    .map(date => ({event, date:date.date, type:date.type, status:date.status || 'Pending'})))
+    .sort((a, b) => a.date.localeCompare(b.date));
+  const pending = deadlines.filter(row => !['Completed', 'Archived'].includes(row.status));
+  const upcoming = pending.filter(row => days(row.date) >= 0);
+  const week = upcoming.filter(row => days(row.date) <= 7);
+  const past = pending.filter(row => days(row.date) < 0);
+  const filters = [
+    [labState.events.length, 'Shared events', 'events'],
+    [upcoming.length, 'Upcoming submissions', 'upcoming'],
+    [week.length, 'Due within 7 days', 'week'],
+    [past.length, 'Past submissions', 'past'],
+  ];
+  const groups = {events:deadlines, upcoming, week, past};
+  const rows = [...groups[labOverviewFilter]];
+  if (labOverviewFilter === 'events') {
+    const dated = new Set(deadlines.map(row => row.event.id));
+    rows.push(...labState.events.filter(event => !dated.has(event.id)).map(event => ({event})));
+  }
+  const renderRow = row => {
+    const event = row.event;
+    let dateInfo = 'No pending submission deadline set';
+    let label = '';
+    if (row.date) {
+      dateInfo = row.type + ' · ' + fmt(row.date) + ' · ' + (event.authorName || 'Lab member');
+      const daysLeft = days(row.date);
+      const countdown = daysLeft < 0 ? Math.abs(daysLeft) + 'd overdue' : daysLeft === 0 ? 'Today' : daysLeft + 'd';
+      label = '<span class="deadline">' + countdown + '</span>';
+    }
+    return '<button type="button" class="lab-overview-row" data-lab-record="' + esc(event.id) + '" data-lab-kind="event"' +
+      (row.date ? ' data-submission-date="' + esc(row.date) + '" data-submission-status="' + esc(row.status) + '"' : '') +
+      '><span class="lab-overview-text"><b>' + esc(event.title) + '</b><small>' + esc(dateInfo) + '</small></span>' + label + '</button>';
+  };
+  return '<section class="panel lab-summary"><div class="section-head"><div><h2>Lab submission deadlines</h2>' +
+    '<p class="muted">Countdowns use submission dates, not event dates.</p></div></div>' +
+    (labState.syncError ? '<p class="muted">' + esc(labState.syncError) + '</p>' : '') +
+    '<div class="cards compact-cards">' + filters.map(([value, label, filter]) =>
+      '<button type="button" class="card stat lab-filter' + (labOverviewFilter === filter ? ' selected' : '') +
+      '" data-lab-filter="' + filter + '" aria-pressed="' + (labOverviewFilter === filter) +
+      '"><span>' + label + '</span><strong>' + value + '</strong></button>'
+    ).join('') + '</div><div class="lab-overview-list">' +
+    labPreview(rows, 'deadlines-' + labOverviewFilter, renderRow, 'No submission deadlines in this view.') + '</div></section>';
+}
+
+function labRecordRow(record, kind) {
+  const title = esc(record.title || record.text || record.displayName);
+  const description = esc(record.description || record.note || record.date || record.dueDate || '');
+  const key = esc(record.id);
+  const details = kind === 'event' ? '<button class="small lab-details" data-id="' + key + '">Details</button>' : '';
+  const edit = labAdmin || record.authorId === labUser.uid
+    ? '<button class="small lab-edit" data-kind="' + kind + '" data-id="' + key + '">Edit</button>' +
+      '<button class="small danger lab-delete" data-kind="' + kind + '" data-id="' + key + '">Delete</button>' : '';
+  return '<div class="lab-item"><div><b>' + title + '</b>' + (description ? '<p class="muted">' + description + '</p>' : '') +
+    labAuthorBadge(record.authorId, record.authorName) +
+    '</div>' + (details || edit ? '<div class="actions">' + details + edit + '</div>' : '') + '</div>';
+}
+
+function renderLabAdministration() {
+  if (!labAdmin) return '';
+  const members = labState.members.map(member => {
+    const key = esc(member.id);
+    return '<div class="lab-member"><label>Display name<input value="' + esc(member.displayName) +
+      '" data-member-name="' + key + '" maxlength="48"></label><small>' +
+      (member.id === labUser.uid ? 'You' : esc(member.id.slice(0, 10))) +
+      '</small><button class="small save-member" data-id="' + key + '">Save</button>' +
+      (member.id === labUser.uid ? '' : '<button class="small danger delete-member" data-id="' + key + '">Remove</button>') + '</div>';
+  }).join('');
+  return '<section class="panel lab-administration">' + labDisclosure('administration', 'Administrator controls',
+    '<p class="muted">Edit names or remove guest accounts.</p><div class="lab-members">' + members + '</div>') + '</section>';
+}
+
+function paintLab() {
+  if (route !== 'lab' || !labUser) return;
+  for (const details of view.querySelectorAll('[data-lab-disclosure]')) {
+    if (details.open) openLabDisclosures.add(details.dataset.labDisclosure);
+    else openLabDisclosures.delete(details.dataset.labDisclosure);
+  }
+  const me = labState.members.find(member => member.id === labUser.uid);
+  const name = me?.displayName || localStorage.getItem('academic-desk-lab-name') || '';
+  const hero = '<div class="lab-hero"><div><p class="eyebrow">' + APP_VERSION +
+    ' · Shared workspace</p><h2>Welcome, ' + esc(name) + '</h2><p class="muted">Guest ID: ' +
+    esc(labUser.uid.slice(0,10)) + (labAdmin ? ' · Administrator' : '') +
+    '</p></div><div class="lab-name"><input id="labName" value="' + esc(name) +
+    '" maxlength="48" aria-label="Your display name"><button id="saveLabName" class="secondary">Save name</button></div></div>';
+  const shortcuts = '<div class="lab-section-links" role="group" aria-label="Jump to a lab section">' +
+    labSections.map(section => '<button type="button" class="secondary" data-lab-jump="' + section.id + '">' +
+      section.title + '</button>').join('') + '</div>';
+  const setup = labState.adminUnclaimed
+    ? labCard('Administrator setup', 'This lab has no administrator yet. Claim this role on the owner’s browser before sharing the link.',
+      '<button id="claimLabAdmin" class="primary">Claim administrator</button>') : '';
+  const panels = labSections.map(section => labCard(
+    section.title,
+    labPreview(labState[section.records], section.id, record => labRecordRow(record, section.type), section.empty),
+    '<button id="' + section.actionId + '" class="secondary">' + section.action + '</button>',
+    section.id
+  )).join('');
+  view.innerHTML = hero + shortcuts + labPersonalSummary() + setup + '<div class="lab-grid">' + panels + '</div>' + renderLabAdministration();
+  bindLabControls();
+  view.querySelectorAll('[data-lab-jump]').forEach(button => button.onclick = () => {
+    const section = document.getElementById(button.dataset.labJump);
+    if (section) section.querySelector('h2').focus();
+  });
+  view.querySelectorAll('.lab-details').forEach(button => button.onclick = () => {
+    const record = labState.events.find(event => event.id === button.dataset.id);
+    if (record) showSharedDetails(record);
+  });
+}
 function bindLabControls(){let sdk=labSdk,{db,doc,setDoc,addDoc,collection,deleteDoc,updateDoc}=sdk;$('#saveLabName').onclick=async()=>{let displayName=$('#labName').value.trim();if(!displayName)return;localStorage.setItem('academic-desk-lab-name',displayName);await setDoc(doc(db,'labMembers',labUser.uid),{displayName,updatedAt:Date.now()},{merge:true})};let claim=$('#claimLabAdmin');if(claim)claim.onclick=async()=>{await setDoc(doc(db,'labSettings','admin'),{uid:labUser.uid,claimedAt:Date.now()});labAdmin=true;localStorage.setItem('academic-desk-lab-admin','true');labState.adminUnclaimed=false;renderNav();paintLab()};$('#addLabEvent').onclick=()=>labAdd('labEvents','Shared event title','Date (YYYY-MM-DD)','date');$('#addLabReminder').onclick=()=>labAdd('labReminders','Reminder title','Due date (YYYY-MM-DD)','dueDate');$('#addLabAnnouncement').onclick=()=>labAdd('labAnnouncements','Announcement','Details','description');$('#addLabUpdate').onclick=()=>labAdd('labUpdates','Research activity','Details','description');document.querySelectorAll('.lab-edit').forEach(button=>button.onclick=()=>labEdit(button.dataset.kind,button.dataset.id));document.querySelectorAll('.lab-delete').forEach(button=>button.onclick=async()=>{if(confirm('Delete this shared record for all lab members?'))await deleteDoc(doc(db,'lab'+button.dataset.kind[0].toUpperCase()+button.dataset.kind.slice(1)+'s',button.dataset.id))});document.querySelectorAll('.save-member').forEach(button=>button.onclick=async()=>{let displayName=document.querySelector(`[data-member-name="${button.dataset.id}"]`).value.trim();if(displayName)await updateDoc(doc(db,'labMembers',button.dataset.id),{displayName,updatedAt:Date.now()})});document.querySelectorAll('.delete-member').forEach(button=>button.onclick=async()=>{if(confirm('Remove this guest from the lab workspace? Their shared records remain available for review.'))await deleteDoc(doc(db,'labMembers',button.dataset.id))})}
 async function labEdit(kind,recordId){let map={event:['events','labEvents','date','Date (YYYY-MM-DD)'],reminder:['reminders','labReminders','dueDate','Due date (YYYY-MM-DD)'],announcement:['announcements','labAnnouncements','description','Details'],update:['updates','labUpdates','description','Details']}[kind],record=labState[map[0]].find(x=>x.id===recordId);if(!record)return;let title=prompt('Title',record.title||'');if(!title?.trim())return;let value=prompt(map[3],record[map[2]]||'');if(value===null)return;await labSdk.updateDoc(labSdk.doc(labSdk.db,map[1],recordId),{title:title.trim(),[map[2]]:value.trim(),updatedAt:Date.now()})}
 async function labAdd(path,titleLabel,valueLabel,valueKey){let title=prompt(titleLabel);if(!title?.trim())return;let value=prompt(valueLabel);if(value===null)return;await labSdk.addDoc(labSdk.collection(labSdk.db,path),{title:title.trim(),[valueKey]:value.trim(),authorId:labUser.uid,authorName:labState.members.find(x=>x.id===labUser.uid)?.displayName||'Guest',createdAt:Date.now(),updatedAt:Date.now()})}
@@ -484,8 +628,6 @@ async function scanEventImage(file, basicOnly = false) {
 // Sharing publishes a separate snapshot; personal records remain local.
 let personalEventDetail=detail;
 detail=event=>{personalEventDetail(event);let button=document.createElement('button');button.className='secondary';button.textContent='Share with lab';button.onclick=async()=>{if(!confirm('Share this event and all its details, including notes and deadlines, with everyone in the lab?'))return;button.disabled=true;try{let sdk=await loadLabSdk(),ref=sdk.doc(sdk.db,'labEvents','personal-'+labUser.uid+'-'+event.id),existing=await sdk.getDoc(ref);if(existing.exists()&&!confirm('A shared copy already exists. Replace it with the current personal event details?'))return;let copy=structuredClone(event);delete copy.id;delete copy.demo;let validDates=(copy.deadlines||[]).filter(d=>d.date&&d.status!=='Completed').map(d=>d.date).sort();await sdk.setDoc(ref,{...copy,date:copy.startDate||validDates[0]||'',authorId:labUser.uid,authorName:localStorage.getItem('academic-desk-lab-name')||'Guest',sourcePersonalId:event.id,createdAt:existing.exists()?existing.data().createdAt:Date.now(),updatedAt:Date.now()});alert('Shared with the lab. Future edits to your personal event are not sent automatically; use Share with lab again to update the shared copy.')}catch(error){alert('Could not share the event: '+(error.message||'Check your connection and try again.'))}finally{button.disabled=false}};$('#detailContent .modal-footer').prepend(button)};
-let basePaintLab=paintLab;
-paintLab=()=>{basePaintLab();if(route!=='lab'||!labUser)return;document.querySelectorAll('.lab-edit[data-kind="event"]').forEach(button=>{let event=labState.events.find(x=>x.id===button.dataset.id);if(!event?.sourcePersonalId)return;let show=document.createElement('button');show.className='small';show.textContent='Details';show.onclick=()=>showSharedDetails(event);button.before(show)});document.querySelectorAll('.lab-item').forEach(row=>{let name=row.querySelector('b')?.textContent,record=labState.events.find(x=>x.sourcePersonalId&&x.title===name);if(record&&!row.querySelector('.lab-edit[data-kind="event"]')){let show=document.createElement('button');show.className='small';show.textContent='Details';show.onclick=()=>showSharedDetails(record);row.append(show)}})};
 function showSharedDetails(event){let fields=[['Details',event.description||event.note],['Date',event.date||event.dueDate],['Type',event.type],['Organizer',event.organizer],['Conference or journal',event.publication],['Location',[event.city,event.country,event.mode].filter(Boolean).join(', ')],['Start',event.startDate],['End',event.endDate],['Website',event.website],['Registration link',event.registrationUrl],['Submission link',event.cfpUrl],['Indexing',event.indexing],['Fee',event.fee],['Research areas',event.tags],['Notes',event.notes]];$('#detailContent').innerHTML=`<div class="modal-head"><h2>${esc(event.title)}</h2><button type="button" class="icon" data-close="detailDialog">×</button></div><p class="muted">Shared by ${esc(event.authorName||'Lab member')}</p><div class="detail-grid">${fields.filter(([,value])=>value).map(([label,value])=>`<div><b>${esc(label)}</b>${esc(value)}</div>`).join('')}</div><h3>Important dates</h3>${(event.deadlines||[]).map(d=>`<p>${esc(d.type)}: ${esc(d.date)} (${esc(d.status||'Pending')})</p>`).join('')||'<p>No deadlines provided.</p>'}`;$('#detailDialog').showModal()}
 let interactiveLabPaint=paintLab;
 paintLab=()=>{interactiveLabPaint();if(route!=='lab')return;document.querySelectorAll('[data-lab-filter]').forEach(button=>button.onclick=()=>{labOverviewFilter=button.dataset.labFilter;paintLab()});document.querySelectorAll('[data-lab-record]').forEach(button=>button.onclick=()=>{let list=button.dataset.labKind==='event'?labState.events:labState.reminders;let record=list.find(x=>x.id===button.dataset.labRecord);if(record)showSharedDetails(record)})};
@@ -510,24 +652,243 @@ paintLab=()=>{deadlineGradientPaint();if(route!=='lab')return;let list=document.
 let deadlineGradientStyle=document.createElement('style');deadlineGradientStyle.textContent=`.deadline-gradient-legend{font-size:11px;color:var(--muted);margin:12px 8px 4px}.lab-overview-row.deadline-gradient-row{position:relative;border-left:5px solid hsl(var(--deadline-hue) 75% 42%);background:linear-gradient(90deg,hsl(var(--deadline-hue) 75% 50% / .16),transparent 80%);padding-left:12px;margin:4px 0}.lab-overview-row.deadline-gradient-row:hover,.lab-overview-row.deadline-gradient-row:focus-visible{background:linear-gradient(90deg,hsl(var(--deadline-hue) 75% 50% / .27),var(--soft))}.lab-overview-row.deadline-gradient-row .deadline{color:var(--text);font-weight:750}`;document.head.append(deadlineGradientStyle);
 // Only explicit, pending submission dates count as submission deadlines.
 function submissionDatesForLab(event){return (Array.isArray(event.deadlines)?event.deadlines:[]).filter(d=>/submission|extended abstract|special issue deadline/i.test(d.type||'')&&/^\d{4}-\d{2}-\d{2}$/.test(d.date||''))}
-labPersonalSummary=()=>{let ds=labState.events.flatMap(event=>submissionDatesForLab(event).map(d=>({event,deadline:d.date,type:d.type,status:d.status||'Pending'}))).sort((a,b)=>a.deadline.localeCompare(b.deadline)),up=ds.filter(x=>!['Completed','Archived'].includes(x.status)&&days(x.deadline)>=0),shown=labOverviewFilter==='past'?ds.filter(x=>!['Completed','Archived'].includes(x.status)&&days(x.deadline)<0):labOverviewFilter==='week'?up.filter(x=>days(x.deadline)<=7):labOverviewFilter==='events'?ds:up,missing=labOverviewFilter==='events'?labState.events.filter(e=>!submissionDatesForLab(e).length):[];return `<section class="panel lab-summary"><div class="section-head"><div><h2>Lab submission deadlines</h2><p class="muted">Countdowns use submission dates, not event dates.</p></div></div>${labState.syncError?`<p class="muted">${esc(labState.syncError)}</p>`:''}<div class="cards compact-cards">${[[labState.events.length,'Shared events','events'],[up.length,'Upcoming submissions','upcoming'],[up.filter(x=>days(x.deadline)<=7).length,'Due within 7 days','week'],[ds.filter(x=>!['Completed','Archived'].includes(x.status)&&days(x.deadline)<0).length,'Past submissions','past']].map(([value,label,filter])=>`<button type="button" class="card stat lab-filter ${labOverviewFilter===filter?'selected':''}" data-lab-filter="${filter}" aria-pressed="${labOverviewFilter===filter}"><span>${label}</span><strong>${value}</strong><small>View details</small></button>`).join('')}</div><div class="lab-overview-list">${shown.map(x=>`<button type="button" class="lab-overview-row" data-lab-record="${esc(x.event.id)}" data-lab-kind="event" data-submission-date="${esc(x.deadline)}" data-submission-status="${esc(x.status)}"><span class="lab-overview-text"><b>${esc(x.event.title)}</b><small>${esc(x.type)} · ${fmt(x.deadline)} · ${esc(x.event.authorName||'Lab member')}</small></span><span class="deadline">${days(x.deadline)<0?Math.abs(days(x.deadline))+'d overdue':days(x.deadline)===0?'Today':days(x.deadline)+'d'}</span></button>`).join('')}${missing.map(event=>`<button type="button" class="lab-overview-row" data-lab-record="${esc(event.id)}" data-lab-kind="event"><span class="lab-overview-text"><b>${esc(event.title)}</b><small>No pending submission deadline set</small></span></button>`).join('')}${shown.length||missing.length?'':'<p class="empty">No submission deadlines in this view.</p>'}</div></section>`};
 let submissionGradientPaint=paintLab;paintLab=()=>{submissionGradientPaint();if(route!=='lab')return;document.querySelectorAll('.lab-overview-row').forEach(row=>{let date=row.dataset.submissionDate;if(!date){row.classList.remove('deadline-gradient-row');row.style.removeProperty('--deadline-hue');return}row.style.setProperty('--deadline-hue',String(days(date)<=3?0:days(date)<=7?30:days(date)<=15?50:120));row.classList.add('deadline-gradient-row')});document.querySelectorAll('.lab-edit[data-kind="event"]').forEach(button=>{let event=labState.events.find(x=>x.id===button.dataset.id);if(!event)return;let add=document.createElement('button');add.className='small';add.textContent='+ Submission date';add.onclick=async()=>{let type=prompt('Submission type: Abstract submission, Full paper submission, Journal submission, Special issue deadline, Extended abstract, Camera-ready submission, or Revised paper submission','Abstract submission');if(type===null)return;if(!types.includes(type)||!/submission|extended abstract|special issue deadline/i.test(type))return alert('Choose one of the listed submission types.');let date=prompt('Submission deadline (YYYY-MM-DD)');if(date===null)return;let parsed=new Date(date+'T00:00:00Z');if(!/^\d{4}-\d{2}-\d{2}$/.test(date)||Number.isNaN(parsed.getTime())||parsed.toISOString().slice(0,10)!==date)return alert('Enter a valid date in YYYY-MM-DD format.');try{await labSdk.updateDoc(labSdk.doc(labSdk.db,'labEvents',event.id),{deadlines:labSdk.arrayUnion({id:crypto.randomUUID(),type,date,status:'Pending'}),updatedAt:Date.now()})}catch(error){alert('Could not save the submission deadline: '+error.message)}};button.before(add)})};
 // Calendar and tracker operate on this browser's personal events.
 function deadlineClass(d){return ['Completed','Archived'].includes(d.status)?'grey':urgency(d.date)||'green'}
 deadlineItems=ds=>ds.length?`<div class="list">${ds.map(d=>{let n=days(d.date),dt=new Date(d.date+'T00:00:00'),label=['Completed','Archived'].includes(d.status)?d.status:n<0?Math.abs(n)+'d overdue':n===0?'Today':n+'d';return `<button class="item deadline-open" data-event-id="${esc(d.event.id)}" style="text-align:left;background:transparent;width:100%"><div class="date-box">${dt.getDate()}<small>${dt.toLocaleString(undefined,{month:'short'}).toUpperCase()}</small></div><div><b>${esc(d.event.title)}</b><div class="muted">${esc(d.type)} · ${esc(d.event.type)}</div></div><span class="deadline ${deadlineClass(d)}">${label}</span></button>`}).join('')}</div>`:'<p class="empty">No matching deadlines.</p>';
 deadlineList=()=>{let filters=[['all','All pending'],['today','Today'],['tomorrow','Tomorrow'],['week','This week'],['next15','Next 15 days'],['month','This month'],['custom','Custom date range'],['overdue','Overdue'],['completed','Completed'],['archived','Archived']];view.innerHTML=`<div class="toolbar">${filters.map(([key,label])=>`<button class="filter-btn ${deadlineQuickFilter===key?'selected':''}" data-filter="${key}">${label}</button>`).join('')}</div><div id="deadlineRange" class="toolbar" ${deadlineQuickFilter==='custom'?'':'hidden'}><label>From<input id="rangeStart" type="date"></label><label>To<input id="rangeEnd" type="date"></label></div><section class="panel"><div class="section-head"><div><h2>Deadline tracker</h2><p class="muted">Red: ≤3 days or overdue · orange: ≤7 · yellow: ≤15 · green: later · grey: completed or archived.</p></div>${deadlineTypeFilter?'<button class="secondary" id="clearDeadlineType">Clear type filter</button>':''}</div><div id="deadlineResults"></div></section>`;let draw=()=>{let now=new Date(),start=new Date(now.getFullYear(),now.getMonth(),now.getDate()),endWeek=new Date(start);endWeek.setDate(start.getDate()+6-start.getDay());let rows=deadlines().filter(d=>{if(deadlineTypeFilter&&!(deadlineTypeFilter==='paper'?/paper|Journal/i.test(d.type):d.type===deadlineTypeFilter))return false;let status=d.status||'Pending',n=days(d.date),filter=deadlineQuickFilter;if(filter==='completed')return status==='Completed';if(filter==='archived')return status==='Archived';if(status==='Completed'||status==='Archived')return false;if(filter==='today')return n===0;if(filter==='tomorrow')return n===1;if(filter==='week')return n>=0&&d.date<=dateIso(endWeek);if(filter==='next15')return n>=0&&n<=15;if(filter==='month')return n>=0&&d.date.slice(0,7)===dateIso(now).slice(0,7);if(filter==='overdue')return n<0;if(filter==='custom'){let a=$('#rangeStart').value,b=$('#rangeEnd').value;return(!a||d.date>=a)&&(!b||d.date<=b)}return true});$('#deadlineResults').innerHTML=deadlineItems(rows)};document.querySelectorAll('[data-filter]').forEach(button=>button.onclick=()=>{deadlineQuickFilter=button.dataset.filter;document.querySelectorAll('[data-filter]').forEach(b=>b.classList.toggle('selected',b===button));$('#deadlineRange').hidden=deadlineQuickFilter!=='custom';draw()});$('#rangeStart').onchange=draw;$('#rangeEnd').onchange=draw;let clear=$('#clearDeadlineType');if(clear)clear.onclick=()=>{deadlineTypeFilter='';clear.remove();draw()};draw()};
-let calendarMode='month',calendarCursor=new Date(today);
-function calendarEntries(date){return [...events.filter(e=>e.startDate===date).map(e=>({event:e,label:e.title,kind:'event'})),...deadlines().filter(d=>d.date===date).map(d=>({event:d.event,label:d.event.title+' · '+d.type,kind:'deadline',deadline:d}))]}
-calendar=()=>{let cursor=new Date(calendarCursor),start=new Date(cursor),count=1;if(calendarMode==='month'){start=new Date(cursor.getFullYear(),cursor.getMonth(),1);start.setDate(start.getDate()-start.getDay());count=42}else if(calendarMode==='week'){start.setDate(start.getDate()-start.getDay());count=7}else if(calendarMode==='agenda'){count=30}let title=calendarMode==='month'?cursor.toLocaleString(undefined,{month:'long',year:'numeric'}):calendarMode==='day'?cursor.toLocaleDateString():calendarMode==='week'?'Week of '+start.toLocaleDateString():'Next 30 days from '+start.toLocaleDateString();view.innerHTML=`<div class="toolbar"><button class="secondary" id="calPrev" aria-label="Previous period">‹</button><strong>${esc(title)}</strong><button class="secondary" id="calNext" aria-label="Next period">›</button><button class="secondary" id="calToday">Today</button>${[['month','Month'],['week','Week'],['day','Day'],['agenda','Agenda']].map(([key,label])=>`<button class="filter-btn ${calendarMode===key?'selected':''}" data-cal-mode="${key}" aria-pressed="${calendarMode===key}">${label}</button>`).join('')}<button class="secondary" id="importIcs">Import ICS</button><button class="secondary" id="exportIcs">Export ICS</button><button class="secondary" id="scanCalendar">Scan image</button><button class="secondary" id="calendarGemini" hidden>Gemini key</button><button class="primary" id="calendarAdd">+ Add event</button></div><p class="muted" style="margin-bottom:12px">Personal events on this device. Drag an event or deadline to a date to reschedule it.</p><section class="panel"><div class="${calendarMode==='agenda'?'calendar-agenda':calendarMode==='day'?'calendar-single':'calendar'}">${calendarMode==='month'||calendarMode==='week'?['Sun','Mon','Tue','Wed','Thu','Fri','Sat'].map(x=>`<div class="cal-label">${x}</div>`).join(''):''}${Array.from({length:count},(_,i)=>{let date=new Date(start);date.setDate(start.getDate()+i);let iso=dateIso(date),entries=calendarEntries(iso);if(calendarMode==='agenda'&&!entries.length)return '';return `<div class="cal-day ${calendarMode==='month'&&date.getMonth()!==cursor.getMonth()?'muted':''} ${iso===dateIso(new Date())?'today':''}" data-date="${iso}" tabindex="0" role="button" aria-label="Add event on ${iso}"><b>${calendarMode==='month'?date.getDate():esc(date.toLocaleDateString(undefined,{weekday:'short',day:'numeric',month:'short'}))}</b>${entries.map(x=>`<button draggable="true" class="cal-event ${x.kind==='deadline'?'due':''}" data-calendar-event="${esc(x.event.id)}" data-kind="${x.kind}" data-deadline-id="${esc(x.deadline?.id||'')}" title="${esc(x.label)}">${esc(x.label)}</button>`).join('')}</div>`}).join('')}</div></section>`;let shift=n=>{if(calendarMode==='month')calendarCursor=new Date(cursor.getFullYear(),cursor.getMonth()+n,1);else{calendarCursor=new Date(cursor);calendarCursor.setDate(cursor.getDate()+n*(calendarMode==='week'?7:calendarMode==='agenda'?30:1))}render()};$('#calPrev').onclick=()=>shift(-1);$('#calNext').onclick=()=>shift(1);$('#calToday').onclick=()=>{calendarCursor=new Date();render()};document.querySelectorAll('[data-cal-mode]').forEach(b=>b.onclick=()=>{calendarMode=b.dataset.calMode;render()});$('#calendarAdd').onclick=()=>openEvent({startDate:dateIso(cursor)});$('#importIcs').onclick=importIcs;$('#exportIcs').onclick=exportIcs;setupCalendarScan();document.querySelectorAll('[data-calendar-event]').forEach(b=>{b.onclick=e=>{e.stopPropagation();let event=events.find(x=>x.id===b.dataset.calendarEvent);if(event)detail(event)};b.ondragstart=e=>{e.dataTransfer.setData('text/plain',JSON.stringify({id:b.dataset.calendarEvent,kind:b.dataset.kind,deadlineId:b.dataset.deadlineId}));e.dataTransfer.effectAllowed='move'}});document.querySelectorAll('.cal-day[data-date]').forEach(cell=>{let add=()=>openEvent({startDate:cell.dataset.date});cell.onclick=e=>{if(!e.target.closest('[data-calendar-event]'))add()};cell.onkeydown=e=>{if(e.target===cell&&(e.key==='Enter'||e.key===' ')){e.preventDefault();add()}};cell.ondragover=e=>{e.preventDefault();e.dataTransfer.dropEffect='move'};cell.ondrop=async e=>{e.preventDefault();let payload;try{payload=JSON.parse(e.dataTransfer.getData('text/plain'))}catch{return}let event=events.find(x=>x.id===payload.id);if(!event)return;let target=cell.dataset.date;if(payload.kind==='deadline'){let deadline=(event.deadlines||[]).find(d=>d.id===payload.deadlineId);if(!deadline)return;deadline.date=target}else if(payload.kind==='event'){let old=event.startDate;if(event.endDate&&old){let offset=Math.round((Date.parse(target+'T00:00:00Z')-Date.parse(old+'T00:00:00Z'))/86400000),end=new Date(event.endDate+'T00:00:00Z');end.setUTCDate(end.getUTCDate()+offset);event.endDate=end.toISOString().slice(0,10)}event.startDate=target}else return;event.updatedAt=Date.now();try{await put('events',event);scheduleCloudSync();render()}catch(error){alert('Could not save the new date: '+error.message);events=await all('events');render()}}})};
+let calendarMode = 'month';
+let calendarCursor = new Date(today);
+
+function calendarEntriesByDate() {
+  const dates = new Map();
+  const add = (date, entry) => {
+    if (!date) return;
+    if (!dates.has(date)) dates.set(date, []);
+    dates.get(date).push(entry);
+  };
+  for (const event of events) {
+    add(event.startDate, {event, label: event.title, kind: 'event', tone: 'event'});
+  }
+  for (const row of deadlines()) {
+    add(row.date, {
+      event: row.event, label: row.event.title + ' · ' + row.type, kind: 'deadline',
+      tone: deadlineClass(row) === 'grey' ? 'finished' : 'deadline', deadline: row,
+    });
+  }
+  return dates;
+}
+
+const calendarLegendItems = [
+  ['event', 'Blue: event dates'],
+  ['deadline', 'Pink: pending deadlines'],
+  ['finished', 'Grey: completed or archived deadlines'],
+  ['today', 'Outline: today'],
+];
+
+function calendarLegend() {
+  return '<ul class="calendar-legend" aria-label="Calendar legend">' +
+    calendarLegendItems.map(([tone, label]) =>
+      '<li><span class="calendar-swatch" data-tone="' + tone + '" aria-hidden="true"></span>' + label + '</li>'
+    ).join('') + '</ul>';
+}
+
+function calendarDateAt(date, offset) {
+  const result = new Date(date);
+  result.setDate(result.getDate() + offset);
+  return result;
+}
+
+function calendarYearMarkup(year, currentDate, dates) {
+  const weekdays = ['S','M','T','W','T','F','S'].map(day => '<small>' + day + '</small>').join('');
+  return '<div class="year-calendar">' + Array.from({length: 12}, (_, monthIndex) => {
+    const first = new Date(year, monthIndex, 1);
+    const count = new Date(year, monthIndex + 1, 0).getDate();
+    const monthName = first.toLocaleString(undefined, {month: 'long'});
+    const cells = Array.from({length: count}, (_, index) => {
+      const iso = dateIso(calendarDateAt(first, index));
+      const entries = dates.get(iso) || [];
+      const tones = [...new Set(entries.map(entry => entry.tone))];
+      const description = entries.map(entry => entry.label +
+        (entry.tone === 'finished' ? ' (' + entry.deadline.status + ')' : '')).join('; ');
+      const markers = tones.map(tone => '<span class="calendar-swatch" data-tone="' + tone + '"></span>');
+      return '<button class="year-day' + (iso === currentDate ? ' calendar-is-today' : '') +
+        '" data-year-date="' + iso + '" aria-label="' + esc(fmt(iso) + (description ? ': ' + description : '')) + '">' +
+        (index + 1) + '<span class="year-day-markers" aria-hidden="true">' + markers.join('') + '</span></button>';
+    }).join('');
+    return '<section class="panel"><h2>' + esc(monthName) + '</h2><div class="year-days">' +
+      weekdays + '<span></span>'.repeat(first.getDay()) + cells + '</div></section>';
+  }).join('') + '</div>';
+}
+
+function calendarPeriodMarkup(cursor, first, count, currentDate, dates) {
+  const grid = ['month', 'week'].includes(calendarMode);
+  const headings = grid ? ['Sun','Mon','Tue','Wed','Thu','Fri','Sat']
+    .map(day => '<div class="cal-label">' + day + '</div>').join('') : '';
+  const cells = Array.from({length: count}, (_, index) => {
+    const date = calendarDateAt(first, index);
+    const iso = dateIso(date);
+    const entries = dates.get(iso) || [];
+    if (calendarMode === 'agenda' && !entries.length) return '';
+    const day = calendarMode === 'month' ? String(date.getDate())
+      : date.toLocaleDateString(undefined, {weekday:'short',day:'numeric',month:'short'});
+    const otherMonth = calendarMode === 'month' && date.getMonth() !== cursor.getMonth();
+    const classes = ['cal-day', otherMonth ? 'muted' : '', iso === currentDate ? 'calendar-is-today' : ''];
+    const items = entries.map(entry => {
+      const description = entry.tone === 'event' ? 'Event: ' : entry.tone === 'finished' ? entry.deadline.status + ': ' : 'Deadline: ';
+      const label = esc(description + entry.label);
+      return '<button draggable="true" class="cal-event" data-tone="' + entry.tone +
+        '" data-calendar-event="' + esc(entry.event.id) + '" data-kind="' + entry.kind +
+        '" data-deadline-id="' + esc(entry.deadline?.id || '') + '" aria-label="' + label +
+        '" title="' + label + '">' + esc(entry.label) + '</button>';
+    }).join('');
+    return '<div class="' + classes.join(' ') + '" data-date="' + iso + '">' +
+      '<button type="button" class="calendar-date-button" aria-label="Add event on ' + iso + '">' +
+      esc(day) + '</button>' + items + '</div>';
+  }).join('');
+  const className = grid ? 'calendar' : calendarMode === 'agenda' ? 'calendar-agenda' : 'calendar-single';
+  return '<section class="panel calendar-panel"><div class="' + className + '">' + headings + cells +
+    (cells ? '' : '<p class="muted">No events or deadlines in this period.</p>') + '</div></section>';
+}
+
+function calendar() {
+  const cursor = new Date(calendarCursor);
+  const currentDate = dateIso(new Date());
+  const year = cursor.getFullYear();
+  const monthIndex = cursor.getMonth();
+  const yearView = calendarMode === 'year';
+  let first = cursor;
+  let count = 1;
+  let title = fmt(dateIso(cursor));
+  if (calendarMode === 'month') {
+    const monthStart = new Date(year, monthIndex, 1);
+    first = calendarDateAt(monthStart, -monthStart.getDay());
+    count = 42;
+    title = cursor.toLocaleString(undefined, {month:'long',year:'numeric'});
+  } else if (calendarMode === 'week') {
+    first = calendarDateAt(cursor, -cursor.getDay());
+    count = 7;
+    title = 'Week of ' + fmt(dateIso(first));
+  } else if (calendarMode === 'agenda') {
+    count = 30;
+    title = '30 days from ' + fmt(dateIso(first));
+  } else if (yearView) {
+    title = String(year);
+  }
+
+  const modes = [['month','Month'],['week','Week'],['day','Day'],['agenda','Agenda'],['year','Year']];
+  const dates = calendarEntriesByDate();
+  view.innerHTML = '<div class="calendar-controls">' +
+    '<div class="calendar-navigation"><button class="secondary" id="calPrev" aria-label="Previous period">‹</button>' +
+    '<strong aria-live="polite">' + esc(title) + '</strong>' +
+    '<button class="secondary" id="calNext" aria-label="Next period">›</button>' +
+    '<button class="secondary" id="calToday">Today</button></div>' +
+    '<div class="calendar-actions"><label class="calendar-view-label">View<select id="calendarView">' +
+    modes.map(([key, label]) => '<option value="' + key + '"' + (key === calendarMode ? ' selected' : '') + '>' + label + '</option>').join('') +
+    '</select></label><button class="primary" id="calendarAdd">+ Add event</button>' +
+    '<details class="calendar-tools"><summary class="secondary">More actions</summary>' +
+    '<div class="panel calendar-tools-menu"><button class="secondary" id="importIcs">Import ICS</button>' +
+    '<button class="secondary" id="exportIcs">Export ICS</button>' +
+    '<button class="secondary" id="scanCalendar">Scan image</button>' +
+    '<button class="secondary" id="calendarGemini" hidden>Gemini key</button>' +
+    '</div></details></div></div>' + calendarLegend() +
+    (yearView ? calendarYearMarkup(year, currentDate, dates) : calendarPeriodMarkup(cursor, first, count, currentDate, dates));
+
+  const redraw = focusId => { render(); if (focusId) $(focusId)?.focus(); };
+  const shift = (offset, focusId) => {
+    if (yearView) calendarCursor = new Date(year + offset, 0, 1);
+    else if (calendarMode === 'month') calendarCursor = new Date(year, monthIndex + offset, 1);
+    else calendarCursor = calendarDateAt(cursor, offset * (calendarMode === 'week' ? 7 : calendarMode === 'agenda' ? 30 : 1));
+    redraw(focusId);
+  };
+  $('#calPrev').onclick = () => shift(-1, '#calPrev');
+  $('#calNext').onclick = () => shift(1, '#calNext');
+  $('#calToday').onclick = () => { calendarCursor = new Date(); redraw('#calToday'); };
+  $('#calendarView').onchange = event => { calendarMode = event.target.value; redraw('#calendarView'); };
+  $('#calendarAdd').onclick = () => openEvent({startDate: dateIso(cursor)});
+  $('#importIcs').onclick = importIcs;
+  $('#exportIcs').onclick = exportIcs;
+  setupCalendarScan();
+  const tools = view.querySelector('.calendar-tools');
+  tools.addEventListener('click', event => { if (event.target.closest('button')) tools.open = false; });
+  tools.addEventListener('keydown', event => {
+    if (event.key === 'Escape' && tools.open) {
+      tools.open = false;
+      tools.querySelector('summary').focus();
+    }
+  });
+  if (yearView) {
+    view.querySelectorAll('[data-year-date]').forEach(button => button.onclick = () => {
+      calendarCursor = new Date(button.dataset.yearDate + 'T00:00:00');
+      calendarMode = 'day';
+      redraw('#calendarView');
+    });
+  } else {
+    bindCalendarEntries();
+  }
+}
+
+function bindCalendarEntries() {
+  view.querySelectorAll('[data-calendar-event]').forEach(button => {
+    button.onclick = event => {
+      event.stopPropagation();
+      const record = events.find(item => item.id === button.dataset.calendarEvent);
+      if (record) detail(record);
+    };
+    button.ondragstart = event => {
+      event.dataTransfer.setData('text/plain', JSON.stringify({
+        id: button.dataset.calendarEvent, kind: button.dataset.kind, deadlineId: button.dataset.deadlineId,
+      }));
+      event.dataTransfer.effectAllowed = 'move';
+    };
+  });
+  view.querySelectorAll('.cal-day[data-date]').forEach(cell => {
+    cell.onclick = event => {
+      if (!event.target.closest('[data-calendar-event]')) openEvent({startDate: cell.dataset.date});
+    };
+    cell.ondragover = event => { event.preventDefault(); event.dataTransfer.dropEffect = 'move'; };
+    cell.ondrop = event => {
+      event.preventDefault();
+      let payload;
+      try { payload = JSON.parse(event.dataTransfer.getData('text/plain')); }
+      catch { return; }
+      if (payload) rescheduleCalendarEntry(payload, cell.dataset.date);
+    };
+  });
+}
+
+async function rescheduleCalendarEntry(payload, target) {
+  const original = events.find(event => event.id === payload.id);
+  if (!original) return;
+  const event = structuredClone(original);
+  if (payload.kind === 'deadline') {
+    const deadline = (event.deadlines || []).find(date => date.id === payload.deadlineId);
+    if (!deadline) return;
+    deadline.date = target;
+  } else if (payload.kind === 'event') {
+    if (event.endDate && event.startDate) {
+      const offset = Date.parse(target + 'T00:00:00Z') - Date.parse(event.startDate + 'T00:00:00Z');
+      const end = new Date(Date.parse(event.endDate + 'T00:00:00Z') + offset);
+      if (Number.isFinite(end.getTime())) event.endDate = end.toISOString().slice(0, 10);
+    }
+    event.startDate = target;
+  } else return;
+  event.updatedAt = Date.now();
+  try {
+    await put('events', event);
+    events = events.map(record => record.id === event.id ? event : record);
+    scheduleCloudSync();
+    render();
+  } catch (error) {
+    alert('Could not save the new date: ' + error.message);
+  }
+}
 let calendarUpgradeStyle=document.createElement('style');calendarUpgradeStyle.textContent=`.deadline.grey{color:#808994}.deadline.green{color:var(--green)}.filter-btn.selected{background:var(--primary);color:white}.calendar-single,.calendar-agenda{display:grid;gap:8px}.calendar-single .cal-day,.calendar-agenda .cal-day{min-height:100px}.calendar-agenda .cal-event,.calendar-single .cal-event{max-height:none;display:block;font-size:13px}.cal-day:focus-visible{outline:2px solid var(--primary)}.cal-event[draggable=true]{cursor:grab}[hidden]{display:none!important}`;document.head.append(calendarUpgradeStyle);
 let dashboardColourPaint=paintLab;paintLab=()=>{dashboardColourPaint();if(route!=='lab')return;let legend=document.querySelector('.deadline-gradient-legend');if(legend)legend.textContent='Red: overdue or within 3 days · Orange: 4–7 days · Yellow: 8–15 days · Green: over 15 days · Grey: completed or archived';document.querySelectorAll('.lab-overview-row[data-submission-status]').forEach(row=>{if(!['Completed','Archived'].includes(row.dataset.submissionStatus))return;row.classList.add('deadline-finished');let badge=row.querySelector('.deadline');if(badge)badge.textContent=row.dataset.submissionStatus})};
 let finishedDeadlineStyle=document.createElement('style');finishedDeadlineStyle.textContent='.lab-overview-row.deadline-finished{border-left:5px solid #818995!important;background:linear-gradient(90deg,rgba(128,137,149,.18),transparent 80%)!important}.lab-overview-row.deadline-finished .deadline{color:var(--muted)}';document.head.append(finishedDeadlineStyle);
 let countdownColourPaint=paintLab;paintLab=()=>{countdownColourPaint();if(route!=='lab')return;document.querySelectorAll('.lab-overview-row[data-submission-date]').forEach(row=>{let badge=row.querySelector('.deadline');if(!badge)return;let status=row.dataset.submissionStatus,n=days(row.dataset.submissionDate);badge.classList.add(['Completed','Archived'].includes(status)?'countdown-grey':n<=3?'countdown-red':n<=7?'countdown-orange':n<=15?'countdown-yellow':'countdown-green')})};
 let countdownColourStyle=document.createElement('style');countdownColourStyle.textContent=`.lab-overview-row.deadline-gradient-row .deadline.countdown-red{color:#b42332}.lab-overview-row.deadline-gradient-row .deadline.countdown-orange{color:#a14a00}.lab-overview-row.deadline-gradient-row .deadline.countdown-yellow{color:#806200}.lab-overview-row.deadline-gradient-row .deadline.countdown-green{color:#08712f}.lab-overview-row.deadline-gradient-row .deadline.countdown-grey{color:#626b78}body.dark .lab-overview-row.deadline-gradient-row .deadline.countdown-red{color:#ff9eaa}body.dark .lab-overview-row.deadline-gradient-row .deadline.countdown-orange{color:#ffc07c}body.dark .lab-overview-row.deadline-gradient-row .deadline.countdown-yellow{color:#f6da77}body.dark .lab-overview-row.deadline-gradient-row .deadline.countdown-green{color:#87e9ac}body.dark .lab-overview-row.deadline-gradient-row .deadline.countdown-grey{color:#bec7d4}`;document.head.append(countdownColourStyle);
 let conferenceDatePaint=paintLab;paintLab=()=>{conferenceDatePaint();if(route!=='lab')return;document.querySelectorAll('.lab-overview-row').forEach(row=>{let event=labState.events.find(x=>x.id===row.dataset.labRecord);if(!event)return;let date=event.startDate||event.date,label=document.createElement('small');label.textContent=date?'Conference / event: '+fmt(date)+(event.endDate&&event.endDate!==date?' to '+fmt(event.endDate):''):'Conference / event date not set';row.querySelector('.lab-overview-text')?.append(label)})};
-let calendarBeforeYear=calendar,yearCalendar=false;
-calendar=()=>{if(!yearCalendar){calendarBeforeYear();let button=document.createElement('button');button.className='filter-btn';button.textContent='Year';button.onclick=()=>{yearCalendar=true;render()};$('#calToday').after(button)}else{let year=calendarCursor.getFullYear();view.innerHTML=`<div class="toolbar"><button id="yearPrev" class="secondary">Previous year</button><strong>${year}</strong><button id="yearNext" class="secondary">Next year</button><button id="yearMonth" class="secondary">Month view</button></div><p class="muted">Personal calendar · Blue: event dates · Pink: submission deadlines. Select a date to open its daily view.</p><div class="year-calendar">${Array.from({length:12},(_,m)=>{let first=new Date(year,m,1),length=new Date(year,m+1,0).getDate();return `<section class="panel"><h2>${first.toLocaleString(undefined,{month:'long'})}</h2><div class="year-days">${['S','M','T','W','T','F','S'].map(x=>`<small>${x}</small>`).join('')}${'<span></span>'.repeat(first.getDay())}${Array.from({length},(_,i)=>{let iso=dateIso(new Date(year,m,i+1)),entries=calendarEntries(iso),hasEvent=entries.some(x=>x.kind==='event'),hasSubmission=entries.some(x=>x.kind==='deadline');return `<button class="year-day ${hasEvent?'has-event':''} ${hasSubmission?'has-submission':''}" data-year-date="${iso}" title="${esc(iso+': '+entries.map(x=>x.label).join('; '))}">${i+1}</button>`}).join('')}</div></section>`}).join('')}</div>`;$('#yearPrev').onclick=()=>{calendarCursor=new Date(year-1,0,1);render()};$('#yearNext').onclick=()=>{calendarCursor=new Date(year+1,0,1);render()};$('#yearMonth').onclick=()=>{yearCalendar=false;calendarMode='month';render()};document.querySelectorAll('[data-year-date]').forEach(b=>b.onclick=()=>{calendarCursor=new Date(b.dataset.yearDate+'T00:00:00');calendarMode='day';yearCalendar=false;render()})}let legend=document.createElement('p');legend.className='muted';legend.textContent='Blue: conference / event dates · Pink: deadlines';view.prepend(legend)};
-let yearStyle=document.createElement('style');yearStyle.textContent=`.cal-event:not(.due){background:#dbeafe;color:#173ea5;border-left:3px solid #2563eb}.cal-event.due{background:#fce7f3;color:#9d174d;border-left:3px solid #db2777}.year-calendar{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:16px;margin-top:16px}.year-calendar h2{font-size:16px;margin-bottom:12px}.year-days{display:grid;grid-template-columns:repeat(7,minmax(0,1fr));gap:4px;text-align:center}.year-day{border-radius:5px;background:var(--soft);color:var(--text);padding:7px 0}.year-day.has-event{background:#dbeafe;color:#173ea5;border-bottom:3px solid #2563eb}.year-day.has-submission{box-shadow:inset 0 0 0 2px #db2777}.year-day:focus-visible{outline:2px solid var(--primary)}@media(max-width:1000px){.year-calendar{grid-template-columns:repeat(2,minmax(0,1fr))}}@media(max-width:560px){.year-calendar{grid-template-columns:1fr}}`;document.head.append(yearStyle);
 let mobileLayoutStyle=document.createElement('style');mobileLayoutStyle.textContent=`.app-shell>main,.view,.panel,.card,.topbar>div{min-width:0}.app-shell{grid-template-columns:250px minmax(0,1fr)}.view{width:100%}.detail-grid>div{overflow-wrap:anywhere}.modal-footer,.pipeline-row{flex-wrap:wrap}.item>div{min-width:0;overflow-wrap:anywhere}@media(max-width:850px){.app-shell{grid-template-columns:minmax(0,1fr)}.topbar{display:grid;grid-template-columns:32px minmax(0,1fr);gap:10px;padding:12px}.topbar .top-actions{grid-column:1/-1;display:flex;width:100%;min-width:0;flex-wrap:wrap;justify-content:flex-start}.topbar .lab-hero{flex:1 1 100%;width:100%;max-width:100%;justify-content:space-between;flex-wrap:wrap}.topbar .lab-hero>div:first-child{min-width:0}.topbar .lab-name{min-width:0!important;width:auto;flex:0 1 190px}.topbar .lab-name input{display:block;width:80px;min-width:0;font-size:16px}.topbar .lab-name button{flex-shrink:0}.topbar h1{font-size:18px;overflow-wrap:anywhere}.view{padding:12px}.panel{padding:12px}.section-head{flex-wrap:wrap}.sidebar.open{width:min(300px,85vw);inset:0 auto 0 0;overflow-y:auto;box-shadow:8px 0 30px #0004}.compact-cards{grid-template-columns:repeat(2,minmax(0,1fr))}.lab-grid{grid-template-columns:minmax(0,1fr)}.lab-member{grid-template-columns:14px minmax(0,1fr) auto}.lab-member input{min-width:0}.toolbar>*{max-width:100%}.toolbar input,.toolbar select{min-width:0}.table-wrap{max-width:100%;overflow-x:auto}.table{min-width:600px}.lab-overview-text{min-width:0}.lab-overview-row .deadline{font-size:12px}.modal{padding:14px}.modal-footer{justify-content:flex-start}.modal-footer>*{max-width:100%}input,select,textarea{font-size:16px}.deadline-row{grid-template-columns:minmax(0,1fr) minmax(0,1fr)}.pipeline-row>div{min-width:0;overflow-wrap:anywhere}.pipeline-row select{width:100%}}@media(max-width:400px){.lab-summary .compact-cards{gap:8px}.stat{padding:10px}.lab-name{flex-wrap:wrap}.topbar .lab-name{flex-basis:150px}.lab-overview-row{gap:6px;padding-left:8px}.calendar{gap:3px}.cal-day{padding:3px}.cal-event{padding:2px;font-size:9px}.year-calendar .panel{padding:10px}}`;document.head.append(mobileLayoutStyle);
 let bindWithMobileDrawer=bind;bind=()=>{bindWithMobileDrawer();let sidebar=$('.sidebar'),menu=$('#menuButton'),close=document.createElement('button'),backdrop=document.createElement('button');sidebar.id='mobileNavigation';menu.setAttribute('aria-controls',sidebar.id);menu.setAttribute('aria-expanded','false');close.type='button';close.className='drawer-close';close.textContent='Close menu ×';close.setAttribute('aria-label','Close navigation');sidebar.prepend(close);backdrop.type='button';backdrop.className='drawer-backdrop';backdrop.setAttribute('aria-label','Close navigation');backdrop.hidden=true;document.body.append(backdrop);let setOpen=(open,restoreFocus=true)=>{sidebar.classList.toggle('open',open);backdrop.hidden=!open;menu.setAttribute('aria-expanded',String(open));if(open)close.focus();else if(restoreFocus)menu.focus()};menu.onclick=()=>setOpen(!sidebar.classList.contains('open'));close.onclick=backdrop.onclick=()=>setOpen(false);sidebar.addEventListener('click',event=>{if(event.target.closest('a'))setOpen(false)});document.addEventListener('keydown',event=>{if(!sidebar.classList.contains('open'))return;if(event.key==='Escape'){event.preventDefault();setOpen(false)}if(event.key==='Tab'){let controls=[...sidebar.querySelectorAll('a,button,input,select,textarea')].filter(x=>!x.disabled&&x.getClientRects().length),first=controls[0],last=controls.at(-1);if(event.shiftKey&&document.activeElement===first){event.preventDefault();last.focus()}else if(!event.shiftKey&&document.activeElement===last){event.preventDefault();first.focus()}}});window.addEventListener('hashchange',()=>setOpen(false,false));window.matchMedia('(max-width:850px)').addEventListener('change',()=>setOpen(false,false))};
 let drawerStyle=document.createElement('style');drawerStyle.textContent='.drawer-close,.drawer-backdrop{display:none}@media(max-width:850px){.drawer-close{display:block;align-self:flex-end;background:#ffffff20;color:white;padding:10px 12px;border-radius:7px;margin-bottom:14px}.drawer-backdrop:not([hidden]){display:block;position:fixed;inset:0;background:#10204788;z-index:9}.sidebar.open{z-index:10}}';document.head.append(drawerStyle);
