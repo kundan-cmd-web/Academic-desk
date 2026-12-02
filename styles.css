@@ -282,3 +282,15 @@ body.dark { --passed-ink: #d6b8ff; }
 [data-tone="urgent"] { --cal-fill: #fee2e2; --cal-ink: #991b1b; --cal-mark: #dc2626; }
 body.dark [data-tone="past"] { --cal-fill: #39294c; --cal-ink: #e9d7ff; --cal-mark: #cda2ff; }
 body.dark [data-tone="urgent"] { --cal-fill: #48282b; --cal-ink: #ffdcdf; --cal-mark: #ff9aaa; }
+
+.lab-submission-line {
+  display: flex;
+  justify-content: space-between;
+  align-items: baseline;
+  gap: .25rem .75rem;
+  flex-wrap: wrap;
+  margin-top: .35rem;
+  font-size: .8125rem;
+  font-weight: 500;
+}
+.lab-submission-line > :first-child { overflow-wrap: anywhere; }

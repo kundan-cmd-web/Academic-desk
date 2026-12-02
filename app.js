@@ -972,6 +972,16 @@ function bindSharedProgress(event) {
   };
 }
 
+function groupSubmissionDates(rows) {
+  const groups = new Map();
+  for (const row of rows) {
+    const id = row.event.id;
+    if (!groups.has(id)) groups.set(id, {...row, submissions:[]});
+    groups.get(id).submissions.push(row);
+  }
+  return [...groups.values()];
+}
+
 function labOverviewData(sharedEvents, now = new Date()) {
   const date = dateIso(now);
   const eventRows = sharedEvents.map(event => ({
@@ -1002,15 +1012,15 @@ function labOverviewData(sharedEvents, now = new Date()) {
   const metrics = [
     ['events-upcoming','Total upcoming events',upcomingEvents,'Shared events'],
     ['type-conferences','Conferences',conferences,thisMonth + ' this month'],
-    ['paper','Paper submissions',upcoming.filter(row => !abstract(row)),'Upcoming deadlines'],
-    ['abstract','Abstract deadlines',upcoming.filter(abstract),'Upcoming deadlines'],
+    ['paper','Paper submissions',groupSubmissionDates(upcoming.filter(row => !abstract(row))),'Events with upcoming paper deadlines'],
+    ['abstract','Abstract deadlines',groupSubmissionDates(upcoming.filter(abstract)),'Events with upcoming abstract deadlines'],
     ['type-special','Special issues',eventRows.filter(row => row.category === 'special'),'Shared events'],
-    ['week','Due within 7 days',upcoming.filter(row => row.date <= nextWeek),'Submission deadlines'],
-    ['past','Past submissions',past,'Pending deadlines that passed'],
+    ['week','Due within 7 days',groupSubmissionDates(upcoming.filter(row => row.date <= nextWeek)),'Events with submission deadlines'],
+    ['past','Past submissions',groupSubmissionDates(past),'Events with past submission deadlines'],
     ['completed','Completed events',completed,'Event or deadlines marked complete'],
   ];
   const groups = new Map([
-    ['upcoming',{label:'Upcoming deadline timeline', rows:upcoming}],
+    ['upcoming',{label:'Upcoming deadline timeline', rows:groupSubmissionDates(upcoming)}],
     ['all',{label:'All shared events', rows:eventRows}],
   ]);
   metrics.forEach(([key,label,rows]) => groups.set(key,{label,rows}));
@@ -1022,14 +1032,16 @@ function renderLabOverviewRow(row) {
   const author = labState.members.find(member => member.id === event.authorId)?.displayName || event.authorName || 'Lab member';
   const title = event.title || 'Untitled event';
   const eventDate = row.start ? 'Event date · ' + fmt(row.start) + (row.end && row.end !== row.start ? ' to ' + fmt(row.end) : '') : '';
-  const description = row.date ? row.type + ' · ' + fmt(row.date) + ' · ' + author : labEventTypeLabels[row.category] + ' · ' + author;
+  const description = labEventTypeLabels[row.category] + ' · ' + author;
   const tone = row.date ? deadlineClass(row) : '';
   const hue = {past:265,red:0,orange:30,yellow:50,green:120}[tone];
   return '<button type="button" class="lab-overview-row' + (tone ? ' deadline-gradient-row' : '') +
     '" data-lab-record="' + esc(event.id) + '"' +
     (tone ? ' style="--deadline-hue:' + hue + '"' : '') + '><span class="lab-overview-text"><b>' + esc(title) +
-    '</b><small>' + esc(description) + '</small>' + (eventDate ? '<small>' + esc(eventDate) + '</small>' : '') + '</span>' +
-    (tone ? '<span class="deadline countdown-' + tone + '">' + deadlineLabel(row) + '</span>' : '') + '</button>';
+    '</b><small>' + esc(description) + '</small>' + (eventDate ? '<small>' + esc(eventDate) + '</small>' : '') +
+    (row.submissions || []).map(item => '<span class="lab-submission-line"><span>' + esc(item.type) +
+      ' · ' + fmt(item.date) + '</span><span class="deadline countdown-' + deadlineClass(item) + '">' +
+      deadlineLabel(item) + '</span></span>').join('') + '</span></button>';
 }
 
 function labDashboardOverview() {

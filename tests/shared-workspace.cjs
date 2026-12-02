@@ -159,6 +159,23 @@ module.exports = async function checkSharedWorkspace(browser,origin) {
     }
     assert.equal(driveBackup.events.length,3);
     await owner.locator('#nav a[href="#lab"]').click();
+    const paper = type => ({type,date:'2099-06-15',status:'Pending'});
+    records.labEvents.grouped = {title:'Grouped symposium',authorId:'owner',deadlines:[
+      paper('Full paper submission'),paper('Camera-ready submission'),paper('Abstract submission')]};
+    records.labEvents.namesake = {title:'Grouped symposium',authorId:'member',deadlines:[paper('Full paper submission')]};
+    await owner.evaluate(() => dispatchEvent(new Event('labEvents')));
+    const paperFilter = owner.locator('[data-lab-filter="paper"]');
+    await paperFilter.locator('strong').getByText('2',{exact:true}).waitFor();
+    await paperFilter.click();
+    const grouped = owner.locator('#lab-overview-results [data-lab-record="grouped"]');
+    assert.equal(await grouped.count(),1);
+    assert.equal(await grouped.locator('.lab-submission-line').count(),2);
+    assert.equal(await owner.locator('#lab-overview-results [data-lab-record="namesake"]').count(),1);
+    await grouped.click();
+    await owner.locator('#detailDialog[open]').waitFor();
+    await owner.keyboard.press('Escape');
+    await owner.locator('[data-lab-filter="abstract"]').click();
+    assert.equal(await grouped.locator('.lab-submission-line').count(),1);
     await owner.locator('#openLabArchive').click();
     assert.ok(await owner.locator('dialog[open]').count());
     await owner.keyboard.press('Escape');
