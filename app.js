@@ -72,7 +72,7 @@ function render() {
   };
   (pages[activeRoute] || dashboard)();
 }
-function dashboard(){let ds=deadlines(),up=ds.filter(d=>d.status!=='Completed'&&days(d.date)>=0),monthEvents=events.filter(e=>e.startDate&&new Date(e.startDate+'T00:00:00').getMonth()===today.getMonth());let cards=[[events.length,'Total upcoming events','events'],[countType('Conference'),'Conferences','events:Conference'],[up.filter(d=>d.type.includes('paper')||d.type.includes('Journal')).length,'Paper submissions','deadlines:paper'],[up.filter(d=>d.type==='Abstract submission').length,'Abstract deadlines','deadlines:Abstract submission'],[countType('Journal Special Issue'),'Special issues','events:Journal Special Issue'],[up.filter(d=>days(d.date)<=7).length,'Within 7 days','deadlines:week'],[ds.filter(d=>days(d.date)<0&&d.status!=='Completed').length,'Overdue','deadlines:overdue'],[events.filter(e=>!active(e)).length,'Completed events','events:completed']];view.innerHTML=`<div class="toolbar dashboard-tools"><button class="secondary" id="dashboardImportIcs">Import ICS</button><button class="secondary" id="dashboardRestore">Restore JSON backup</button><button class="primary" id="dashboardAdd">+ Add event</button></div><div class="cards">${cards.map(([v,l,f])=>`<button class="card stat dashboard-card" data-dashboard-filter="${f}" style="text-align:left"><span>${l}</span><strong>${v}</strong><small>${l==='Conferences'?monthEvents.length+' this month':'Click to view'}</small></button>`).join('')}</div><div class="grid"><section class="panel"><div class="section-head"><div><h2>Upcoming deadline timeline</h2><p class="muted">Click a deadline to open its event details.</p></div><button class="secondary" data-go="deadlines">Open tracker</button></div>${deadlineItems(up.slice(0,7))}</section><section class="panel"><div class="section-head"><div><h2>Event mix</h2><button class="secondary" data-go="events">Manage events</button></div>${Object.entries(events.reduce((a,e)=>(a[e.type]=(a[e.type]||0)+1,a),{})).map(([k,v])=>`<div class="pipeline-row"><span>${esc(k)}</span><b>${v}</b></div>`).join('')||'<p class="empty">No events yet.</p>'}<hr><h3 style="margin-top:15px">Submission progress</h3>${stages.slice(0,6).map(s=>{let v=submissions.filter(x=>x.stage===s).length;return `<div class="bar" title="${s}: ${v}"><i style="width:${Math.min(100,v*25)}%"></i></div>`}).join('')}</section></div>`;$('#dashboardImportIcs').onclick=importIcs;$('#dashboardRestore').onclick=()=>$('#importDialog').showModal();$('#dashboardAdd').onclick=()=>openEvent()}
+function dashboard(){let ds=deadlines(),up=ds.filter(d=>d.status!=='Completed'&&days(d.date)>=0),monthEvents=events.filter(e=>e.startDate&&new Date(e.startDate+'T00:00:00').getMonth()===today.getMonth());let cards=[[events.length,'Total upcoming events','events'],[countType('Conference'),'Conferences','events:Conference'],[up.filter(d=>d.type.includes('paper')||d.type.includes('Journal')).length,'Paper submissions','deadlines:paper'],[up.filter(d=>d.type==='Abstract submission').length,'Abstract deadlines','deadlines:Abstract submission'],[countType('Journal Special Issue'),'Special issues','events:Journal Special Issue'],[up.filter(d=>days(d.date)<=7).length,'Within 7 days','deadlines:week'],[ds.filter(d=>days(d.date)<0&&d.status!=='Completed').length,'Overdue','deadlines:overdue'],[events.filter(e=>!active(e)).length,'Completed events','events:completed']];view.innerHTML=`<div class="toolbar dashboard-tools"><button class="secondary" id="dashboardImportIcs">Import ICS</button><button class="secondary" id="dashboardRestore">Restore JSON backup</button><button class="primary" id="dashboardAdd">+ Add event</button></div><div class="cards">${cards.map(([v,l,f])=>`<button class="card stat dashboard-card" data-dashboard-filter="${f}" style="text-align:left"><span>${l}</span><strong>${v}</strong><small>${l==='Conferences'?monthEvents.length+' this month':'Click to view'}</small></button>`).join('')}</div><div class="grid"><section class="panel"><div class="section-head"><div><h2>Upcoming deadline timeline</h2><p class="muted">Click a deadline to open its event details.</p></div><button class="secondary" data-go="deadlines">Open tracker</button></div>${deadlineItems(up.slice(0,7))}</section><section class="panel"><div class="section-head"><h2>Submission progress</h2><button class="secondary" data-go="submissions">My submissions</button></div>${stages.slice(0,6).map(s=>{let v=submissions.filter(x=>x.stage===s).length;return `<div class="bar" title="${s}: ${v}"><i style="width:${Math.min(100,v*25)}%"></i></div>`}).join('')}</section></div>`;$('#dashboardImportIcs').onclick=importIcs;$('#dashboardRestore').onclick=()=>$('#importDialog').showModal();$('#dashboardAdd').onclick=()=>openEvent()}
 function deadlineItems(ds){return ds.length?`<div class="list">${ds.map(d=>{let dt=new Date(d.date+'T00:00:00');return `<button class="item deadline-open" data-event-id="${d.event.id}" style="text-align:left;background:transparent;width:100%"><div class="date-box">${dt.getDate()}<small>${dt.toLocaleString(undefined,{month:'short'}).toUpperCase()}</small></div><div><b>${esc(d.event.title)}</b><div class="muted">${esc(d.type)} · ${esc(d.event.type)}</div></div><span class="deadline ${urgency(d.date)}">${deadlineLabel(d)}</span></button>`}).join('')}</div>`:'<p class="empty">No matching deadlines.</p>'}
 function eventListRows(match) {
   const query = search.trim().toLowerCase();
@@ -585,12 +585,28 @@ function sharedMemberName(uid) {
   return labState.members.find(member => member.id === uid)?.displayName || 'Lab member';
 }
 
+// Use the organizer's cutoff for older copies of the conference without a saved abstract deadline.
+const apruAbstractDeadline = {
+  date:'2026-11-30',
+  url:'https://www.apruscl2027.com/call-for-abstracts/',
+};
+
+function verifiedArchiveDeadline(event, deadlines) {
+  const title = String(event.title || '').toLowerCase().replace(/[^a-z0-9]+/g, ' ');
+  const isApru2027 = /\bbridging resiliences?\b/.test(title) && /\b2027\b/.test(title) &&
+    /\b(?:apru scl|sustainable cities and landscapes?)\b/.test(title);
+  if (isApru2027 && !deadlines.some(row => /abstract/i.test(row.type || '') && labOverviewDate(row.date))) {
+    return apruAbstractDeadline;
+  }
+}
+
 function archivedLabEvents(now = new Date()) {
   const today = dateIso(now);
   return labState.events.map(event => {
     const end = labOverviewDate(event.endDate) || labOverviewDate(event.startDate) || (!event.sourcePersonalId ? labOverviewDate(event.date) : '');
     const deadlines = event.deadlines || [];
-    const pastDeadline = [...deadlines.map(row => row.date), event.dueDate]
+    const verifiedDeadline = verifiedArchiveDeadline(event, deadlines);
+    const pastDeadline = [...deadlines.map(row => row.date), event.dueDate, verifiedDeadline?.date]
       .map(labOverviewDate).filter(date => date && date < today).sort().at(-1);
     const progress = sharedEventProgress(event);
     const statuses = new Set([event.status, event.submissionStatus, ...progress.map(item => item.status)]);
@@ -601,7 +617,8 @@ function archivedLabEvents(now = new Date()) {
     if (statuses.has('Submitted')) reasons.set('submitted', 'Submitted');
     if (statuses.has('Completed') || statuses.has('Archived')) reasons.set('closed', statuses.has('Completed') ? 'Completed' : 'Archived');
     else if (deadlines.length && deadlines.every(row => ['Completed','Archived'].includes(row.status))) reasons.set('closed', 'Deadlines closed');
-    return {event, reasons, progress, date:[end && end < today ? end : '', pastDeadline || ''].sort().at(-1)};
+    return {event, reasons, progress, source:verifiedDeadline?.date < today ? verifiedDeadline : undefined,
+      date:[end && end < today ? end : '', pastDeadline || ''].sort().at(-1)};
   }).filter(entry => entry.reasons.size).sort((a,b) => b.date.localeCompare(a.date) ||
     String(a.event.title).localeCompare(String(b.event.title)));
 }
@@ -634,6 +651,7 @@ function refreshArchive() {
   const progressText = entry => entry.progress.map(item => `${sharedMemberName(item.authorId)} · ${item.status}`).join(' · ');
   list.innerHTML = entries.map((entry, index) => `<div class="lab-item"><div class="lab-item-content"><b>${esc(entry.event.title || 'Untitled event')}</b>
     <p class="muted">${esc([...entry.reasons.values()].join(' · '))}</p>
+    ${entry.source ? `<p class="muted"><a href="${esc(entry.source.url)}" target="_blank" rel="noopener">Organizer’s abstract deadline · ${esc(fmt(entry.source.date))}</a></p>` : ''}
     ${entry.progress.length ? `<p class="muted">${esc(progressText(entry))}</p>` : ''}</div>
     <button type="button" class="secondary" data-archive-index="${index}">View event</button></div>`).join('') ||
     '<p class="empty">No archived events match this filter.</p>';
@@ -719,16 +737,14 @@ function labOverviewData(sharedEvents, now = new Date()) {
   const upcomingEvents = eventRows.filter(row => !completed.includes(row) && row.event.status !== 'Archived' &&
     ((row.end || row.start) >= date || (row.event.deadlines || []).some(item =>
       labOverviewDate(item.date) >= date && !['Completed','Archived'].includes(item.status))));
-  const mix = Object.entries(labEventTypeLabels).map(([key,label]) =>
-    [key, label, eventRows.filter(row => row.category === key)]);
-  const conferences = mix[0][2];
+  const conferences = eventRows.filter(row => row.category === 'conferences');
   const thisMonth = conferences.filter(row => row.start.startsWith(date.slice(0,7))).length;
   const metrics = [
     ['events-upcoming','Total upcoming events',upcomingEvents,'Shared events'],
     ['type-conferences','Conferences',conferences,thisMonth + ' this month'],
     ['paper','Paper submissions',upcoming.filter(row => !abstract(row)),'Upcoming deadlines'],
     ['abstract','Abstract deadlines',upcoming.filter(abstract),'Upcoming deadlines'],
-    ['type-special','Special issues',mix[1][2],'Shared events'],
+    ['type-special','Special issues',eventRows.filter(row => row.category === 'special'),'Shared events'],
     ['week','Due within 7 days',upcoming.filter(row => row.date <= nextWeek),'Submission deadlines'],
     ['past','Past submissions',past,'Pending deadlines that passed'],
     ['completed','Completed events',completed,'Shared events'],
@@ -737,9 +753,8 @@ function labOverviewData(sharedEvents, now = new Date()) {
     ['upcoming',{label:'Upcoming deadline timeline', rows:upcoming}],
     ['all',{label:'All shared events', rows:eventRows}],
   ]);
-  mix.forEach(([key,label,rows]) => groups.set('type-' + key,{label,rows}));
   metrics.forEach(([key,label,rows]) => groups.set(key,{label,rows}));
-  return {metrics, mix, groups, progress:[['Upcoming',upcoming.length],['Past submissions',past.length],['Completed',submissionRows.filter(row => row.status === 'Completed').length]]};
+  return {metrics, groups, progress:[['Upcoming',upcoming.length],['Past submissions',past.length],['Completed',submissionRows.filter(row => row.status === 'Completed').length]]};
 }
 
 function renderLabOverviewRow(row) {
@@ -758,11 +773,12 @@ function renderLabOverviewRow(row) {
 }
 
 function labDashboardOverview() {
-  const {metrics,mix,groups,progress} = labOverviewData(labState.events);
+  const {metrics,groups,progress} = labOverviewData(labState.events);
   const {label,rows} = groups.get(labOverviewFilter);
   return '<section class="lab-overview" aria-label="Shared lab overview">' +
     (labState.syncError ? '<p class="muted">' + esc(labState.syncError) + '</p>' : '') +
-    '<div class="archive-toolbar"><button type="button" id="openLabArchive" class="secondary" aria-haspopup="dialog">Archived</button></div>' +
+    '<div class="archive-toolbar"><button type="button" class="secondary" data-lab-filter="all" aria-controls="lab-overview-results" aria-pressed="' +
+    (labOverviewFilter === 'all') + '">All shared events</button><button type="button" id="openLabArchive" class="secondary" aria-haspopup="dialog">Archived</button></div>' +
     '<div class="lab-metrics" role="group" aria-label="Dashboard categories">' + metrics.map(([key,title,records,hint]) =>
       '<button type="button" class="card stat lab-filter' + (labOverviewFilter === key ? ' selected' : '') +
       '" data-lab-filter="' + key + '" aria-pressed="' + (labOverviewFilter === key) +
@@ -772,13 +788,7 @@ function labDashboardOverview() {
     (labOverviewFilter === 'upcoming' ? '' : '<button type="button" class="secondary" data-lab-filter="upcoming">Show upcoming</button>') + '</div>' +
     (rows.some(row => row.date) ? '<p class="deadline-gradient-legend">Red: past or within 3 days · Orange: 4–7 · Yellow: 8–15 · Green: over 15</p>' : '') +
     '<div class="lab-overview-list">' + labPreview(rows, 'overview-' + labOverviewFilter, renderLabOverviewRow, 'No matching items in this category.') +
-    '</div></section><section class="panel" aria-labelledby="lab-event-mix"><div class="section-head"><h2 id="lab-event-mix">Event mix</h2>' +
-    '<button type="button" class="secondary" data-lab-filter="all" aria-controls="lab-overview-results" aria-pressed="' + (labOverviewFilter === 'all') + '">All shared events</button></div>' +
-    '<div class="lab-mix">' + (mix.filter(([, ,records]) => records.length).map(([key,title,records]) =>
-      '<button type="button" class="lab-mix-item" data-lab-filter="type-' + key + '" aria-controls="lab-overview-results" aria-pressed="' +
-      (labOverviewFilter === 'type-' + key) + '"><span>' + title + '</span><strong>' + records.length + '</strong></button>'
-    ).join('') || '<p class="muted">No shared events yet.</p>') + '</div>' +
-    '<h3 class="lab-progress-heading">Submission progress</h3><dl class="lab-progress">' +
+    '</div></section><section class="panel" aria-labelledby="lab-progress-title"><h2 id="lab-progress-title">Submission progress</h2><dl class="lab-progress">' +
     progress.map(([label,count]) => '<div><dt>' + label + '</dt><dd>' + count + '</dd></div>').join('') +
     '</dl></section></div></section>';
 }
@@ -1133,10 +1143,9 @@ paintLab = () => {
   if (route !== 'lab') return;
   view.querySelectorAll('[data-lab-filter]').forEach(button => button.onclick = () => {
     const key = button.dataset.labFilter;
-    const fromMix = button.classList.contains('lab-mix-item');
     labOverviewFilter = key === labOverviewFilter ? 'upcoming' : key;
     paintLab();
-    const sameControl = view.querySelector((fromMix ? '.lab-mix-item' : ':not(.lab-mix-item)') + '[data-lab-filter="' + key + '"]');
+    const sameControl = view.querySelector('[data-lab-filter="' + key + '"]');
     const heading = view.querySelector('#lab-overview-results h2');
     const bounds = heading.getBoundingClientRect();
     if (bounds.top < 0 || bounds.bottom > window.innerHeight) heading.focus();
