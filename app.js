@@ -379,7 +379,7 @@ function loadOcr(){return new Promise((resolve,reject)=>{if(window.Tesseract)ret
 
 // Shared Lab Workspace. Personal events remain only in IndexedDB; these records
 // live in Firestore and are available to every invited browser session.
-let baseRender=render,labSdk,labUser,labAdmin=localStorage.getItem('academic-desk-lab-admin')==='true',labState={members:[],events:[],updates:[],announcements:[],reminders:[]},labUnsubscribers=[];
+let baseRender=render,labSdk,labUser,labAdmin=localStorage.getItem('academic-desk-lab-admin')==='true',labState={members:[],events:[],updates:[],announcements:[],reminders:[],eventProgress:[]},labUnsubscribers=[];
 render=()=>{if(route==='lab'){renderNav();$('#pageTitle').textContent='Lab Workspace Dashboard';labWorkspace();return}baseRender()};
 const labEsc = esc;
 const labMemberPalette = ['#1E40AF', '#9A3412', '#6B21A8', '#115E59', '#9D174D', '#374151', '#854D0E', '#3730A3'];
@@ -419,11 +419,17 @@ async function startLab() {
   labUnsubscribers = [];
   const watch = (name, path) => labUnsubscribers.push(onSnapshot(collection(db,path), snapshot => {
     const records = snapshot.docs.map(item => ({...item.data(), id:item.id}));
-    labState[name] = records.filter(record => !record.bin);
-    if (name !== 'members') labBin[name] = records.filter(record => record.bin);
+    const activity = name === 'updates' ? records.filter(record => record.kind !== 'event-progress') : records;
+    if (name === 'updates') labState.eventProgress = records.filter(record => record.kind === 'event-progress' && !record.bin);
+    labState[name] = activity.filter(record => !record.bin);
+    if (name !== 'members') labBin[name] = activity.filter(record => record.bin);
     if (name === 'events' && eventListRoutes.has(route)) refreshEventList?.();
     if (route === 'calendar' && ['members', 'events'].includes(name)) refreshCalendarEntries?.();
     if (route === 'bin') renderBin();
+    if (['events', 'updates', 'members'].includes(name)) {
+      refreshArchive();
+      refreshSharedProgress();
+    }
     paintLab();
   }, error => {
     console.error('Shared workspace sync:', error);
@@ -562,6 +568,132 @@ function labOverviewDate(value) {
   return /^\d{4}-\d{2}-\d{2}$/.test(value || '') && !Number.isNaN(Date.parse(value + 'T00:00:00Z')) ? value : '';
 }
 
+const archiveReasons = {
+  deadline:'Deadline passed', ended:'Events ended', applied:'Applied', submitted:'Submitted', closed:'Completed or archived',
+};
+
+function eventVersion(event) {
+  return event.createdAt?.toMillis?.() ?? (event.createdAt || 0);
+}
+
+function sharedEventProgress(event) {
+  return labState.eventProgress.filter(item => item.eventId === event.id &&
+    item.eventVersion === eventVersion(event) && ['Applied','Submitted'].includes(item.status));
+}
+
+function sharedMemberName(uid) {
+  return labState.members.find(member => member.id === uid)?.displayName || 'Lab member';
+}
+
+function archivedLabEvents(now = new Date()) {
+  const today = dateIso(now);
+  return labState.events.map(event => {
+    const end = labOverviewDate(event.endDate) || labOverviewDate(event.startDate) || (!event.sourcePersonalId ? labOverviewDate(event.date) : '');
+    const deadlines = event.deadlines || [];
+    const pastDeadline = [...deadlines.map(row => row.date), event.dueDate]
+      .map(labOverviewDate).filter(date => date && date < today).sort().at(-1);
+    const progress = sharedEventProgress(event);
+    const statuses = new Set([event.status, event.submissionStatus, ...progress.map(item => item.status)]);
+    const reasons = new Map();
+    if (pastDeadline) reasons.set('deadline', 'Deadline passed · ' + fmt(pastDeadline));
+    if (end && end < today) reasons.set('ended', 'Event ended · ' + fmt(end));
+    if (statuses.has('Applied')) reasons.set('applied', 'Applied');
+    if (statuses.has('Submitted')) reasons.set('submitted', 'Submitted');
+    if (statuses.has('Completed') || statuses.has('Archived')) reasons.set('closed', statuses.has('Completed') ? 'Completed' : 'Archived');
+    else if (deadlines.length && deadlines.every(row => ['Completed','Archived'].includes(row.status))) reasons.set('closed', 'Deadlines closed');
+    return {event, reasons, progress, date:[end && end < today ? end : '', pastDeadline || ''].sort().at(-1)};
+  }).filter(entry => entry.reasons.size).sort((a,b) => b.date.localeCompare(a.date) ||
+    String(a.event.title).localeCompare(String(b.event.title)));
+}
+
+function openArchive() {
+  const dialog = document.createElement('dialog');
+  dialog.id = 'labArchive';
+  dialog.setAttribute('aria-labelledby', 'labArchiveTitle');
+  dialog.innerHTML = '<div class="modal"><div class="modal-head"><h2 id="labArchiveTitle">Archived events</h2>' +
+    '<button type="button" class="icon" aria-label="Close archive">×</button></div>' +
+    '<label class="archive-filter">Show<select id="labArchiveFilter"><option value="all">All archived events</option>' +
+    Object.entries(archiveReasons).map(([key,label]) => `<option value="${key}">${label}</option>`).join('') + '</select></label>' +
+    '<div id="labArchiveList" class="archive-list" role="region" aria-label="Archived events" aria-live="polite"></div></div>';
+  dialog.querySelector('.icon').onclick = () => dialog.close();
+  dialog.querySelector('select').onchange = refreshArchive;
+  dialog.addEventListener('close', () => {
+    dialog.remove();
+    $('#openLabArchive')?.focus();
+  }, {once:true});
+  document.body.append(dialog);
+  refreshArchive();
+  dialog.showModal();
+}
+
+function refreshArchive() {
+  const list = $('#labArchiveList');
+  if (!list) return;
+  const filter = $('#labArchiveFilter').value;
+  const entries = archivedLabEvents().filter(entry => filter === 'all' || entry.reasons.has(filter));
+  const progressText = entry => entry.progress.map(item => `${sharedMemberName(item.authorId)} · ${item.status}`).join(' · ');
+  list.innerHTML = entries.map((entry, index) => `<div class="lab-item"><div class="lab-item-content"><b>${esc(entry.event.title || 'Untitled event')}</b>
+    <p class="muted">${esc([...entry.reasons.values()].join(' · '))}</p>
+    ${entry.progress.length ? `<p class="muted">${esc(progressText(entry))}</p>` : ''}</div>
+    <button type="button" class="secondary" data-archive-index="${index}">View event</button></div>`).join('') ||
+    '<p class="empty">No archived events match this filter.</p>';
+  list.querySelectorAll('[data-archive-index]').forEach(button => button.onclick = () => {
+    // Keep the archive open so closing the event details returns to the same filter.
+    showSharedDetails(entries[Number(button.dataset.archiveIndex)].event);
+  });
+}
+
+function refreshSharedProgress() {
+  const panel = $('#sharedEventProgress');
+  if (!panel) return;
+  const form = panel.querySelector('form');
+  const event = labState.events.find(record => record.id === panel.dataset.eventId && String(eventVersion(record)) === panel.dataset.eventVersion);
+  const summary = panel.querySelector('[data-progress-summary]');
+  form.hidden = !event;
+  if (!event) {
+    summary.textContent = 'This event is no longer available.';
+    return;
+  }
+  const progress = sharedEventProgress(event);
+  const mine = progress.find(item => item.authorId === labUser?.uid);
+  summary.textContent = progress.map(item => `${sharedMemberName(item.authorId)} · ${item.status}`).join(' · ');
+  const status = mine?.status || '';
+  if (form.dataset.savedStatus !== status) {
+    form.elements.status.value = status;
+    form.dataset.savedStatus = status;
+  }
+}
+
+function bindSharedProgress(event) {
+  const panel = $('#sharedEventProgress');
+  const form = panel.querySelector('form');
+  const select = form.elements.status;
+  const button = form.querySelector('button');
+  const feedback = panel.querySelector('[role="status"]');
+  refreshSharedProgress();
+  form.onsubmit = async submit => {
+    submit.preventDefault();
+    if (button.disabled || !labState.events.some(item => item.id === event.id && eventVersion(item) === eventVersion(event))) return;
+    const status = select.value;
+    if (!['','Applied','Submitted'].includes(status)) return;
+    const uid = labUser.uid;
+    const progressId = 'event-progress:' + encodeURIComponent(uid) + ':' + encodeURIComponent(event.id);
+    const ref = labSdk.doc(labSdk.db, 'labUpdates', progressId);
+    button.disabled = true;
+    feedback.textContent = navigator.onLine ? 'Saving…' : 'Waiting to sync when you reconnect.';
+    try {
+      if (status) await labSdk.setDoc(ref, {kind:'event-progress', eventId:event.id, eventVersion:eventVersion(event),
+        status, authorId:uid, updatedAt:Date.now()});
+      else await labSdk.deleteDoc(ref);
+      feedback.textContent = status ? 'Status saved.' : 'Status cleared.';
+    } catch (error) {
+      feedback.textContent = error.message || 'Could not save your status.';
+    } finally {
+      button.disabled = false;
+    }
+  };
+}
+
 function labOverviewData(sharedEvents, now = new Date()) {
   const date = dateIso(now);
   const eventRows = sharedEvents.map(event => ({
@@ -630,6 +762,7 @@ function labDashboardOverview() {
   const {label,rows} = groups.get(labOverviewFilter);
   return '<section class="lab-overview" aria-label="Shared lab overview">' +
     (labState.syncError ? '<p class="muted">' + esc(labState.syncError) + '</p>' : '') +
+    '<div class="archive-toolbar"><button type="button" id="openLabArchive" class="secondary" aria-haspopup="dialog">Archived</button></div>' +
     '<div class="lab-metrics" role="group" aria-label="Dashboard categories">' + metrics.map(([key,title,records,hint]) =>
       '<button type="button" class="card stat lab-filter' + (labOverviewFilter === key ? ' selected' : '') +
       '" data-lab-filter="' + key + '" aria-pressed="' + (labOverviewFilter === key) +
@@ -705,6 +838,7 @@ function paintLab() {
   )).join('');
   view.innerHTML = hero + shortcuts + labDashboardOverview() + setup + '<div class="lab-grid">' + panels + '</div>' + renderLabAdministration();
   bindLabControls();
+  $('#openLabArchive').onclick = openArchive;
   view.querySelectorAll('[data-lab-jump]').forEach(button => button.onclick = () => {
     const section = document.getElementById(button.dataset.labJump);
     if (section) section.querySelector('h2').focus();
@@ -972,7 +1106,27 @@ async function scanEventImage(file, basicOnly = false) {
 // Sharing publishes a separate snapshot; personal records remain local.
 let personalEventDetail=detail;
 detail=event=>{personalEventDetail(event);let button=document.createElement('button');button.className='secondary';button.textContent='Share with lab';button.onclick=async()=>{if(!confirm('Share this event and all its details, including notes and deadlines, with everyone in the lab?'))return;button.disabled=true;try{let sdk=await loadLabSdk(),ref=sdk.doc(sdk.db,'labEvents','personal-'+labUser.uid+'-'+event.id),existing=await sdk.getDoc(ref);if(existing.data()?.bin)return alert('Restore the shared copy from the Bin before updating it.');if(existing.exists()&&!confirm('A shared copy already exists. Replace it with the current personal event details?'))return;let copy=structuredClone(event);delete copy.id;delete copy.demo;delete copy.deletedAt;delete copy.binUpdatedAt;let validDates=(copy.deadlines||[]).filter(d=>d.date&&d.status!=='Completed').map(d=>d.date).sort();await (existing.exists()?sdk.updateDoc:sdk.setDoc)(ref,{...copy,date:copy.startDate||validDates[0]||'',authorId:labUser.uid,authorName:localStorage.getItem('academic-desk-lab-name')||'Guest',sourcePersonalId:event.id,createdAt:existing.exists()?existing.data().createdAt:Date.now(),updatedAt:Date.now()});alert('Shared with the lab. Future edits to your personal event are not sent automatically; use Share with lab again to update the shared copy.')}catch(error){alert('Could not share the event: '+(error.message||'Check your connection and try again.'))}finally{button.disabled=false}};$('#detailContent .modal-footer').prepend(button)};
-function showSharedDetails(event, {showAuthor = true} = {}){let fields=[['Details',event.description||event.note],['Date',event.date||event.dueDate],['Type',event.type],['Organizer',event.organizer],['Conference or journal',event.publication],['Location',[event.city,event.country,event.mode].filter(Boolean).join(', ')],['Start',event.startDate],['End',event.endDate],['Website',event.website],['Registration link',event.registrationUrl],['Submission link',event.cfpUrl],['Indexing',event.indexing],['Fee',event.fee],['Research areas',event.tags],['Notes',event.notes]];$('#detailContent').innerHTML=`<div class="modal-head"><h2>${esc(event.title)}</h2><button type="button" class="icon" data-close="detailDialog">×</button></div>${showAuthor ? '<p class="muted">Shared by ' + esc(event.authorName || 'Lab member') + '</p>' : ''}<div class="detail-grid">${fields.filter(([,value])=>value).map(([label,value])=>`<div><b>${esc(label)}</b>${esc(value)}</div>`).join('')}</div><h3>Important dates</h3>${(event.deadlines||[]).map(d=>`<p>${esc(d.type)}: ${esc(d.date)} (${esc(d.status||'Pending')})</p>`).join('')||'<p>No deadlines provided.</p>'}`;$('#detailDialog').showModal()}
+function showSharedDetails(event, {showAuthor = true} = {}) {
+  const fields = [
+    ['Details',event.description || event.note], ['Date',event.date || event.dueDate], ['Type',event.type],
+    ['Organizer',event.organizer], ['Conference or journal',event.publication], ['Location',[event.city,event.country,event.mode].filter(Boolean).join(', ')],
+    ['Start',event.startDate], ['End',event.endDate], ['Website',event.website], ['Registration link',event.registrationUrl],
+    ['Submission link',event.cfpUrl], ['Indexing',event.indexing], ['Fee',event.fee], ['Research areas',event.tags], ['Notes',event.notes],
+  ];
+  const trackProgress = labUser && labState.events.includes(event);
+  $('#detailContent').innerHTML = `<div class="modal-head"><h2>${esc(event.title)}</h2>
+    <button type="button" class="icon" data-close="detailDialog" aria-label="Close event details">×</button></div>
+    ${showAuthor ? '<p class="muted">Shared by ' + esc(event.authorName || 'Lab member') + '</p>' : ''}
+    <div class="detail-grid">${fields.filter(([,value]) => value).map(([label,value]) => `<div><b>${esc(label)}</b>${esc(value)}</div>`).join('')}</div>
+    <h3>Important dates</h3>${(event.deadlines || []).map(row => `<p>${esc(row.type)} · ${esc(row.date)} · ${esc(row.status || 'Pending')}</p>`).join('') || '<p>No deadlines provided.</p>'}
+    ${trackProgress ? `<section class="shared-event-progress" id="sharedEventProgress" data-event-id="${esc(event.id)}" data-event-version="${esc(eventVersion(event))}">
+      <h3>Application and submission status</h3><p class="muted" data-progress-summary aria-live="polite"></p>
+      <form class="actions"><label>Your status<select name="status"><option value="">No status</option>
+      <option>Applied</option><option>Submitted</option></select></label><button class="primary" type="submit">Save status</button></form>
+      <p class="muted">Your status is visible to the lab.</p><p role="status"></p></section>` : ''}`;
+  if (trackProgress) bindSharedProgress(event);
+  $('#detailDialog').showModal();
+}
 const paintLabOverview = paintLab;
 paintLab = () => {
   paintLabOverview();
@@ -1145,6 +1299,7 @@ init = async () => {
     const day = dateIso(new Date());
     if (day === noticeDay) return;
     noticeDay = day;
+    refreshArchive();
     if (view.querySelector('[data-lab-notices]')) paintLab();
     else updateLabNotices();
   }, 60000);

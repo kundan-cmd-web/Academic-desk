@@ -203,6 +203,13 @@ body.dark .calendar-swatch[data-tone="finished"] { background: #BAC6DA; }
 .lab-panel h2:focus { outline: 2px solid var(--primary); outline-offset: 4px; border-radius: 3px; }
 .lab-grid .lab-panel .empty { padding: 16px; }
 .lab-overview { container: lab-overview / inline-size; margin-bottom: 18px; }
+.archive-toolbar { display: flex; justify-content: flex-end; margin-bottom: 10px; }
+.archive-filter { width: min(100%, 250px); }
+.archive-list { margin-top: 10px; }
+.shared-event-progress { margin-top: 14px; padding-top: 12px; border-top: 1px solid var(--line); }
+.shared-event-progress .actions { align-items: end; margin: 8px 0; }
+.shared-event-progress .actions select { min-width: 140px; }
+.shared-event-progress p:empty { display: none; }
 .lab-metrics, .lab-overview-columns, .lab-mix { display: grid; gap: 12px; }
 .lab-metrics { grid-template-columns: repeat(2, minmax(0, 1fr)); margin-bottom: 16px; }
 .lab-metrics .stat { display: grid; align-content: start; gap: 4px; min-height: 100px; padding: 12px 14px; overflow-wrap: anywhere; }
