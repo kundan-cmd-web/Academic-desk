@@ -84,7 +84,7 @@ function renderNav() {
       ? `<div class="event-nav-group">${link(entry)}<div class="event-nav-categories" role="group" aria-label="Event categories">${EVENT_CATEGORIES.map(link).join('')}</div></div>`
       : link(entry)).join('');
 }
-function deadlines(){return events.flatMap(e=>(e.deadlines||[]).map(d=>({...d,event:e}))).sort((a,b)=>a.date.localeCompare(b.date))}function countType(t){return events.filter(e=>e.type===t).length}function urgency(d){let x=days(d);return x<=3?'red':x<=7?'orange':x<=15?'yellow':''}function active(e){return(e.deadlines||[]).some(d=>d.status!=='Completed')}
+function deadlines(){return events.flatMap(e=>(e.deadlines||[]).map(d=>({...d,event:e}))).sort((a,b)=>a.date.localeCompare(b.date))}function countType(t){return events.filter(e=>e.type===t).length}function urgency(d){let x=days(d);return x<0?'past':x<=3?'red':x<=7?'orange':x<=15?'yellow':''}function active(e){return(e.deadlines||[]).some(d=>d.status!=='Completed')}
 function render() {
   renderNav();
   const activeRoute = route === 'cfp' ? 'journals' : route;
@@ -114,14 +114,24 @@ function eventListRows(match) {
 }
 let refreshEventList;
 const attendanceLabel = value => value === 'Offline' ? 'In person' : value;
-function eventList(fn=()=>true){view.innerHTML=`<div class="toolbar"><input id="pageSearch" value="${esc(search)}" aria-label="Search this event list" placeholder="Search this list"><select id="modeFilter" aria-label="Filter by mode"><option value="">All modes</option><option>Online</option><option value="Offline">In person</option><option>Hybrid</option></select><select id="scopeFilter" aria-label="Filter by scope"><option value="">National and international</option><option>National</option><option>International</option></select><button class="secondary" id="mergeEvents" ${events.length<2?'disabled':''}>Merge personal events</button><button class="secondary" id="listReset">Clear filters</button></div><p id="eventCount" class="muted" role="status"></p><section class="panel table-wrap"><table class="table event-table" role="table" aria-label="Personal and shared lab events"><thead role="rowgroup"><tr role="row"><th role="columnheader">Event</th><th role="columnheader">Type</th><th role="columnheader">Location</th><th role="columnheader">Next deadline</th><th role="columnheader">Actions</th></tr></thead><tbody id="eventRows" role="rowgroup"></tbody></table></section>`;
+function eventList(fn=()=>true){view.innerHTML=`<div class="toolbar"><input id="pageSearch" value="${esc(search)}" aria-label="Search this event list" placeholder="Search this list"><select id="modeFilter" aria-label="Filter by mode"><option value="">All modes</option><option>Online</option><option value="Offline">In person</option><option>Hybrid</option></select><select id="scopeFilter" aria-label="Filter by scope"><option value="">National and international</option><option>National</option><option>International</option></select><button class="secondary" id="mergeEvents" ${events.length<2?'disabled':''}>Merge personal events</button><button class="secondary" id="listReset">Clear filters</button></div><p id="eventCount" class="muted" role="status"></p><section class="panel table-wrap"><table class="table event-table" role="table" aria-label="Personal and shared lab events"><thead role="rowgroup"><tr role="row"><th role="columnheader">Event</th><th role="columnheader">Type</th><th role="columnheader">Location</th><th role="columnheader">Next deadline</th><th role="columnheader">Actions</th></tr></thead><tbody id="eventRows" role="rowgroup"></tbody></table></section><div class="toolbar" id="eventPages" role="group" aria-label="Event list pages" hidden><button class="secondary" id="previousEvents">Previous page</button><button class="secondary" id="nextEvents">Next page</button></div>`;
   $('#mergeEvents').onclick = openPersonalEventMerge;
   const mode = $('#modeFilter'), scope = $('#scopeFilter');
+  const pageSize = 50;
+  let page = 0;
   const draw = () => {
     const list = eventListRows(event => fn(event) && (!mode.value || event.mode === mode.value) && (!scope.value || event.scope === scope.value));
-    $('#eventCount').textContent = list.length === 1 ? '1 event' : list.length + ' events';
+    const pages = Math.ceil(list.length / pageSize);
+    page = Math.min(page, Math.max(0, pages - 1));
+    const start = page * pageSize;
+    $('#eventPages').hidden = pages <= 1;
+    $('#previousEvents').disabled = page === 0;
+    $('#nextEvents').disabled = page + 1 >= pages;
+    $('#eventCount').textContent = pages > 1
+      ? `Showing ${start + 1}–${Math.min(start + pageSize, list.length)} of ${list.length} events`
+      : list.length === 1 ? '1 event' : list.length + ' events';
     $('#listReset').disabled = !search && !mode.value && !scope.value;
-    $('#eventRows').innerHTML = list.map(({event, shared}) => {
+    $('#eventRows').innerHTML = list.slice(start, start + pageSize).map(({event, shared}) => {
       const key = esc(event.id);
       const deadline = (event.deadlines || []).filter(date => validDate(date.date) && days(date.date)>=0 && !['Completed','Archived'].includes(date.status))
         .sort((a,b) => a.date.localeCompare(b.date))[0];
@@ -140,11 +150,14 @@ function eventList(fn=()=>true){view.innerHTML=`<div class="toolbar"><input id="
     });
   };
   const query = $('#pageSearch');
-  query.oninput = () => { search = query.value; $('#globalSearch').value = search; draw(); };
-  mode.onchange = scope.onchange = draw;
+  $('#previousEvents').onclick = () => { page--; draw(); };
+  $('#nextEvents').onclick = () => { page++; draw(); };
+  const resetPage = () => { page = 0; draw(); };
+  query.oninput = () => { search = query.value; $('#globalSearch').value = search; resetPage(); };
+  mode.onchange = scope.onchange = resetPage;
   $('#listReset').onclick = () => {
     search = query.value = mode.value = scope.value = $('#globalSearch').value = '';
-    draw();
+    resetPage();
     query.focus();
   };
   refreshEventList = draw;
@@ -213,7 +226,7 @@ function openPersonalEventMerge() {
   document.body.append(dialog);
   dialog.showModal();
 }
-function deadlineList(){let ds=deadlines(),filter=deadlineQuickFilter;const draw=()=>{let x=ds.filter(d=>{if(deadlineTypeFilter&&deadlineTypeFilter==='paper'&&!(/paper|Journal/i.test(d.type)))return false;if(deadlineTypeFilter&&deadlineTypeFilter!=='paper'&&d.type!==deadlineTypeFilter)return false;if(filter==='all')return d.status!=='Completed';if(filter==='today')return days(d.date)===0;if(filter==='week')return days(d.date)>=0&&days(d.date)<=7;if(filter==='month')return days(d.date)>=0&&new Date(d.date+'T00:00:00').getMonth()===today.getMonth();if(filter==='overdue')return days(d.date)<0&&d.status!=='Completed';return d.status==='Completed'});$('#deadlineResults').innerHTML=deadlineItems(x)};view.innerHTML=`<div class="toolbar">${[['all','All pending deadlines'],['today','Today'],['week','This week'],['month','This month'],['overdue','Deadline passed'],['completed','Marked complete']].map(([v,n])=>`<button class="filter-btn" data-filter="${v}">${n}</button>`).join('')}${deadlineTypeFilter?`<button class="secondary" id="clearDeadlineType">Clear type: ${esc(deadlineTypeFilter)}</button>`:''}</div><section class="panel"><div class="section-head"><div><h2>Personal deadline tracker</h2><p class="muted">Red ≤3 days or overdue, orange ≤7, yellow ≤15, green later.</p></div></div><div id="deadlineResults"></div></section>`;document.querySelectorAll('[data-filter]').forEach(b=>b.onclick=()=>{filter=b.dataset.filter;deadlineQuickFilter=filter;draw()});let clear=$('#clearDeadlineType');if(clear)clear.onclick=()=>{deadlineTypeFilter='';draw()};draw()}
+function deadlineList(){let ds=deadlines(),filter=deadlineQuickFilter;const draw=()=>{let x=ds.filter(d=>{if(deadlineTypeFilter&&deadlineTypeFilter==='paper'&&!(/paper|Journal/i.test(d.type)))return false;if(deadlineTypeFilter&&deadlineTypeFilter!=='paper'&&d.type!==deadlineTypeFilter)return false;if(filter==='all')return d.status!=='Completed';if(filter==='today')return days(d.date)===0;if(filter==='week')return days(d.date)>=0&&days(d.date)<=7;if(filter==='month')return days(d.date)>=0&&new Date(d.date+'T00:00:00').getMonth()===today.getMonth();if(filter==='overdue')return days(d.date)<0&&d.status!=='Completed';return d.status==='Completed'});$('#deadlineResults').innerHTML=deadlineItems(x)};view.innerHTML=`<div class="toolbar">${[['all','All pending deadlines'],['today','Today'],['week','This week'],['month','This month'],['overdue','Deadline passed'],['completed','Marked complete']].map(([v,n])=>`<button class="filter-btn" data-filter="${v}">${n}</button>`).join('')}${deadlineTypeFilter?`<button class="secondary" id="clearDeadlineType">Clear type: ${esc(deadlineTypeFilter)}</button>`:''}</div><section class="panel"><div class="section-head"><div><h2>Personal deadline tracker</h2><p class="muted">Purple for past deadlines, red for today through 3 days ahead, orange ≤7, yellow ≤15, green later.</p></div></div><div id="deadlineResults"></div></section>`;document.querySelectorAll('[data-filter]').forEach(b=>b.onclick=()=>{filter=b.dataset.filter;deadlineQuickFilter=filter;draw()});let clear=$('#clearDeadlineType');if(clear)clear.onclick=()=>{deadlineTypeFilter='';draw()};draw()}
 function submissionList(){view.innerHTML=`<div class="toolbar"><button class="primary" id="addSubmission">+ Add submission</button></div><section class="panel"><div class="section-head"><div><h2>Manuscript tracker</h2><p class="muted">Track your drafts, submissions, and review stages.</p></div></div><div class="pipeline">${submissions.map(s=>`<div class="pipeline-row"><div><b>${esc(s.title)}</b><div class="muted">${esc(s.eventTitle||'Standalone submission')} · updated ${fmt(s.updated)}</div></div><select class="stage-select" data-id="${esc(s.id)}" aria-label="Manuscript stage for ${esc(s.title)}">${stages.map(x=>`<option ${x===s.stage?'selected':''}>${x}</option>`).join('')}</select><button class="small danger submission-delete" data-id="${esc(s.id)}">Delete</button></div>`).join('')||'<p class="empty">No submissions tracked yet.</p>'}</div></section>`;$('#addSubmission').onclick=async()=>{let title=prompt('Manuscript title');if(!title?.trim())return;title=title.trim();let eventTitle=prompt('Related conference or journal (optional)')||'';let s={id:id(),title,eventTitle,stage:'Interested',updated:dateIso(new Date()),updatedAt:Date.now()};await put('submissions',s);submissions.push(s);scheduleCloudSync();render()};document.querySelectorAll('.stage-select').forEach(x=>x.onchange=async()=>{let s=submissions.find(q=>q.id===x.dataset.id);s.stage=x.value;s.updated=dateIso(new Date());s.updatedAt=Date.now();await put('submissions',s);scheduleCloudSync();render()});document.querySelectorAll('.submission-delete').forEach(x=>x.onclick=async()=>{if(confirm('Delete this submission?')){await remove('submissions',x.dataset.id);submissions=submissions.filter(q=>q.id!==x.dataset.id);scheduleCloudSync();render()}})}
 function notifications(){let ds=deadlines().filter(d=>!['Archived','Completed'].includes(d.status)&&days(d.date)>=0&&days(d.date)<=30);view.innerHTML=`<section class="panel"><div class="section-head"><div><h2>Personal event reminders</h2><p class="muted">Browser notifications use your personal dates and require permission and an open app.</p></div><button class="primary" id="permission">Enable browser notifications</button></div>${deadlineItems(ds)}</section>`;bindReminderPermission()}
 function reports(){let ds=deadlines().filter(d=>!['Completed','Archived'].includes(d.status)&&days(d.date)>=0&&days(d.date)<=7);view.innerHTML=`<section class="panel"><div class="section-head"><div><h2>Weekly personal deadline report</h2></div><button class="primary" id="printReport">Print report</button></div>${deadlineItems(ds)}</section>`;$('#printReport').onclick=()=>window.print()}
@@ -463,6 +476,7 @@ function importIcs() {
     const file = input.files?.[0];
     if (!file) return;
     try {
+      if (file.size > 10 * 1024 * 1024) throw Error('This calendar exceeds 10 MiB. Export a shorter date range and import each file separately.');
       const {records,recurring} = parseCalendar(await file.text());
       if (recurring && !confirm('This file contains recurring events. Import only their listed dates?')) return;
       const signature = event => JSON.stringify([event.title,event.startDate || '',...(event.startDate ? [] : (event.deadlines || []).map(d => [d.type,d.date]))]);
@@ -493,9 +507,15 @@ async function restore() {
     $('#importMessage').textContent = error.message || 'Could not restore this backup.';
   }
 }
-function toggleTheme(){document.body.classList.toggle('dark');localStorage.setItem('academic-desk-theme',document.body.classList.contains('dark')?'dark':'light')}
+function toggleTheme() {
+  const theme = document.body.classList.toggle('dark') ? 'dark' : 'light';
+  document.documentElement.style.colorScheme = theme;
+  localStorage.setItem('academic-desk-theme', theme);
+}
 function updateConnectionOnline(){let on=navigator.onLine;$('#connection').textContent=on?'Online · local data saved':'Offline · local data saved';$('#connection').className='connection '+(on?'online':'offline');$('#syncText').textContent=on?'Online. Cloud sync needs a configured server.':'Offline mode. All core tools stay available.'}
-function bind(){window.addEventListener('hashchange',()=>{route=location.hash.slice(1)||'lab';render()});window.addEventListener('online',()=>{updateConnection();scheduleCloudSync()});window.addEventListener('offline',updateConnection);$('#quickAdd').onclick=()=>openEvent();$('#themeToggle').onclick=toggleTheme;$('#menuButton').onclick=()=>$('.sidebar').classList.toggle('open');$('#globalSearch').oninput = event => {
+function bind(){
+  $('#skipContent').onclick = () => $('#pageTitle').focus();
+  window.addEventListener('hashchange',()=>{route=location.hash.slice(1)||'lab';render()});window.addEventListener('online',()=>{updateConnection();scheduleCloudSync()});window.addEventListener('offline',updateConnection);$('#quickAdd').onclick=()=>openEvent();$('#themeToggle').onclick=toggleTheme;$('#menuButton').onclick=()=>$('.sidebar').classList.toggle('open');$('#globalSearch').oninput = event => {
     search = event.target.value;
     if (eventListRoutes.has(route)) {
       const query = $('#pageSearch');
@@ -776,8 +796,9 @@ function labDisclosure(key, label, body) {
 
 function labPreview(records, key, renderItem, empty) {
   const preview = records.slice(0, 3).map(renderItem).join('');
-  const rest = records.slice(3);
-  return preview + (rest.length ? labDisclosure(key, 'Show ' + rest.length + ' more', rest.map(renderItem).join('')) : '') ||
+  const remaining = records.length - 3;
+  const extra = openLabDisclosures.has(key) ? records.slice(3).map(renderItem).join('') : '';
+  return preview + (remaining > 0 ? labDisclosure(key, 'Show ' + remaining + ' more', extra) : '') ||
     '<p class="empty">' + empty + '</p>';
 }
 
@@ -1003,7 +1024,7 @@ function renderLabOverviewRow(row) {
   const eventDate = row.start ? 'Event date · ' + fmt(row.start) + (row.end && row.end !== row.start ? ' to ' + fmt(row.end) : '') : '';
   const description = row.date ? row.type + ' · ' + fmt(row.date) + ' · ' + author : labEventTypeLabels[row.category] + ' · ' + author;
   const tone = row.date ? deadlineClass(row) : '';
-  const hue = {red:0,orange:30,yellow:50,green:120}[tone];
+  const hue = {past:265,red:0,orange:30,yellow:50,green:120}[tone];
   return '<button type="button" class="lab-overview-row' + (tone ? ' deadline-gradient-row' : '') +
     '" data-lab-record="' + esc(event.id) + '"' +
     (tone ? ' style="--deadline-hue:' + hue + '"' : '') + '><span class="lab-overview-text"><b>' + esc(title) +
@@ -1025,7 +1046,7 @@ function labDashboardOverview() {
     ).join('') + '</div><section class="panel" id="lab-overview-results" aria-labelledby="lab-overview-title">' +
     '<div class="section-head"><h2 id="lab-overview-title" tabindex="-1">' + label + '</h2>' +
     (labOverviewFilter === 'upcoming' ? '' : '<button type="button" class="secondary" data-lab-filter="upcoming">Show upcoming</button>') + '</div>' +
-    (rows.some(row => row.date) ? '<p class="deadline-gradient-legend">Red: past or within 3 days · Orange: 4–7 · Yellow: 8–15 · Green: over 15</p>' : '') +
+    (rows.some(row => row.date) ? '<p class="deadline-gradient-legend">Purple: deadline passed · Red: today through 3 days ahead · Orange: 4–7 · Yellow: 8–15 · Green: over 15</p>' : '') +
     '<div class="lab-overview-list">' + labPreview(rows, 'overview-' + labOverviewFilter, renderLabOverviewRow, 'No matching items in this category.') +
     '</div></section></section>';
 }
@@ -1085,6 +1106,14 @@ function paintLab() {
     section.id
   )).join('');
   view.innerHTML = hero + shortcuts + labDashboardOverview() + setup + '<div class="lab-grid">' + panels + '</div>' + renderLabAdministration();
+  for (const details of view.querySelectorAll('[data-lab-disclosure]')) {
+    details.ontoggle = () => {
+      if (!details.isConnected || !details.open || details.children.length > 1) return;
+      const key = details.dataset.labDisclosure;
+      paintLab();
+      view.querySelector('[data-lab-disclosure="' + CSS.escape(key) + '"] summary')?.focus({preventScroll:true});
+    };
+  }
   bindLabControls();
   for (const button of view.querySelectorAll('#saveLabName,.save-member,.delete-member,.lab-edit,#addLabEvent,#addLabReminder,#addLabAnnouncement,#addLabUpdate')) {
     const action = button.onclick;
@@ -1665,7 +1694,7 @@ function deadlineLabel(deadline) {
 }
 function deadlineClass(d){return ['Completed','Archived'].includes(d.status)?'grey':urgency(d.date)||'green'}
 deadlineItems=ds=>ds.length?`<div class="list">${ds.map(d=>{let dt=new Date(d.date+'T00:00:00'),label=deadlineLabel(d);return `<button class="item deadline-open" data-event-id="${esc(d.event.id)}" style="text-align:left;background:transparent;width:100%"><div class="date-box">${dt.getDate()}<small>${dt.toLocaleString(undefined,{month:'short'}).toUpperCase()}</small></div><div><b>${esc(d.event.title)}</b><div class="muted">${esc(d.type)} · ${esc(d.event.type)}</div></div><span class="deadline ${deadlineClass(d)}">${label}</span></button>`}).join('')}</div>`:'<p class="empty">No matching deadlines.</p>';
-deadlineList=()=>{let filters=[['all','All pending deadlines'],['today','Today'],['tomorrow','Tomorrow'],['week','This week'],['next15','Next 15 days'],['month','This month'],['custom','Custom date range'],['overdue','Deadline passed'],['completed','Marked complete'],['archived','Archived']];view.innerHTML=`<div class="toolbar">${filters.map(([key,label])=>`<button class="filter-btn ${deadlineQuickFilter===key?'selected':''}" data-filter="${key}">${label}</button>`).join('')}</div><div id="deadlineRange" class="toolbar" ${deadlineQuickFilter==='custom'?'':'hidden'}><label>From<input id="rangeStart" type="date"></label><label>To<input id="rangeEnd" type="date"></label></div><section class="panel"><div class="section-head"><div><h2>Personal deadline tracker</h2><p class="muted">Red: past or within 3 days · Orange: 4–7 days · Yellow: 8–15 days · Green: over 15 days · Grey: marked complete or archived.</p></div>${deadlineTypeFilter?'<button class="secondary" id="clearDeadlineType">Clear type filter</button>':''}</div><div id="deadlineResults"></div></section>`;let draw=()=>{let now=new Date(),start=new Date(now.getFullYear(),now.getMonth(),now.getDate()),endWeek=new Date(start);endWeek.setDate(start.getDate()+6-start.getDay());let rows=deadlines().filter(d=>{if(deadlineTypeFilter&&!(deadlineTypeFilter==='paper'?/paper|Journal/i.test(d.type):d.type===deadlineTypeFilter))return false;let status=d.status||'Pending',n=days(d.date),filter=deadlineQuickFilter;if(filter==='completed')return status==='Completed';if(filter==='archived')return status==='Archived';if(status==='Completed'||status==='Archived')return false;if(filter==='today')return n===0;if(filter==='tomorrow')return n===1;if(filter==='week')return n>=0&&d.date<=dateIso(endWeek);if(filter==='next15')return n>=0&&n<=15;if(filter==='month')return n>=0&&d.date.slice(0,7)===dateIso(now).slice(0,7);if(filter==='overdue')return n<0;if(filter==='custom'){let a=$('#rangeStart').value,b=$('#rangeEnd').value;return(!a||d.date>=a)&&(!b||d.date<=b)}return true});$('#deadlineResults').innerHTML=deadlineItems(rows)};document.querySelectorAll('[data-filter]').forEach(button=>button.onclick=()=>{deadlineQuickFilter=button.dataset.filter;document.querySelectorAll('[data-filter]').forEach(b=>b.classList.toggle('selected',b===button));$('#deadlineRange').hidden=deadlineQuickFilter!=='custom';draw()});$('#rangeStart').onchange=draw;$('#rangeEnd').onchange=draw;let clear=$('#clearDeadlineType');if(clear)clear.onclick=()=>{deadlineTypeFilter='';clear.remove();draw()};draw()};
+deadlineList=()=>{let filters=[['all','All pending deadlines'],['today','Today'],['tomorrow','Tomorrow'],['week','This week'],['next15','Next 15 days'],['month','This month'],['custom','Custom date range'],['overdue','Deadline passed'],['completed','Marked complete'],['archived','Archived']];view.innerHTML=`<div class="toolbar">${filters.map(([key,label])=>`<button class="filter-btn ${deadlineQuickFilter===key?'selected':''}" data-filter="${key}">${label}</button>`).join('')}</div><div id="deadlineRange" class="toolbar" ${deadlineQuickFilter==='custom'?'':'hidden'}><label>From<input id="rangeStart" type="date"></label><label>To<input id="rangeEnd" type="date"></label></div><section class="panel"><div class="section-head"><div><h2>Personal deadline tracker</h2><p class="muted">Purple: deadline passed · Red: today through 3 days ahead · Orange: 4–7 days · Yellow: 8–15 days · Green: over 15 days · Grey: marked complete or archived.</p></div>${deadlineTypeFilter?'<button class="secondary" id="clearDeadlineType">Clear type filter</button>':''}</div><div id="deadlineResults"></div></section>`;let draw=()=>{let now=new Date(),start=new Date(now.getFullYear(),now.getMonth(),now.getDate()),endWeek=new Date(start);endWeek.setDate(start.getDate()+6-start.getDay());let rows=deadlines().filter(d=>{if(deadlineTypeFilter&&!(deadlineTypeFilter==='paper'?/paper|Journal/i.test(d.type):d.type===deadlineTypeFilter))return false;let status=d.status||'Pending',n=days(d.date),filter=deadlineQuickFilter;if(filter==='completed')return status==='Completed';if(filter==='archived')return status==='Archived';if(status==='Completed'||status==='Archived')return false;if(filter==='today')return n===0;if(filter==='tomorrow')return n===1;if(filter==='week')return n>=0&&d.date<=dateIso(endWeek);if(filter==='next15')return n>=0&&n<=15;if(filter==='month')return n>=0&&d.date.slice(0,7)===dateIso(now).slice(0,7);if(filter==='overdue')return n<0;if(filter==='custom'){let a=$('#rangeStart').value,b=$('#rangeEnd').value;return(!a||d.date>=a)&&(!b||d.date<=b)}return true});$('#deadlineResults').innerHTML=deadlineItems(rows)};document.querySelectorAll('[data-filter]').forEach(button=>button.onclick=()=>{deadlineQuickFilter=button.dataset.filter;document.querySelectorAll('[data-filter]').forEach(b=>b.classList.toggle('selected',b===button));$('#deadlineRange').hidden=deadlineQuickFilter!=='custom';draw()});$('#rangeStart').onchange=draw;$('#rangeEnd').onchange=draw;let clear=$('#clearDeadlineType');if(clear)clear.onclick=()=>{deadlineTypeFilter='';clear.remove();draw()};draw()};
 let calendarMode = 'month';
 let calendarCursor = new Date(today);
 let calendarSort = 'date';
@@ -1726,8 +1755,10 @@ function calendarEntriesByDate() {
       const common = {event, shared, author, addedAt, title};
       add(event.startDate || (shared && !event.sourcePersonalId ? event.date : ''), {...common, label:title, kind:'event', tone:'event'});
       for (const row of event.deadlines || []) {
+        const statusColor = deadlineClass(row);
+        const tone = {grey:'finished', past:'past', red:'urgent'}[statusColor] || 'deadline';
         add(row.date, {...common, label:title + ' · ' + (row.type || 'Deadline'), kind:'deadline',
-          tone:deadlineClass(row) === 'grey' ? 'finished' : 'deadline', deadline:row});
+          tone, deadline:row});
       }
     }
   }
@@ -1737,7 +1768,9 @@ function calendarEntriesByDate() {
 
 const calendarLegendItems = [
   ['event', 'Blue: event dates'],
-  ['deadline', 'Pink: pending deadlines'],
+  ['past', 'Purple: deadline passed'],
+  ['urgent', 'Red: due today through 3 days ahead'],
+  ['deadline', 'Pink: deadlines more than 3 days away'],
   ['finished', 'Grey: deadlines marked complete or archived'],
   ['today', 'Outline: today'],
 ];

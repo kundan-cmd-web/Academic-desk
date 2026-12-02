@@ -261,3 +261,24 @@ body.dark .calendar-swatch[data-tone="finished"] { background: #BAC6DA; }
 @media(max-width: 700px){
   .lab-administration .lab-member { grid-template-columns:minmax(0,1fr) auto; }
 }
+
+#eventPages[hidden] { display: none; }
+
+.skip-content {
+  position: fixed;
+  inset: .5rem auto auto .5rem;
+  z-index: 100;
+  transform: translateY(calc(-100% - 1rem));
+  background: var(--panel, white);
+  color: var(--text, #0f172a);
+}
+.skip-content:focus { transform: none; }
+
+:root { --passed-ink: #6533a0; }
+body.dark { --passed-ink: #d6b8ff; }
+.deadline.past,
+.lab-overview-row.deadline-gradient-row .deadline.countdown-past { color: var(--passed-ink); }
+[data-tone="past"] { --cal-fill: #f1e7ff; --cal-ink: #532781; --cal-mark: #7843a8; }
+[data-tone="urgent"] { --cal-fill: #fee2e2; --cal-ink: #991b1b; --cal-mark: #dc2626; }
+body.dark [data-tone="past"] { --cal-fill: #39294c; --cal-ink: #e9d7ff; --cal-mark: #cda2ff; }
+body.dark [data-tone="urgent"] { --cal-fill: #48282b; --cal-ink: #ffdcdf; --cal-mark: #ff9aaa; }

@@ -20,3 +20,10 @@
 - Linked-account deletion removes the member’s roster entry and Firebase Authentication user. Shared contributions retain their saved names. Clearing a browser’s site storage removes previously cached records on that device. The lab owner handles ownership transfers and data removal requests involving shared records.
 
 Reproduce the tests with the commands in [README.md](README.md).
+
+## Follow-up on 2 December 2026, cache revision 8
+
+Firebase Console showed the reviewed roster-only rules as the active production release at 3:22 PM. The rules require membership to read shared records. A production write or revocation exercise with live member accounts remains outstanding.
+
+The Windows Chrome and Edge suites passed after the pagination and dashboard changes. With 125 events, All events mounted 50 rows, showed 25 on the last page, and found a first-page event when searching from another page. With six shared announcements, the dashboard initially mounted three and showed all six after keyboard expansion while retaining focus. The release also limits ICS imports to 10 MiB, adds a keyboard shortcut button to skip navigation, and matches native form controls to the selected theme. Physical mobile, screen-reader and participant testing remain open.
+Past submission countdowns and calendar markers now use purple. Red covers today through three days ahead. The regression suite exercises yesterday, today, day three, day four and a completed deadline.

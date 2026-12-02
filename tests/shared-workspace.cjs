@@ -61,6 +61,17 @@ module.exports = async function checkSharedWorkspace(browser,origin) {
     }
     const [owner,member]=clients;
 
+    for (let n = 0; n < 6; n++) records.labAnnouncements[n] = {title:'Lab notice ' + n,authorId:'owner',createdAt:n+1};
+    await owner.evaluate(() => dispatchEvent(new Event('labAnnouncements')));
+    const notices = owner.locator('#lab-announcements');
+    const expand = notices.locator('details summary');
+    await expand.waitFor();
+    assert.equal(await notices.locator('.lab-item').count(),3);
+    await expand.focus();
+    await expand.press('Enter');
+    await notices.locator('details .lab-item').first().waitFor();
+    assert.equal(await notices.locator('.lab-item').count(),6);
+    assert.equal(await expand.evaluate(el => document.activeElement === el),true);
     await member.locator('#addLabEvent').click();
     const form = member.getByRole('dialog',{name:'Add shared event'});
     await form.getByLabel('Event title').fill('Two-session test');

@@ -180,6 +180,37 @@ async function main() {
     await page.getByRole('link',{name:'Open personal events'}).click();
     await page.locator('#eventRows').waitFor();
     assert.deepEqual(errors,[]);
+    await page.evaluate(async () => {
+      const {applyPersonalBackup} = await import('/db.js?v=26.12.02-7');
+      await applyPersonalBackup({events:Array.from({length:125}, (_, n) => ({
+        id:'page-' + n,title:'Pagination event ' + String(n).padStart(3,'0'),type:'Conference',startDate:'2027-01-01',
+        deadlines:n === 0 ? [-1,0,3,4,-2].map((offset,i) => {
+          const day = new Date(); day.setDate(day.getDate()+offset);
+          return {id:'d'+i,date:day.toLocaleDateString('en-CA'),type:'Abstract submission',status:i===4?'Completed':'Pending'};
+        }) : []
+      })), submissions:[]});
+    });
+    await page.reload();
+    await page.getByText('Showing 1–50 of 125 events').waitFor();
+    assert.equal(await page.locator('#eventRows tr').count(),50);
+    await page.locator('#nextEvents').click();
+    await page.locator('#nextEvents').click();
+    await page.getByText('Showing 101–125 of 125 events').waitFor();
+    assert.equal(await page.locator('#eventRows tr').count(),25);
+    await page.locator('#previousEvents').click();
+    await page.locator('#pageSearch').fill('Pagination event 004');
+    await page.getByText('1 event',{exact:true}).waitFor();
+    assert.equal(await page.locator('#eventPages').isVisible(),false);
+    console.log('PASS event pagination, final page and search across all pages');
+    await go('deadlines');
+    await page.locator('[data-filter=all]').click();
+    const results = page.locator('#deadlineResults');
+    assert.equal(await results.locator('.deadline.past').innerText(),'Deadline passed');
+    assert.deepEqual(await results.locator('.deadline.red').allTextContents(),['Today','3d']);
+    assert.equal(await results.locator('.deadline.orange').innerText(),'4d');
+    await page.locator('[data-filter=completed]').click();
+    assert.equal(await results.locator('.deadline.grey').innerText(),'Marked complete');
+    console.log('PASS past, today, three-day, four-day and completed deadline colors');
     await require('./shared-workspace.cjs')(browser,origin);
     console.log('PASS atomic JSON validation, backup round trip, local erase, reconnect and provider failure recovery');
   } finally { try { if (browser) await browser.close(); } finally { server.kill(); } }
