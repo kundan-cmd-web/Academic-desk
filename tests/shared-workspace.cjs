@@ -2,7 +2,9 @@ const assert = require('node:assert/strict');
 
 // In-memory provider adapter for UI integration tests. No production project receives requests.
 module.exports = async function checkSharedWorkspace(browser,origin) {
-  const records = {labSettings:{admin:{uid:'owner'}},labMembers:{owner:{displayName:'Test owner'},member:{displayName:'Test member'}},labEvents:{},labAnnouncements:{},labReminders:{},labUpdates:{}};
+  const records = {labSettings:{admin:{uid:'owner'}},labMembers:{owner:{displayName:'Test owner'},member:{displayName:'Test member'}},labEvents:{
+    legacy:{title:'Old shared copy',sourcePersonalId:'old-personal',authorId:'owner',createdAt:Date.UTC(2026,9,15)},
+  },labAnnouncements:{},labReminders:{},labUpdates:{}};
   const clients = [];
   const failures = [];
   const lookup = (collection,id) => id ? records[collection][id] || null : Object.entries(records[collection]);
@@ -23,7 +25,10 @@ module.exports = async function checkSharedWorkspace(browser,origin) {
       window.addEventListener(ref.path,refresh);refresh();
       return ()=>{active=false;window.removeEventListener(ref.path,refresh)};
     }
-    export const addDoc=async(ref,data)=>testCreate(ref.path,data),deleteDoc=async ref=>testRemove(ref.path,ref.id);`;
+    export const addDoc=async(ref,data)=>testCreate(ref.path,data),
+      setDoc=async(ref,data)=>testCreate(ref.path,data,ref.id),
+      updateDoc=async(ref,data)=>testCreate(ref.path,data,ref.id),
+      deleteDoc=async ref=>testRemove(ref.path,ref.id);`;
   try {
     for (const uid of ['owner','member','outside']) {
       const ctx = await browser.newContext({serviceWorkers:'block'});
@@ -33,9 +38,9 @@ module.exports = async function checkSharedWorkspace(browser,origin) {
       await page.addInitScript(uid=>window.testUid=uid,uid);
       await page.exposeFunction('testRead',lookup);
       await page.exposeFunction('testRemove',(collection,id)=>{delete records[collection][id]});
-      await page.exposeFunction('testCreate',async(collection,data)=>{
-        const id = String(Object.keys(records[collection]).length+1);
-        records[collection][id]=data;
+      await page.exposeFunction('testCreate',async(collection,data,key)=>{
+        const id = key || String(Object.keys(records[collection]).length+1);
+        records[collection][id]={...records[collection][id],...data};
         await Promise.all(clients.map(p=>p.evaluate(path=>dispatchEvent(new Event(path)),collection)));
         return {id};
       });
@@ -63,6 +68,52 @@ module.exports = async function checkSharedWorkspace(browser,origin) {
       await page.locator('#lab-common-calendar').getByText('Two-session test',{exact:true}).first().waitFor();
     }
     member.off('dialog',acceptPrompt);
+    const calendar = owner.locator('#lab-common-calendar');
+    const direct = calendar.locator('.lab-item').filter({hasText:'Two-session test'});
+    const dateLabels = await direct.locator('.lab-event-dates span').allTextContents();
+    assert.equal(dateLabels.length,2);
+    assert.equal(dateLabels[0].slice('Added · '.length),dateLabels[1].slice('Shared with lab · '.length));
+    assert.match(await calendar.locator('.lab-item').filter({hasText:'Old shared copy'}).innerText(),/Added · Date unavailable/);
+    assert.equal(await owner.getByRole('heading',{name:'Submission deadline status'}).count(),0);
+    const [full, overview, common, reminders] = await owner.evaluate(() => [
+      '.lab-overview','#lab-overview-results','#lab-common-calendar','#lab-upcoming-reminders',
+    ].map(selector => document.querySelector(selector).getBoundingClientRect().width));
+    assert.equal(full,overview);
+    assert.ok(common > reminders);
+    const personalCreatedAt = Date.UTC(2026,8,12,12);
+    await member.evaluate(async createdAt => {
+      const {put} = await import('/db.js?v=26.12.02-5');
+      await put('events',{id:'audit-personal',title:'Shared personal event',type:'Conference',createdAt,startDate:'2027-04-12'});
+    },personalCreatedAt);
+    await member.reload();
+    await member.locator('#googleLabSignIn').click();
+    await member.locator('#addLabEvent').waitFor();
+    await member.locator('#nav a[href="#events"]').click();
+    await member.getByRole('button',{name:'Shared personal event',exact:true}).click();
+    await member.locator('#detailDialog').getByText('Added',{exact:true}).waitFor();
+    const share = async expectedDialogs => {
+      await member.getByRole('button',{name:'Share with lab',exact:true}).click();
+      assert.equal(await expectedDialogs,'Shared with the lab. Use Share with lab again to publish future changes.');
+    };
+    const handleShare = () => new Promise(resolve => {
+      const handler = async dialog => {
+        await dialog.accept();
+        if (dialog.type() === 'alert') { member.off('dialog',handler); resolve(dialog.message()); }
+      };
+      member.on('dialog',handler);
+    });
+    await share(handleShare());
+    const original = records.labEvents['personal-member-audit-personal'];
+    assert.equal(original.sourceCreatedAt,personalCreatedAt);
+    assert.ok(original.createdAt > personalCreatedAt);
+    await calendar.locator('.lab-item').filter({hasText:'Shared personal event'}).getByRole('button',{name:'Details'}).click();
+    await owner.locator('#detailDialog').getByText('Shared with lab',{exact:true}).waitFor();
+    await owner.keyboard.press('Escape');
+    await share(handleShare());
+    assert.equal(records.labEvents['personal-member-audit-personal'].createdAt,original.createdAt);
+    assert.equal(records.labEvents['personal-member-audit-personal'].sourceCreatedAt,personalCreatedAt);
+    await member.keyboard.press('Escape');
+    await member.locator('#nav a[href="#lab"]').click();
     await owner.locator('#nav a[href="#settings"]').click();
     await owner.locator('#googleClientId').fill('audit.apps.googleusercontent.com');
     owner.once('dialog',d=>d.accept());

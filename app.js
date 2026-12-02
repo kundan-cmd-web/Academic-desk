@@ -26,6 +26,24 @@ function eventCategory(event) {
 const types=['Abstract submission','Full paper submission','Extended abstract','Registration','Camera-ready submission','Revised paper submission','Payment deadline','Conference date','Journal submission','Special issue deadline'];const stages=['Interested','Research in Progress','Abstract Prepared','Paper Drafting','Submitted','Under Review','Revision Required','Accepted','Camera-Ready Submitted','Completed','Rejected','Withdrawn'];
 const id=()=>crypto.randomUUID(),dateIso=d=>`${d.getFullYear()}-${String(d.getMonth()+1).padStart(2,'0')}-${String(d.getDate()).padStart(2,'0')}`,days=v=>{let [y,m,d]=String(v||'').split('-').map(Number),now=new Date();return Math.round((Date.UTC(y,m-1,d)-Date.UTC(now.getFullYear(),now.getMonth(),now.getDate()))/86400000)},esc=s=>String(s??'').replace(/[&<>'"]/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;',"'":'&#39;','"':'&quot;'}[c]));const dateFormatter = new Intl.DateTimeFormat(undefined,{day:'numeric',month:'short',year:'numeric'});
 const fmt = value => validDate(value) ? dateFormatter.format(new Date(value + 'T00:00:00')) : 'Not set';
+function recordedTime(value) {
+  if (typeof value === 'string' && value.trim()) value = /^\d+$/.test(value.trim()) ? Number(value) : Date.parse(value);
+  const timestamp = value?.toMillis?.() ?? value;
+  return Number.isFinite(timestamp) && timestamp > 0 && Number.isFinite(new Date(timestamp).getTime()) ? timestamp : 0;
+}
+
+function recordedDate(value) {
+  const time = recordedTime(value);
+  return time ? dateFormatter.format(time) : 'Date unavailable';
+}
+
+function sharedEventDates(event) {
+  return [
+    ['Added', recordedDate(event.sourcePersonalId ? event.sourceCreatedAt : event.createdAt)],
+    ['Shared with lab', recordedDate(event.createdAt)],
+  ];
+}
+
 function webLink(value) {
   try {
     const url = new URL(value);
@@ -235,7 +253,7 @@ async function saveEvent() {
   delete value.deadlineStatus;
   value.id ||= id();
   value.demo = false;
-  value.createdAt = old?.createdAt || Date.now();
+  if (!old || old.createdAt) value.createdAt = old ? old.createdAt : Date.now();
   if (old?.binUpdatedAt) value.binUpdatedAt = old.binUpdatedAt;
   if (old?.mergedFrom) value.mergedFrom = old.mergedFrom;
   value.updatedAt = Date.now();
@@ -255,7 +273,7 @@ async function saveEvent() {
   $('#eventDialog').close();
   render();
 }
-function detail(event){let d=(event.deadlines||[]).sort((a,b)=>a.date.localeCompare(b.date));$('#detailContent').innerHTML=`<div class="modal-head"><div><h2>${esc(event.title)}</h2><p class="muted">${esc(event.type)}${event.demo?' · DEMO RECORD':''}</p></div><button type="button" class="icon" aria-label="Close event details" data-close="detailDialog">×</button></div><div class="detail-grid">${[['Organizer',event.organizer],['Journal / conference',event.publication],['Location',[event.city,event.country,attendanceLabel(event.mode)].filter(Boolean).join(', ')],['Scope',event.scope],['Dates',event.startDate?fmt(event.startDate)+(event.endDate?' – '+fmt(event.endDate):''):'Not set'],['Indexing',event.indexing],['Tags',event.tags],['Fee',event.fee]].map(([k,v])=>`<div><b>${k}</b>${esc(v||'Not set')}</div>`).join('')}</div><h3>Important dates</h3>${deadlineItems(d.map(x=>({...x,event})).filter(Boolean))}<p style="margin-top:14px">${esc(event.notes||'No notes')}</p><div class="modal-footer"><button class="secondary detail-edit" data-id="${esc(event.id)}">Edit event</button><button class="secondary mark-complete" data-id="${esc(event.id)}">Mark all deadlines complete</button><button class="secondary danger delete" data-id="${esc(event.id)}">Move to Bin</button>${webLink(event.website)?`<a class="primary" href="${esc(webLink(event.website))}" target="_blank" rel="noopener">Official website</a>`:''}</div>`;$('#detailDialog').showModal()}
+function detail(event){let d=(event.deadlines||[]).sort((a,b)=>a.date.localeCompare(b.date));$('#detailContent').innerHTML=`<div class="modal-head"><div><h2>${esc(event.title)}</h2><p class="muted">${esc(event.type)}${event.demo?' · DEMO RECORD':''}</p></div><button type="button" class="icon" aria-label="Close event details" data-close="detailDialog">×</button></div><div class="detail-grid">${[['Added',recordedDate(event.createdAt)],['Organizer',event.organizer],['Journal / conference',event.publication],['Location',[event.city,event.country,attendanceLabel(event.mode)].filter(Boolean).join(', ')],['Scope',event.scope],['Dates',event.startDate?fmt(event.startDate)+(event.endDate?' – '+fmt(event.endDate):''):'Not set'],['Indexing',event.indexing],['Tags',event.tags],['Fee',event.fee]].map(([k,v])=>`<div><b>${k}</b>${esc(v||'Not set')}</div>`).join('')}</div><h3>Important dates</h3>${deadlineItems(d.map(x=>({...x,event})).filter(Boolean))}<p style="margin-top:14px">${esc(event.notes||'No notes')}</p><div class="modal-footer"><button class="secondary detail-edit" data-id="${esc(event.id)}">Edit event</button><button class="secondary mark-complete" data-id="${esc(event.id)}">Mark all deadlines complete</button><button class="secondary danger delete" data-id="${esc(event.id)}">Move to Bin</button>${webLink(event.website)?`<a class="primary" href="${esc(webLink(event.website))}" target="_blank" rel="noopener">Official website</a>`:''}</div>`;$('#detailDialog').showModal()}
 const personalBin = {events:[], submissions:[]};
 async function snapshot() {
   const [eventRecords, submissionRecords] = await Promise.all([all('events'), all('submissions')]);
@@ -948,7 +966,7 @@ function labOverviewData(sharedEvents, now = new Date()) {
     ['all',{label:'All shared events', rows:eventRows}],
   ]);
   metrics.forEach(([key,label,rows]) => groups.set(key,{label,rows}));
-  return {metrics, groups, progress:[['Upcoming deadlines',upcoming.length],['Past submissions',past.length],['Deadlines marked complete',submissionRows.filter(row => row.status === 'Completed').length]]};
+  return {metrics, groups};
 }
 
 function renderLabOverviewRow(row) {
@@ -967,7 +985,7 @@ function renderLabOverviewRow(row) {
 }
 
 function labDashboardOverview() {
-  const {metrics,groups,progress} = labOverviewData(labState.events);
+  const {metrics,groups} = labOverviewData(labState.events);
   const {label,rows} = groups.get(labOverviewFilter);
   return '<section class="lab-overview" aria-label="Shared lab overview">' +
     (labState.syncError ? '<p class="muted">' + esc(labState.syncError) + '</p>' : '') +
@@ -977,19 +995,18 @@ function labDashboardOverview() {
       '<button type="button" class="card stat lab-filter' + (labOverviewFilter === key ? ' selected' : '') +
       '" data-lab-filter="' + key + '" aria-pressed="' + (labOverviewFilter === key) +
       '" aria-controls="lab-overview-results"><span>' + title + '</span><strong>' + records.length + '</strong><small>' + hint + '</small></button>'
-    ).join('') + '</div><div class="lab-overview-columns"><section class="panel" id="lab-overview-results" aria-labelledby="lab-overview-title">' +
+    ).join('') + '</div><section class="panel" id="lab-overview-results" aria-labelledby="lab-overview-title">' +
     '<div class="section-head"><h2 id="lab-overview-title" tabindex="-1">' + label + '</h2>' +
     (labOverviewFilter === 'upcoming' ? '' : '<button type="button" class="secondary" data-lab-filter="upcoming">Show upcoming</button>') + '</div>' +
     (rows.some(row => row.date) ? '<p class="deadline-gradient-legend">Red: past or within 3 days · Orange: 4–7 · Yellow: 8–15 · Green: over 15</p>' : '') +
     '<div class="lab-overview-list">' + labPreview(rows, 'overview-' + labOverviewFilter, renderLabOverviewRow, 'No matching items in this category.') +
-    '</div></section><section class="panel" aria-labelledby="lab-progress-title"><h2 id="lab-progress-title">Submission deadline status</h2><dl class="lab-progress">' +
-    progress.map(([label,count]) => '<div><dt>' + label + '</dt><dd>' + count + '</dd></div>').join('') +
-    '</dl></section></div></section>';
+    '</div></section></section>';
 }
 
 function labRecordRow(record, kind) {
   const title = esc(record.title || record.text || record.displayName);
-  const description = esc(record.description || record.note || record.date || record.dueDate || '');
+  const eventDate = labOverviewDate(record.startDate) || (!record.sourcePersonalId ? labOverviewDate(record.date) : '');
+  const description = esc(record.description || record.note || (kind === 'event' ? (eventDate ? 'Event date · ' + fmt(eventDate) : '') : record.dueDate || record.date || ''));
   const key = esc(record.id);
   const details = kind === 'event' ? '<button class="small lab-details" data-id="' + key + '">Details</button>' : '';
   const edit = canManageLabRecord(record)
@@ -997,6 +1014,8 @@ function labRecordRow(record, kind) {
       '<button class="small danger lab-delete" data-kind="' + kind + '" data-id="' + key + '">Move to Bin</button>' : '';
   return '<div class="lab-item"><div class="lab-item-content"><b>' + title + '</b>' + (description ? '<p class="muted">' + description + '</p>' : '') +
     labAuthorBadge(record.authorId, record.authorName) +
+    (kind === 'event' ? '<div class="lab-event-dates muted">' + sharedEventDates(record)
+      .map(([label,date]) => '<span>' + esc(label + ' · ' + date) + '</span>').join('') + '</div>' : '') +
     '</div>' + (details || edit ? '<div class="actions">' + details + edit + '</div>' : '') + '</div>';
 }
 
@@ -1063,7 +1082,7 @@ function paintLab() {
 function bindLabControls(){let {db,doc,deleteDoc,updateDoc}=labSdk;$('#saveLabName').onclick=async()=>{let displayName=$('#labName').value.trim();if(!displayName)return;await updateDoc(doc(db,'labMembers',labUser.uid),{displayName,updatedAt:Date.now()});localStorage.setItem('academic-desk-lab-name',displayName)};$('#addLabEvent').onclick=()=>labAdd('labEvents','Shared event title','Date (YYYY-MM-DD)','date');$('#addLabReminder').onclick=()=>labAdd('labReminders','Reminder title','Due date (YYYY-MM-DD)','dueDate');$('#addLabAnnouncement').onclick=()=>labAdd('labAnnouncements','Announcement','Details','description');$('#addLabUpdate').onclick=()=>labAdd('labUpdates','Research activity','Details','description');document.querySelectorAll('.lab-edit').forEach(button=>button.onclick=()=>labEdit(button.dataset.kind,button.dataset.id));document.querySelectorAll('.lab-delete').forEach(button=>button.onclick=()=>moveSharedToBin(button.dataset.kind,button.dataset.id,button));document.querySelectorAll('.save-member').forEach(button=>button.onclick=async()=>{let displayName=document.querySelector(`[data-member-name="${CSS.escape(button.dataset.id)}"]`).value.trim();if(displayName)await updateDoc(doc(db,'labMembers',button.dataset.id),{displayName,updatedAt:Date.now()})});document.querySelectorAll('.delete-member').forEach(button=>button.onclick=async()=>{if(confirm('Remove this guest from the lab workspace? Their shared records remain available for review.'))await deleteDoc(doc(db,'labMembers',button.dataset.id))})}
 async function labEdit(kind,recordId){let map={event:['events','labEvents','date','Date (YYYY-MM-DD)'],reminder:['reminders','labReminders','dueDate','Due date (YYYY-MM-DD)'],announcement:['announcements','labAnnouncements','description','Details'],update:['updates','labUpdates','description','Details']}[kind],record=labState[map[0]].find(x=>x.id===recordId);if(!record)return;let title=prompt('Title',record.title||'');if(!title?.trim())return;let value=prompt(map[3],record[map[2]]||'');if(value===null)return;if(['date','dueDate'].includes(map[2])&&!validDate(value.trim()))return alert('Enter a valid date in YYYY-MM-DD format.');await labSdk.updateDoc(labSdk.doc(labSdk.db,map[1],recordId),{title:title.trim(),[map[2]]:value.trim(),editRevision:(record.editRevision||0)+1,updatedAt:Date.now()})}
 async function labAdd(path,titleLabel,valueLabel,valueKey){let title=prompt(titleLabel);if(!title?.trim())return;let value=prompt(valueLabel);if(value===null)return;if(['date','dueDate'].includes(valueKey)&&!validDate(value.trim()))return alert('Enter a valid date in YYYY-MM-DD format.');await labSdk.addDoc(labSdk.collection(labSdk.db,path),{title:title.trim(),[valueKey]:value.trim(),authorId:labUser.uid,authorName:labState.members.find(x=>x.id===labUser.uid)?.displayName||'Guest',createdAt:Date.now(),updatedAt:Date.now()})}
-let labStyle=document.createElement('style');labStyle.textContent='.lab-hero{display:flex;align-items:center;justify-content:space-between;gap:16px;background:linear-gradient(135deg,#173ea5,#294fac);color:#fff;border-radius:14px;padding:22px;margin-bottom:18px}.lab-hero .muted{color:#e2e9ff}.eyebrow{text-transform:uppercase;letter-spacing:.08em;font-size:0.625rem;color:#bfd0ff}.lab-name{display:flex;gap:8px;min-width:260px}.lab-name input{background:#fff}.lab-grid{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:18px}.lab-panel{min-height:190px}.user-dot{display:inline-block;width:9px;height:9px;border-radius:50%;margin-right:6px}.author-name{font-weight:700}.lab-members{display:grid;gap:8px;margin-top:12px}.lab-member{display:grid;grid-template-columns:auto 1fr auto auto auto;gap:8px;align-items:center}.lab-member small{color:var(--muted)}@media(max-width:700px){.lab-hero{display:grid}.lab-name{min-width:0}.lab-grid{grid-template-columns:1fr}.lab-member{grid-template-columns:auto 1fr auto}}';document.head.append(labStyle);
+let labStyle=document.createElement('style');labStyle.textContent='.lab-hero{display:flex;align-items:center;justify-content:space-between;gap:16px;background:linear-gradient(135deg,#173ea5,#294fac);color:#fff;border-radius:14px;padding:22px;margin-bottom:18px}.lab-hero .muted{color:#e2e9ff}.eyebrow{text-transform:uppercase;letter-spacing:.08em;font-size:0.625rem;color:#bfd0ff}.lab-name{display:flex;gap:8px;min-width:260px}.lab-name input{background:#fff}.user-dot{display:inline-block;width:9px;height:9px;border-radius:50%;margin-right:6px}.author-name{font-weight:700}.lab-members{display:grid;gap:8px;margin-top:12px}.lab-member{display:grid;grid-template-columns:auto 1fr auto auto auto;gap:8px;align-items:center}.lab-member small{color:var(--muted)}@media(max-width:700px){.lab-hero{display:grid}.lab-name{min-width:0}.lab-member{grid-template-columns:auto 1fr auto}}';document.head.append(labStyle);
 let baseThemeToggle=toggleTheme;toggleTheme=()=>{document.body.classList.toggle('dark');let dark=document.body.classList.contains('dark');document.documentElement.style.colorScheme=dark?'dark':'light';localStorage.setItem('academic-desk-theme',dark?'dark':'light')};let baseBackupView=backup;backup=()=>{baseBackupView();let clearDemo=$('#clearDemo');if(clearDemo)clearDemo.onclick=async()=>{if(!confirm('Remove only demo records?'))return;for(const event of events.filter(event=>event.demo))await remove('events',event.id);events=events.filter(event=>!event.demo);localStorage.setItem('academic-desk-demo-dismissed','true');render()}}
 const geminiKeyStorage = 'academic-desk-gemini-key';
 
@@ -1316,17 +1335,61 @@ async function scanEventImage(file, basicOnly = false) {
 }
 // Sharing publishes a separate snapshot; personal records remain local.
 let personalEventDetail=detail;
-detail=event=>{personalEventDetail(event);let button=document.createElement('button');button.className='secondary';button.textContent='Share with lab';button.onclick=async()=>{if(!confirm('Share this event and all its details, including notes and deadlines, with everyone in the lab?'))return;button.disabled=true;try{let sdk=await loadLabSdk();if(!labUser||!labState.members.some(member=>member.id===labUser.uid))throw Error('Sign in to the shared lab first.');let ref=sdk.doc(sdk.db,'labEvents','personal-'+labUser.uid+'-'+event.id),existing=await sdk.getDoc(ref);if(existing.data()?.bin)return alert('Restore the shared copy from the Bin before updating it.');if(existing.exists()&&!confirm('A shared copy already exists. Replace it with the current personal event details?'))return;let copy=structuredClone(event);delete copy.id;delete copy.demo;delete copy.deletedAt;delete copy.binUpdatedAt;let validDates=(copy.deadlines||[]).filter(d=>d.date&&d.status!=='Completed').map(d=>d.date).sort();await (existing.exists()?sdk.updateDoc:sdk.setDoc)(ref,{...copy,editRevision:existing.exists()?(existing.data().editRevision||0)+1:0,date:copy.startDate||validDates[0]||'',authorId:labUser.uid,authorName:labState.members.find(member=>member.id===labUser.uid)?.displayName||'Lab member',sourcePersonalId:event.id,createdAt:existing.exists()?existing.data().createdAt:Date.now(),updatedAt:Date.now()});alert('Shared with the lab. Future edits to your personal event are not sent automatically; use Share with lab again to update the shared copy.')}catch(error){alert('Could not share the event: '+(error.message||'Check your connection and try again.'))}finally{button.disabled=false}};$('#detailContent .modal-footer').prepend(button)};
+detail = event => {
+  personalEventDetail(event);
+  const button = document.createElement('button');
+  button.className = 'secondary';
+  button.textContent = 'Share with lab';
+  button.onclick = async () => {
+    if (!confirm('Share this event and all its details, including notes and deadlines, with everyone in the lab?')) return;
+    button.disabled = true;
+    try {
+      const sdk = await loadLabSdk();
+      if (!labUser || !labState.members.some(member => member.id === labUser.uid)) throw Error('Sign in to the shared lab first.');
+      const ref = sdk.doc(sdk.db, 'labEvents', 'personal-' + labUser.uid + '-' + event.id);
+      const existing = (await sdk.getDoc(ref)).data();
+      if (existing?.bin) return alert('Restore the shared copy from the Bin before updating it.');
+      if (existing && !confirm('A shared copy already exists. Replace it with the current personal event details?')) return;
+
+      const copy = structuredClone(event);
+      for (const field of ['id','demo','deletedAt','binUpdatedAt','createdAt']) delete copy[field];
+      const addedAt = recordedTime(event.createdAt);
+      const deadlineDates = (copy.deadlines || []).filter(row => validDate(row.date) && row.status !== 'Completed')
+        .map(row => row.date).sort();
+      const now = Date.now();
+      const shared = {
+        ...copy,
+        ...(addedAt ? {sourceCreatedAt:addedAt} : {}),
+        editRevision:existing ? (existing.editRevision || 0) + 1 : 0,
+        date:copy.startDate || deadlineDates[0] || '',
+        authorId:labUser.uid,
+        authorName:labState.members.find(member => member.id === labUser.uid)?.displayName || 'Lab member',
+        sourcePersonalId:event.id,
+        updatedAt:now,
+      };
+      if (existing) await sdk.updateDoc(ref, shared);
+      else await sdk.setDoc(ref, {...shared, createdAt:now});
+      alert('Shared with the lab. Use Share with lab again to publish future changes.');
+    } catch (error) {
+      alert('Could not share the event: ' + (error.message || 'Check your connection and try again.'));
+    } finally {
+      button.disabled = false;
+    }
+  };
+  $('#detailContent .modal-footer').prepend(button);
+};
 function showSharedDetails(event, {showAuthor = true} = {}) {
+  const isLabEvent = labState.events.includes(event);
   const fields = [
     ['Details',event.description || event.note], ['Date',event.date || event.dueDate], ['Type',event.type],
     ['Organizer',event.organizer], ['Conference or journal',event.publication], ['Location',[event.city,event.country,attendanceLabel(event.mode)].filter(Boolean).join(', ')],
     ['Start',event.startDate], ['End',event.endDate], ['Website',event.website], ['Registration link',event.registrationUrl],
     ['Submission link',event.cfpUrl], ['Indexing',event.indexing], ['Fee',event.fee], ['Research areas',event.tags], ['Notes',event.notes],
+    ...(isLabEvent ? sharedEventDates(event) : []),
   ];
-  const trackProgress = labUser && labState.events.includes(event);
+  const trackProgress = labUser && isLabEvent;
   $('#detailContent').innerHTML = `<div class="modal-head"><h2>${esc(event.title)}</h2>
-    <button type="button" class="icon" aria-label="Close event details" data-close="detailDialog" aria-label="Close event details">×</button></div>
+    <button type="button" class="icon" aria-label="Close event details" data-close="detailDialog">×</button></div>
     ${showAuthor ? '<p class="muted">Shared by ' + esc(event.authorName || 'Lab member') + '</p>' : ''}
     <div class="detail-grid">${fields.filter(([,value]) => value).map(([label,value]) => `<div><b>${esc(label)}</b>${esc(value)}</div>`).join('')}</div>
     <h3>Important dates</h3>${(event.deadlines || []).map(row => `<p>${esc(row.type)} · ${esc(row.date)} · ${esc(deadlineStatusLabel(row.status))}</p>`).join('') || '<p>No deadlines provided.</p>'}
@@ -1596,7 +1659,7 @@ function calendarEntriesByDate() {
     for (const event of records) {
       if (!calendarContributorMatches(event, shared)) continue;
       const author = shared ? labState.members.find(member => member.id === event.authorId)?.displayName || event.authorName || 'Lab member' : 'Personal';
-      const addedAt = event.createdAt?.toMillis?.() ?? (Number(event.createdAt) || Date.parse(event.createdAt) || 0);
+      const addedAt = recordedTime(event.sourcePersonalId ? event.sourceCreatedAt || event.createdAt : event.createdAt);
       const title = String(event.title || event.text || 'Untitled event');
       const common = {event, shared, author, addedAt, title};
       add(event.startDate || (shared && !event.sourcePersonalId ? event.date : ''), {...common, label:title, kind:'event', tone:'event'});
@@ -1857,7 +1920,7 @@ async function rescheduleCalendarEntry(payload, target) {
 }
 let calendarUpgradeStyle=document.createElement('style');calendarUpgradeStyle.textContent=`.deadline.grey{color:#808994}.deadline.green{color:var(--green)}.filter-btn.selected{background:var(--primary);color:white}.calendar-single,.calendar-agenda{display:grid;gap:8px}.calendar-single .cal-day,.calendar-agenda .cal-day{min-height:100px}.calendar-agenda .cal-event,.calendar-single .cal-event{max-height:none;display:block;font-size:0.8125rem}.cal-day:focus-visible{outline:2px solid var(--primary)}.cal-event[draggable=true]{cursor:grab}[hidden]{display:none!important}`;document.head.append(calendarUpgradeStyle);
 let countdownColourStyle=document.createElement('style');countdownColourStyle.textContent=`.lab-overview-row.deadline-gradient-row .deadline.countdown-red{color:#b42332}.lab-overview-row.deadline-gradient-row .deadline.countdown-orange{color:#a14a00}.lab-overview-row.deadline-gradient-row .deadline.countdown-yellow{color:#806200}.lab-overview-row.deadline-gradient-row .deadline.countdown-green{color:#08712f}.lab-overview-row.deadline-gradient-row .deadline.countdown-grey{color:#626b78}body.dark .lab-overview-row.deadline-gradient-row .deadline.countdown-red{color:#ff9eaa}body.dark .lab-overview-row.deadline-gradient-row .deadline.countdown-orange{color:#ffc07c}body.dark .lab-overview-row.deadline-gradient-row .deadline.countdown-yellow{color:#f6da77}body.dark .lab-overview-row.deadline-gradient-row .deadline.countdown-green{color:#87e9ac}body.dark .lab-overview-row.deadline-gradient-row .deadline.countdown-grey{color:#bec7d4}`;document.head.append(countdownColourStyle);
-let mobileLayoutStyle=document.createElement('style');mobileLayoutStyle.textContent=`.app-shell>main,.view,.panel,.card,.topbar>div{min-width:0}.app-shell{grid-template-columns:250px minmax(0,1fr)}.view{width:100%}.detail-grid>div{overflow-wrap:anywhere}.modal-footer,.pipeline-row{flex-wrap:wrap}.item>div{min-width:0;overflow-wrap:anywhere}@media(max-width:850px){.app-shell{grid-template-columns:minmax(0,1fr)}.topbar{display:grid;grid-template-columns:32px minmax(0,1fr);gap:10px;padding:12px}.topbar .top-actions{grid-column:1/-1;display:flex;width:100%;min-width:0;flex-wrap:wrap;justify-content:flex-start}.topbar .lab-hero{flex:1 1 100%;width:100%;max-width:100%;justify-content:space-between;flex-wrap:wrap}.topbar .lab-hero>div:first-child{min-width:0}.topbar .lab-name{min-width:0!important;width:auto;flex:0 1 190px}.topbar .lab-name input{display:block;width:80px;min-width:0;font-size:1rem}.topbar .lab-name button{flex-shrink:0}.topbar h1{font-size:1.125rem;overflow-wrap:anywhere}.view{padding:12px}.panel{padding:12px}.section-head{flex-wrap:wrap}.sidebar.open{width:min(300px,85vw);inset:0 auto 0 0;overflow-y:auto;box-shadow:8px 0 30px #0004}.lab-grid{grid-template-columns:minmax(0,1fr)}.lab-member{grid-template-columns:14px minmax(0,1fr) auto}.lab-member input{min-width:0}.toolbar>*{max-width:100%}.toolbar input,.toolbar select{min-width:0}.table-wrap{max-width:100%;overflow-x:auto}.table{min-width:600px}.lab-overview-text{min-width:0}.lab-overview-row .deadline{font-size:0.75rem}.modal{padding:14px}.modal-footer{justify-content:flex-start}.modal-footer>*{max-width:100%}input,select,textarea{font-size:1rem}.deadline-row{grid-template-columns:minmax(0,1fr) minmax(0,1fr)}.pipeline-row>div{min-width:0;overflow-wrap:anywhere}.pipeline-row select{width:100%}}@media(max-width:400px){.stat{padding:10px}.lab-name{flex-wrap:wrap}.topbar .lab-name{flex-basis:150px}.lab-overview-row{gap:6px;padding-left:8px}.calendar{gap:3px}.cal-day{padding:3px}.cal-event{padding:2px;font-size:0.5625rem}.year-calendar .panel{padding:10px}}`;document.head.append(mobileLayoutStyle);
+let mobileLayoutStyle=document.createElement('style');mobileLayoutStyle.textContent=`.app-shell>main,.view,.panel,.card,.topbar>div{min-width:0}.app-shell{grid-template-columns:250px minmax(0,1fr)}.view{width:100%}.detail-grid>div{overflow-wrap:anywhere}.modal-footer,.pipeline-row{flex-wrap:wrap}.item>div{min-width:0;overflow-wrap:anywhere}@media(max-width:850px){.app-shell{grid-template-columns:minmax(0,1fr)}.topbar{display:grid;grid-template-columns:32px minmax(0,1fr);gap:10px;padding:12px}.topbar .top-actions{grid-column:1/-1;display:flex;width:100%;min-width:0;flex-wrap:wrap;justify-content:flex-start}.topbar .lab-hero{flex:1 1 100%;width:100%;max-width:100%;justify-content:space-between;flex-wrap:wrap}.topbar .lab-hero>div:first-child{min-width:0}.topbar .lab-name{min-width:0!important;width:auto;flex:0 1 190px}.topbar .lab-name input{display:block;width:80px;min-width:0;font-size:1rem}.topbar .lab-name button{flex-shrink:0}.topbar h1{font-size:1.125rem;overflow-wrap:anywhere}.view{padding:12px}.panel{padding:12px}.section-head{flex-wrap:wrap}.sidebar.open{width:min(300px,85vw);inset:0 auto 0 0;overflow-y:auto;box-shadow:8px 0 30px #0004}.lab-member{grid-template-columns:14px minmax(0,1fr) auto}.lab-member input{min-width:0}.toolbar>*{max-width:100%}.toolbar input,.toolbar select{min-width:0}.table-wrap{max-width:100%;overflow-x:auto}.table{min-width:600px}.lab-overview-text{min-width:0}.lab-overview-row .deadline{font-size:0.75rem}.modal{padding:14px}.modal-footer{justify-content:flex-start}.modal-footer>*{max-width:100%}input,select,textarea{font-size:1rem}.deadline-row{grid-template-columns:minmax(0,1fr) minmax(0,1fr)}.pipeline-row>div{min-width:0;overflow-wrap:anywhere}.pipeline-row select{width:100%}}@media(max-width:400px){.stat{padding:10px}.lab-name{flex-wrap:wrap}.topbar .lab-name{flex-basis:150px}.lab-overview-row{gap:6px;padding-left:8px}.calendar{gap:3px}.cal-day{padding:3px}.cal-event{padding:2px;font-size:0.5625rem}.year-calendar .panel{padding:10px}}`;document.head.append(mobileLayoutStyle);
 let bindWithMobileDrawer=bind;bind=()=>{bindWithMobileDrawer();let sidebar=$('.sidebar'),menu=$('#menuButton'),close=document.createElement('button'),backdrop=document.createElement('button');sidebar.id='mobileNavigation';menu.setAttribute('aria-controls',sidebar.id);menu.setAttribute('aria-expanded','false');close.type='button';close.className='drawer-close';close.textContent='Close menu ×';close.setAttribute('aria-label','Close navigation');sidebar.prepend(close);backdrop.type='button';backdrop.className='drawer-backdrop';backdrop.setAttribute('aria-label','Close navigation');backdrop.hidden=true;document.body.append(backdrop);let setOpen=(open,restoreFocus=true)=>{sidebar.classList.toggle('open',open);backdrop.hidden=!open;menu.setAttribute('aria-expanded',String(open));if(open)close.focus();else if(restoreFocus)menu.focus()};menu.onclick=()=>setOpen(!sidebar.classList.contains('open'));close.onclick=backdrop.onclick=()=>setOpen(false);sidebar.addEventListener('click',event=>{if(event.target.closest('a'))setOpen(false)});document.addEventListener('keydown',event=>{if(!sidebar.classList.contains('open'))return;if(event.key==='Escape'){event.preventDefault();setOpen(false)}if(event.key==='Tab'){let controls=[...sidebar.querySelectorAll('a,button,input,select,textarea')].filter(x=>!x.disabled&&x.getClientRects().length),first=controls[0],last=controls.at(-1);if(event.shiftKey&&document.activeElement===first){event.preventDefault();last.focus()}else if(!event.shiftKey&&document.activeElement===last){event.preventDefault();first.focus()}}});window.addEventListener('hashchange',()=>setOpen(false,false));window.matchMedia('(max-width:850px)').addEventListener('change',()=>setOpen(false,false))};
 let drawerStyle=document.createElement('style');drawerStyle.textContent='.drawer-close,.drawer-backdrop{display:none}@media(max-width:850px){.drawer-close{display:block;align-self:flex-end;background:#ffffff20;color:white;padding:10px 12px;border-radius:7px;margin-bottom:14px}.drawer-backdrop:not([hidden]){display:block;position:fixed;inset:0;background:#10204788;z-index:9}.sidebar.open{z-index:10}}';document.head.append(drawerStyle);
 $('#quickAdd').textContent='+ Add personal event';
