@@ -1,14 +1,27 @@
-import { createReadStream, existsSync } from 'node:fs';
+import { createReadStream } from 'node:fs';
 import { createServer } from 'node:http';
-import { extname, join, normalize } from 'node:path';
+import { fileURLToPath } from 'node:url';
 
-const root = process.cwd();
-const types = { '.css': 'text/css', '.js': 'text/javascript', '.json': 'application/json', '.webmanifest': 'application/manifest+json', '.svg': 'image/svg+xml', '.html': 'text/html' };
+const types = {
+  html:'text/html; charset=utf-8', js:'text/javascript; charset=utf-8',
+  css:'text/css; charset=utf-8', webmanifest:'application/manifest+json',
+  png:'image/png', woff2:'font/woff2', svg:'image/svg+xml',
+};
+const files = new Set(['index.html','app.js','styles.css','db.js','service-worker.js','image-event-scan.js',
+  'event-merge.js','lab-config.js','manifest.webmanifest','logo-192.png','logo-512.png','icon.svg','InterVariable.woff2']);
+const port = Number(process.env.PORT || 4174);
 createServer((request, response) => {
-  const pathname = new URL(request.url, 'http://localhost').pathname;
-  const relative = pathname === '/' ? 'index.html' : pathname.replace(/^\//, '');
-  const file = normalize(join(root, relative));
-  if (!file.startsWith(root) || !existsSync(file)) { response.writeHead(404); response.end('Not found'); return; }
-  response.writeHead(200, { 'Content-Type': types[extname(file)] || 'application/octet-stream', 'Cache-Control': 'no-store' });
-  createReadStream(file).pipe(response);
-}).listen(4174, () => console.log('Academic Desk: http://localhost:4174'));
+  const path = request.url.split('?')[0];
+  const file = path === '/' ? 'index.html' : path.slice(1);
+  if (!['GET','HEAD'].includes(request.method) || !files.has(file)) {
+    response.writeHead(404).end('Not found');
+    return;
+  }
+  response.setHeader('Content-Type', types[file.split('.').pop()]);
+  response.setHeader('Cache-Control','no-store');
+  response.setHeader('X-Content-Type-Options','nosniff');
+  if (request.method === 'HEAD') return response.end();
+  const stream = createReadStream(fileURLToPath(new URL(file, import.meta.url)));
+  stream.on('error', () => response.writeHead(404).end('Not found'));
+  stream.pipe(response);
+}).listen(port,'127.0.0.1', () => console.log('Academic Desk on http://127.0.0.1:' + port));

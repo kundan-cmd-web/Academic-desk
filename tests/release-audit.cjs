@@ -1,0 +1,175 @@
+// Run with Playwright installed and BROWSER_PATH set to a Chromium executable.
+const assert = require('node:assert/strict');
+const { chromium } = require('playwright');
+const { spawn } = require('node:child_process');
+const { once } = require('node:events');
+const path = require('node:path');
+const fs = require('node:fs/promises');
+const root = path.resolve(__dirname, '..');
+const port = 4798;
+const origin = 'http://127.0.0.1:' + port;
+async function main() {
+  const server = spawn(process.execPath,['dev-server.mjs'],{cwd:root,env:{...process.env,PORT:String(port)},windowsHide:true});
+  let browser;
+  try {
+    await Promise.race([once(server.stdout,'data'),once(server,'exit').then(() => { throw Error('Test server could not start'); })]);
+    browser = await chromium.launch({executablePath:process.env.BROWSER_PATH || undefined});
+    const context = await browser.newContext({timezoneId:'Asia/Kolkata',permissions:['notifications'],colorScheme:'dark'});
+    const page = await context.newPage();
+    const errors = [];
+    page.on('pageerror',error => errors.push(error.message));
+    page.setDefaultTimeout(5000);
+    const go = async route => {
+      await page.evaluate(route => { location.hash = route; },route);
+      await page.waitForFunction(route => location.hash === '#' + route,route);
+    };
+    // No real identity, private data, or third-party service is used.
+    await context.route(/^https:\/\//,route => route.abort());
+    await page.addInitScript(() => { localStorage.setItem('academic-desk-lab-admin','true'); });
+    await page.goto(origin + '/#events');
+    await page.locator('#eventRows').waitFor();
+    assert.equal(await page.locator('#eventRows tr').count(),3);
+    assert.equal(await page.locator('body.dark').count(),1);
+    await page.evaluate(async () => {
+      await navigator.serviceWorker.ready;
+      if (!navigator.serviceWorker.controller) await new Promise(resolve => navigator.serviceWorker.addEventListener('controllerchange',resolve,{once:true}));
+    });
+    await go('settings');
+    await page.getByRole('heading',{name:'Administrator access'}).waitFor();
+    assert.equal(await page.locator('#googleClientId').count(),0);
+    console.log('PASS startup, demo data, system theme and administrator route');
+    await context.setOffline(true);
+    await go('events');
+    await page.reload();
+    await page.locator('#eventRows').waitFor();
+    const date = await page.evaluate(() => new Date().toLocaleDateString('en-CA'));
+    await page.locator('#quickAdd').click();
+    const form = page.locator('#eventForm');
+    await form.locator('[name=title]').fill('Release audit event');
+    await form.locator('[name=startDate]').fill('2027-06-12');
+    await form.locator('[name=endDate]').fill('2027-06-11');
+    await form.locator('[type=submit]').click();
+    assert.match(await page.locator('#eventSaveStatus').innerText(),/end date/);
+    await form.locator('[name=endDate]').fill('2027-06-13');
+    await page.locator('#addDeadline').click();
+    await form.locator('[name=deadlineDate]').fill(date);
+    await page.locator('#savePersonalEvent').click();
+    await page.getByRole('button',{name:'Release audit event',exact:true}).click();
+    await page.locator('.detail-edit').click();
+    await form.locator('[name=title]').fill('Edited audit event');
+    await page.locator('#savePersonalEvent').click();
+    await page.waitForSelector('#eventDialog',{state:'hidden'});
+    await page.getByRole('button',{name:'Edited audit event',exact:true}).waitFor();
+    await page.locator('#pageSearch').fill('Edited audit');
+    assert.equal(await page.locator('#eventRows tr').count(),1);
+    await page.locator('#eventRows .delete').click();
+    await page.waitForFunction(() => document.querySelector('#eventCount')?.textContent === '0 events');
+    await go('bin');
+    await page.locator('#personalBin [data-bin-action=restore]').click();
+    await page.waitForSelector('#personalBin [data-bin-action=restore]',{state:'detached'});
+    await go('deadlines');
+    await page.locator('[data-filter=today]').click();
+    await page.getByRole('button',{name:/Edited audit event/}).waitFor();
+    console.log('PASS offline reload, real IndexedDB create/edit/search/Bin/restore and deadline filtering');
+    await go('notifications');
+    await page.locator('#permission').click();
+    await page.waitForFunction(() => Boolean(localStorage.getItem('academic-desk-reminder-delivery')));
+    console.log('PASS offline service worker reminder delivery');
+    await go('calendar');
+    for (const mode of ['year','day','week','agenda','month']) {
+      await page.locator('#calendarView').selectOption(mode);
+      assert.ok((await page.locator('#calendarContent').innerText()).length);
+    }
+    for (const width of [320,390,768,1024,1440]) {
+      await page.setViewportSize({width,height:width===768?390:800});
+      for (const route of ['events','calendar','notifications','submissions','reports','bin','privacy']) {
+        await go(route);
+        await page.waitForTimeout(25);
+        assert.ok(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth+1),route+' overflow at '+width);
+      }
+    }
+    await go('submissions');
+    const manuscriptAnswers = ['Review manuscript','Review journal','Renamed manuscript',''];
+    const manuscriptPrompt = dialog => dialog.accept(manuscriptAnswers.shift());
+    page.on('dialog',manuscriptPrompt);
+    await page.locator('#addSubmission').click();
+    await page.locator('.submission-edit').click();
+    await page.getByText('Renamed manuscript',{exact:true}).waitFor();
+    await page.locator('.stage-select').selectOption('Submitted');
+    await page.locator('.submission-delete').click();
+    await page.getByText('No submissions tracked yet.').waitFor();
+    page.off('dialog',manuscriptPrompt);
+    await go('bin');
+    page.once('dialog',dialog => dialog.accept());
+    await page.locator('#personalBin [data-bin-action=purge]').click();
+    await page.waitForSelector('#personalBin [data-bin-action=purge]',{state:'detached'});
+    console.log('PASS manuscript creation, edit, stage change, Bin and permanent deletion');
+    await page.setViewportSize({width:390,height:844});
+    await page.locator('#menuButton').click();
+    assert.equal(await page.locator('#menuButton').getAttribute('aria-expanded'),'true');
+    await page.keyboard.press('Escape');
+    assert.equal(await page.locator('#menuButton').getAttribute('aria-expanded'),'false');
+    await page.locator('#menuButton').click();
+    await page.locator('#themeToggle').click();
+    assert.equal(await page.locator('body.dark').count(),0);
+    await page.keyboard.press('Escape');
+    await page.emulateMedia({reducedMotion:'reduce'});
+    await page.evaluate(()=>document.documentElement.style.fontSize='200%');
+    await go('events');
+    await page.locator('#eventRows').waitFor();
+    assert.ok(await page.evaluate(()=>document.documentElement.scrollWidth<=innerWidth+1),'large-text mobile overflow');
+    await page.evaluate(()=>document.documentElement.style.removeProperty('font-size'));
+    console.log('PASS calendar views, seven routes at five widths, large text, theme switch and keyboard drawer');
+    await go('privacy');
+    const download = page.waitForEvent('download');
+    await page.locator('#privacyExport').click();
+    const data = JSON.parse(await fs.readFile(await (await download).path(),'utf8'));
+    assert.ok(data.events.some(e => e.title==='Edited audit event'));
+    await page.locator('#privacyRestore').click();
+    const upload = async data => page.locator('#backupFile').setInputFiles({name:'audit.json',mimeType:'application/json',buffer:Buffer.from(JSON.stringify(data))});
+    await upload({events:[{id:'extra',title:'Should not persist'},{id:'oops',title:'Bad date',startDate:'2026-02-31'}],submissions:[]});
+    await page.locator('#restoreBackup').click();
+    await page.locator('#importMessage').getByText(/invalid event date/).waitFor();
+    await upload(data);
+    await page.locator('#restoreBackup').click();
+    await page.waitForSelector('#importDialog',{state:'hidden'});
+    await context.setOffline(false);
+    await go('events');
+    await page.locator('#listReset').click();
+    assert.equal(await page.locator('#eventRows tr').count(),4);
+    await go('calendar');
+    const calendarFile = async (content) => {
+      const chooser = page.waitForEvent('filechooser');
+      await page.locator('#importIcs').evaluate(button=>button.click());
+      await (await chooser).setFiles({name:'sample.ics',mimeType:'text/calendar',buffer:Buffer.from(content)});
+    };
+    const calendar = ['BEGIN:VCALENDAR','VERSION:2.0','BEGIN:VEVENT','UID:external','SUMMARY:Imported symposium','DTSTART;VALUE=DATE:20271204','DTEND;VALUE=DATE:20271206','END:VEVENT','END:VCALENDAR'].join('\r\n');
+    for (const expectation of [/Imported 1 events/,/Skipped 1 duplicates/]) {
+      const result = page.waitForEvent('dialog');
+      await calendarFile(calendar);
+      const alert = await result;
+      assert.match(alert.message(),expectation); await alert.accept();
+    }
+    const exported = page.waitForEvent('download');
+    await page.locator('#exportIcs').evaluate(button=>button.click());
+    const ics = await fs.readFile(await (await exported).path(),'utf8');
+    assert.ok(ics.includes('X-ACADEMIC-DESK-DEADLINE:Abstract submission'));
+    assert.ok(ics.includes('DTEND;VALUE=DATE:20271206'));
+    console.log('PASS ICS import/export, duplicates, deadline rows and exclusive end dates');
+    await go('privacy');
+    page.once('dialog',dialog => dialog.accept());
+    await page.locator('#erasePersonal').click();
+    await page.locator('#privacyStatus').getByText(/erased/).waitFor();
+    await page.reload();
+    await go('events');
+    await page.locator('#eventCount').getByText('0 events').waitFor();
+    await go('lab');
+    await page.locator('#retryLab').waitFor();
+    await page.getByRole('link',{name:'Open personal events'}).click();
+    await page.locator('#eventRows').waitFor();
+    assert.deepEqual(errors,[]);
+    await require('./shared-workspace.cjs')(browser,origin);
+    console.log('PASS atomic JSON validation, backup round trip, local erase, reconnect and provider failure recovery');
+  } finally { try { if (browser) await browser.close(); } finally { server.kill(); } }
+}
+main().catch(error => { console.error(error); process.exitCode=1; });

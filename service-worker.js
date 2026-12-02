@@ -1,11 +1,64 @@
-const CACHE='academic-desk-v26.12.02-4';
-const ASSETS=['./','./index.html','./styles.css?v=26.12.02-4','./app.js?v=26.12.02-4','./db.js?v=26.12.01-6','./event-merge.js','./image-event-scan.js?v=26.12.01-1','./lab-config.js','./manifest.webmanifest','./logo-192.png','./logo-512.png','./InterVariable.woff2'];
-self.addEventListener('install',event=>event.waitUntil(caches.open(CACHE).then(cache=>cache.addAll(ASSETS)).then(()=>self.skipWaiting())));
-self.addEventListener('activate',event=>event.waitUntil(caches.keys().then(keys=>Promise.all(keys.filter(key=>key!==CACHE).map(key=>caches.delete(key)))).then(()=>self.clients.claim())));
-self.addEventListener('fetch',event=>{
-  if(event.request.method!=='GET')return;
-  event.respondWith(fetch(event.request).then(response=>{
-    if(response.ok&&new URL(event.request.url).origin===location.origin){caches.open(CACHE).then(cache=>cache.put(event.request,response.clone()))}
+const scope = self.registration.scope;
+const prefix = 'academic-desk:' + scope + ':';
+const CACHE = prefix + '26.12.02-5';
+const ASSETS = ['./index.html','./styles.css?v=26.12.02-5','./app.js?v=26.12.02-5','./db.js?v=26.12.02-5','./event-merge.js','./image-event-scan.js?v=26.12.01-1','./lab-config.js','./manifest.webmanifest','./logo-192.png','./logo-512.png','./InterVariable.woff2'];
+const shell = new URL('./index.html', scope).href;
+const assets = new Set(ASSETS.map(path => new URL(path, scope).href));
+self.addEventListener('install', event => event.waitUntil((async () => {
+  const cache = await caches.open(CACHE);
+  await cache.addAll([...assets].map(url => new Request(url, {cache:'reload'})));
+  await self.skipWaiting();
+})()));
+self.addEventListener('activate', event => event.waitUntil((async () => {
+  const keys = await caches.keys();
+  await Promise.all(keys.map(async key => {
+    if (key === CACHE) return;
+    if (key.startsWith(prefix)) { await caches.delete(key); return; }
+    if (/^academic-desk-v[\d.-]+$/.test(key)) {
+      const legacy = await caches.open(key);
+      const entries = await legacy.keys();
+      if (entries.some(entry => entry.url === shell) && entries.every(entry => entry.url.startsWith(scope))) await caches.delete(key);
+    }
+  }));
+  await self.clients.claim();
+})()));
+self.addEventListener('fetch', event => {
+  const request = event.request;
+  if (request.method !== 'GET') return;
+  const url = new URL(request.url);
+  const isShell = request.mode === 'navigate' && [scope, shell].includes(url.origin + url.pathname);
+  const sdk = url.origin === 'https://www.gstatic.com' && /^\/firebasejs\/10\.13\.2\/firebase-(app|auth|firestore)\.js$/.test(url.pathname) && !url.search;
+  if (!isShell && !sdk && !assets.has(url.href)) return;
+  event.respondWith((async () => {
+    const cache = await caches.open(CACHE);
+    const hit = await cache.match(isShell ? shell : request);
+    if (hit) return hit;
+    const response = await fetch(request);
+    if (sdk && response.ok && !response.redirected) await cache.put(request, response.clone());
     return response;
-  }).catch(()=>caches.match(event.request).then(hit=>hit||caches.match('./index.html'))));
+  })());
+});
+// The first page may load the SDK before this worker takes control.
+self.addEventListener('message', event => {
+  if (event.data !== 'cache-lab-sdk') return;
+  event.waitUntil((async () => {
+    const cache = await caches.open(CACHE);
+    await Promise.all(['app','auth','firestore'].map(async name => {
+      const url = 'https://www.gstatic.com/firebasejs/10.13.2/firebase-' + name + '.js';
+      if (await cache.match(url)) return;
+      const response = await fetch(url,{mode:'cors',credentials:'omit',cache:'force-cache'});
+      if (response.ok && !response.redirected) await cache.put(url,response);
+    }));
+  })().catch(() => {}));
+});
+self.addEventListener('notificationclick', event => {
+  event.notification.close();
+  const destination = new URL('./#notifications', scope).href;
+  event.waitUntil((async () => {
+    const windows = await self.clients.matchAll({type:'window'});
+    const client = windows.find(win => win.url.split('#')[0] === destination.split('#')[0]);
+    if (!client) return self.clients.openWindow(destination);
+    await client.navigate(destination);
+    return client.focus();
+  })());
 });

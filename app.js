@@ -1,4 +1,4 @@
-import { all, put, remove, saveMergedEvent, isBinned, changePersonalBin, applyPersonalBackup } from './db.js?v=26.12.01-6';
+import { all, put, remove, saveMergedEvent, isBinned, changePersonalBin, applyPersonalBackup, erasePersonalRecords, validDate } from './db.js?v=26.12.02-5';
 import { eventSourceUrl, requestGeminiEventDraft, requestGeminiLinkDraft, verifiedScanAdmin } from './image-event-scan.js?v=26.12.01-1';
 import { combineEventDetails, mergePersonalEvents, omitMergedCopies } from './event-merge.js';
 const $=s=>document.querySelector(s),view=$('#view'),today=new Date();today.setHours(0,0,0,0);let events=[],submissions=[],route='lab',month=new Date(today.getFullYear(),today.getMonth(),1),search='',googleClientId=localStorage.getItem('academic-desk-google-client-id')||'',googleTokenClient,deadlineTypeFilter='',deadlineQuickFilter='all',autoDriveSync=localStorage.getItem('academic-desk-auto-drive-sync')==='true',syncTimer;
@@ -24,7 +24,14 @@ function eventCategory(event) {
   return 'others';
 }
 const types=['Abstract submission','Full paper submission','Extended abstract','Registration','Camera-ready submission','Revised paper submission','Payment deadline','Conference date','Journal submission','Special issue deadline'];const stages=['Interested','Research in Progress','Abstract Prepared','Paper Drafting','Submitted','Under Review','Revision Required','Accepted','Camera-Ready Submitted','Completed','Rejected','Withdrawn'];
-const id=()=>crypto.randomUUID(),dateIso=d=>`${d.getFullYear()}-${String(d.getMonth()+1).padStart(2,'0')}-${String(d.getDate()).padStart(2,'0')}`,days=v=>{let [y,m,d]=String(v||'').split('-').map(Number),now=new Date();return Math.round((Date.UTC(y,m-1,d)-Date.UTC(now.getFullYear(),now.getMonth(),now.getDate()))/86400000)},esc=s=>String(s??'').replace(/[&<>'"]/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;',"'":'&#39;','"':'&quot;'}[c]));const fmt=v=>v?new Intl.DateTimeFormat(undefined,{day:'numeric',month:'short',year:'numeric'}).format(new Date(v+'T00:00:00')):'Not set';
+const id=()=>crypto.randomUUID(),dateIso=d=>`${d.getFullYear()}-${String(d.getMonth()+1).padStart(2,'0')}-${String(d.getDate()).padStart(2,'0')}`,days=v=>{let [y,m,d]=String(v||'').split('-').map(Number),now=new Date();return Math.round((Date.UTC(y,m-1,d)-Date.UTC(now.getFullYear(),now.getMonth(),now.getDate()))/86400000)},esc=s=>String(s??'').replace(/[&<>'"]/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;',"'":'&#39;','"':'&quot;'}[c]));const dateFormatter = new Intl.DateTimeFormat(undefined,{day:'numeric',month:'short',year:'numeric'});
+const fmt = value => validDate(value) ? dateFormatter.format(new Date(value + 'T00:00:00')) : 'Not set';
+function webLink(value) {
+  try {
+    const url = new URL(value);
+    return ['http:', 'https:'].includes(url.protocol) && !url.username && !url.password ? url.href : '';
+  } catch { return ''; }
+}
 function demo(){let plus=n=>{let d=new Date(today);d.setDate(d.getDate()+n);return dateIso(d)};return[{id:id(),demo:true,title:'DEMO: International AI & Society Conference',type:'Conference',priority:'High',organizer:'Example Academic Network',publication:'Demo proceedings',country:'India',city:'New Delhi',mode:'Hybrid',scope:'International',startDate:plus(32),endDate:plus(34),tags:'Artificial Intelligence, Social Sciences',notes:'Demo record. Verify all information before acting.',deadlines:[{id:id(),type:'Abstract submission',date:plus(5),status:'Pending'},{id:id(),type:'Full paper submission',date:plus(15),status:'Pending'}],createdAt:Date.now(),updatedAt:Date.now()},{id:id(),demo:true,title:'DEMO: Inclusive Education Special Issue',type:'Journal Special Issue',priority:'Medium',organizer:'Example Journal',publication:'Journal of Example Studies',country:'Online',mode:'Online',scope:'International',startDate:'',tags:'Education, Accessibility',notes:'Demo record. No indexing claim is verified.',deadlines:[{id:id(),type:'Journal submission',date:plus(10),status:'Pending'}],createdAt:Date.now(),updatedAt:Date.now()},{id:id(),demo:true,title:'DEMO: Regional Research Methods Workshop',type:'Workshop',priority:'Low',organizer:'Example University',country:'India',city:'Varanasi',mode:'Offline',scope:'National',startDate:plus(21),endDate:plus(21),tags:'Research Methods',notes:'Demo record.',deadlines:[{id:id(),type:'Registration',date:plus(8),status:'Pending'}],createdAt:Date.now(),updatedAt:Date.now()}]}
 async function init() {
   route = location.hash.slice(1) || 'lab';
@@ -35,15 +42,16 @@ async function init() {
       .map(id => ({id, purged:true, binUpdatedAt:1}))}});
   }
   await reloadPersonalRecords();
-  if (!events.length && !personalBin.events.length && !localStorage.getItem('academic-desk-demo-dismissed')) {
+  if (!events.length && !personalBin.events.length && !localStorage.getItem('academic-desk-demo-seeded') && !localStorage.getItem('academic-desk-demo-dismissed')) {
     events = demo();
     for (const event of events) await put('events', event);
   }
+  localStorage.setItem('academic-desk-demo-seeded', 'true');
   document.title = APP_VERSION;
   renderNav();
   bind();
   render();
-  if ('serviceWorker' in navigator) navigator.serviceWorker.register('./service-worker.js');
+  if ('serviceWorker' in navigator) navigator.serviceWorker.register('./service-worker.js').catch(() => { $('#syncText').textContent = 'Offline launch is unavailable in this browser session.'; });
   updateConnection();
   scheduleCloudSync();
 }
@@ -70,10 +78,16 @@ function render() {
     others: () => eventList(event => eventCategory(event) === 'others'),
     deadlines: deadlineList, calendar, submissions: submissionList, notifications, reports, bin: renderBin, backup, settings,
   };
-  (pages[activeRoute] || dashboard)();
+  if (activeRoute === 'privacy') { $('#pageTitle').textContent = 'Privacy & data'; privacyPage(); return; }
+  if (['backup','settings'].includes(activeRoute) && !labAdmin) {
+    view.innerHTML = '<section class="panel"><h2>Administrator access</h2><p>Sign in with the lab administrator account to open this page.</p><a href="#lab">Open Lab Workspace Dashboard</a></section>';
+    return;
+  }
+  if (!Object.hasOwn(pages, activeRoute)) { location.replace('#lab'); return; }
+  pages[activeRoute]();
 }
 function dashboard(){let ds=deadlines(),up=ds.filter(d=>d.status!=='Completed'&&days(d.date)>=0),monthEvents=events.filter(e=>e.startDate&&new Date(e.startDate+'T00:00:00').getMonth()===today.getMonth());let cards=[[events.length,'Total upcoming events','events'],[countType('Conference'),'Conferences','events:Conference'],[up.filter(d=>d.type.includes('paper')||d.type.includes('Journal')).length,'Paper submissions','deadlines:paper'],[up.filter(d=>d.type==='Abstract submission').length,'Abstract deadlines','deadlines:Abstract submission'],[countType('Journal Special Issue'),'Special issues','events:Journal Special Issue'],[up.filter(d=>days(d.date)<=7).length,'Within 7 days','deadlines:week'],[ds.filter(d=>days(d.date)<0&&d.status!=='Completed').length,'Overdue','deadlines:overdue'],[events.filter(e=>!active(e)).length,'Completed events','events:completed']];view.innerHTML=`<div class="toolbar dashboard-tools"><button class="secondary" id="dashboardImportIcs">Import calendar (.ics)</button><button class="secondary" id="dashboardRestore">Restore JSON backup</button><button class="primary" id="dashboardAdd">+ Add event</button></div><div class="cards">${cards.map(([v,l,f])=>`<button class="card stat dashboard-card" data-dashboard-filter="${f}" style="text-align:left"><span>${l}</span><strong>${v}</strong><small>${l==='Conferences'?monthEvents.length+' this month':'Click to view'}</small></button>`).join('')}</div><div class="grid"><section class="panel"><div class="section-head"><div><h2>Upcoming deadline timeline</h2><p class="muted">Click a deadline to open its event details.</p></div><button class="secondary" data-go="deadlines">Open tracker</button></div>${deadlineItems(up.slice(0,7))}</section><section class="panel"><div class="section-head"><h2>Submission progress</h2><button class="secondary" data-go="submissions">My submissions</button></div>${stages.slice(0,6).map(s=>{let v=submissions.filter(x=>x.stage===s).length;return `<div class="bar" title="${s}: ${v}"><i style="width:${Math.min(100,v*25)}%"></i></div>`}).join('')}</section></div>`;$('#dashboardImportIcs').onclick=importIcs;$('#dashboardRestore').onclick=()=>$('#importDialog').showModal();$('#dashboardAdd').onclick=()=>openEvent()}
-function deadlineItems(ds){return ds.length?`<div class="list">${ds.map(d=>{let dt=new Date(d.date+'T00:00:00');return `<button class="item deadline-open" data-event-id="${d.event.id}" style="text-align:left;background:transparent;width:100%"><div class="date-box">${dt.getDate()}<small>${dt.toLocaleString(undefined,{month:'short'}).toUpperCase()}</small></div><div><b>${esc(d.event.title)}</b><div class="muted">${esc(d.type)} · ${esc(d.event.type)}</div></div><span class="deadline ${urgency(d.date)}">${deadlineLabel(d)}</span></button>`}).join('')}</div>`:'<p class="empty">No matching deadlines.</p>'}
+function deadlineItems(ds){return ds.length?`<div class="list">${ds.map(d=>{let dt=new Date(d.date+'T00:00:00');return `<button class="item deadline-open" data-event-id="${esc(d.event.id)}" style="text-align:left;background:transparent;width:100%"><div class="date-box">${dt.getDate()}<small>${dt.toLocaleString(undefined,{month:'short'}).toUpperCase()}</small></div><div><b>${esc(d.event.title)}</b><div class="muted">${esc(d.type)} · ${esc(d.event.type)}</div></div><span class="deadline ${urgency(d.date)}">${deadlineLabel(d)}</span></button>`}).join('')}</div>`:'<p class="empty">No matching deadlines.</p>'}
 function eventListRows(match) {
   const query = search.trim().toLowerCase();
   return [...events.map(event => ({event, shared:false})), ...labState.events.map(event => ({event, shared:true}))]
@@ -91,7 +105,7 @@ function eventList(fn=()=>true){view.innerHTML=`<div class="toolbar"><input id="
     $('#listReset').disabled = !search && !mode.value && !scope.value;
     $('#eventRows').innerHTML = list.map(({event, shared}) => {
       const key = esc(event.id);
-      const deadline = (event.deadlines || []).filter(date => date.date && !['Completed','Archived'].includes(date.status))
+      const deadline = (event.deadlines || []).filter(date => validDate(date.date) && days(date.date)>=0 && !['Completed','Archived'].includes(date.status))
         .sort((a,b) => a.date.localeCompare(b.date))[0];
       const eventDate = event.startDate || (shared && !event.sourcePersonalId ? event.date : '');
       const eventDateLabel = eventDate && !Number.isNaN(new Date(eventDate + 'T00:00:00').getTime()) ? fmt(eventDate) : esc(eventDate);
@@ -182,13 +196,13 @@ function openPersonalEventMerge() {
   dialog.showModal();
 }
 function deadlineList(){let ds=deadlines(),filter=deadlineQuickFilter;const draw=()=>{let x=ds.filter(d=>{if(deadlineTypeFilter&&deadlineTypeFilter==='paper'&&!(/paper|Journal/i.test(d.type)))return false;if(deadlineTypeFilter&&deadlineTypeFilter!=='paper'&&d.type!==deadlineTypeFilter)return false;if(filter==='all')return d.status!=='Completed';if(filter==='today')return days(d.date)===0;if(filter==='week')return days(d.date)>=0&&days(d.date)<=7;if(filter==='month')return days(d.date)>=0&&new Date(d.date+'T00:00:00').getMonth()===today.getMonth();if(filter==='overdue')return days(d.date)<0&&d.status!=='Completed';return d.status==='Completed'});$('#deadlineResults').innerHTML=deadlineItems(x)};view.innerHTML=`<div class="toolbar">${[['all','All pending deadlines'],['today','Today'],['week','This week'],['month','This month'],['overdue','Deadline passed'],['completed','Marked complete']].map(([v,n])=>`<button class="filter-btn" data-filter="${v}">${n}</button>`).join('')}${deadlineTypeFilter?`<button class="secondary" id="clearDeadlineType">Clear type: ${esc(deadlineTypeFilter)}</button>`:''}</div><section class="panel"><div class="section-head"><div><h2>Personal deadline tracker</h2><p class="muted">Red ≤3 days or overdue, orange ≤7, yellow ≤15, green later.</p></div></div><div id="deadlineResults"></div></section>`;document.querySelectorAll('[data-filter]').forEach(b=>b.onclick=()=>{filter=b.dataset.filter;deadlineQuickFilter=filter;draw()});let clear=$('#clearDeadlineType');if(clear)clear.onclick=()=>{deadlineTypeFilter='';draw()};draw()}
-function submissionList(){view.innerHTML=`<div class="toolbar"><button class="primary" id="addSubmission">+ Add submission</button></div><section class="panel"><div class="section-head"><div><h2>Manuscript tracker</h2><p class="muted">Track your drafts, submissions, and review stages.</p></div></div><div class="pipeline">${submissions.map(s=>`<div class="pipeline-row"><div><b>${esc(s.title)}</b><div class="muted">${esc(s.eventTitle||'Standalone submission')} · updated ${fmt(s.updated)}</div></div><select class="stage-select" data-id="${s.id}" aria-label="Manuscript stage for ${esc(s.title)}">${stages.map(x=>`<option ${x===s.stage?'selected':''}>${x}</option>`).join('')}</select><button class="small danger submission-delete" data-id="${s.id}">Delete</button></div>`).join('')||'<p class="empty">No submissions tracked yet.</p>'}</div></section>`;$('#addSubmission').onclick=async()=>{let title=prompt('Manuscript title');if(!title)return;let eventTitle=prompt('Related conference or journal (optional)')||'';let s={id:id(),title,eventTitle,stage:'Interested',updated:dateIso(today),updatedAt:Date.now()};submissions.push(s);await put('submissions',s);scheduleCloudSync();render()};document.querySelectorAll('.stage-select').forEach(x=>x.onchange=async()=>{let s=submissions.find(q=>q.id===x.dataset.id);s.stage=x.value;s.updated=dateIso(today);s.updatedAt=Date.now();await put('submissions',s);scheduleCloudSync();render()});document.querySelectorAll('.submission-delete').forEach(x=>x.onclick=async()=>{if(confirm('Delete this submission?')){await remove('submissions',x.dataset.id);submissions=submissions.filter(q=>q.id!==x.dataset.id);scheduleCloudSync();render()}})}
-function notifications(){let ds=deadlines().filter(d=>d.status!=='Completed'&&days(d.date)>=0&&days(d.date)<=30);view.innerHTML=`<section class="panel"><div class="section-head"><div><h2>Personal event reminders</h2><p class="muted">Browser notifications use your personal dates and require permission and an open app.</p></div><button class="primary" id="permission">Enable browser notifications</button></div>${deadlineItems(ds)}</section>`;$('#permission').onclick=async()=>{if(!('Notification'in window))return alert('Browser notifications are not available here.');let p=await Notification.requestPermission();alert('Notification permission: '+p)}}
-function reports(){let ds=deadlines().filter(d=>d.status!=='Completed'&&days(d.date)>=0&&days(d.date)<=7);view.innerHTML=`<section class="panel"><div class="section-head"><div><h2>Weekly personal deadline report</h2></div><button class="primary" id="printReport">Print report</button></div>${deadlineItems(ds)}</section>`;$('#printReport').onclick=()=>window.print()}
+function submissionList(){view.innerHTML=`<div class="toolbar"><button class="primary" id="addSubmission">+ Add submission</button></div><section class="panel"><div class="section-head"><div><h2>Manuscript tracker</h2><p class="muted">Track your drafts, submissions, and review stages.</p></div></div><div class="pipeline">${submissions.map(s=>`<div class="pipeline-row"><div><b>${esc(s.title)}</b><div class="muted">${esc(s.eventTitle||'Standalone submission')} · updated ${fmt(s.updated)}</div></div><select class="stage-select" data-id="${esc(s.id)}" aria-label="Manuscript stage for ${esc(s.title)}">${stages.map(x=>`<option ${x===s.stage?'selected':''}>${x}</option>`).join('')}</select><button class="small danger submission-delete" data-id="${esc(s.id)}">Delete</button></div>`).join('')||'<p class="empty">No submissions tracked yet.</p>'}</div></section>`;$('#addSubmission').onclick=async()=>{let title=prompt('Manuscript title');if(!title?.trim())return;title=title.trim();let eventTitle=prompt('Related conference or journal (optional)')||'';let s={id:id(),title,eventTitle,stage:'Interested',updated:dateIso(new Date()),updatedAt:Date.now()};await put('submissions',s);submissions.push(s);scheduleCloudSync();render()};document.querySelectorAll('.stage-select').forEach(x=>x.onchange=async()=>{let s=submissions.find(q=>q.id===x.dataset.id);s.stage=x.value;s.updated=dateIso(new Date());s.updatedAt=Date.now();await put('submissions',s);scheduleCloudSync();render()});document.querySelectorAll('.submission-delete').forEach(x=>x.onclick=async()=>{if(confirm('Delete this submission?')){await remove('submissions',x.dataset.id);submissions=submissions.filter(q=>q.id!==x.dataset.id);scheduleCloudSync();render()}})}
+function notifications(){let ds=deadlines().filter(d=>!['Archived','Completed'].includes(d.status)&&days(d.date)>=0&&days(d.date)<=30);view.innerHTML=`<section class="panel"><div class="section-head"><div><h2>Personal event reminders</h2><p class="muted">Browser notifications use your personal dates and require permission and an open app.</p></div><button class="primary" id="permission">Enable browser notifications</button></div>${deadlineItems(ds)}</section>`;bindReminderPermission()}
+function reports(){let ds=deadlines().filter(d=>!['Completed','Archived'].includes(d.status)&&days(d.date)>=0&&days(d.date)<=7);view.innerHTML=`<section class="panel"><div class="section-head"><div><h2>Weekly personal deadline report</h2></div><button class="primary" id="printReport">Print report</button></div>${deadlineItems(ds)}</section>`;$('#printReport').onclick=()=>window.print()}
 function backupOnline(){view.innerHTML=`<div class="grid"><section class="panel"><h2>Personal backups</h2><p class="muted" style="margin:8px 0 16px">Save a copy of your personal events, manuscripts, and Bin. Restore only backups you trust.</p><div class="actions"><button id="exportJson" class="primary">Export JSON backup</button><button id="openImport" class="secondary">Restore JSON backup</button><button id="clearDemo" class="secondary">Remove demo records</button></div></section><section class="panel"><h2>Google Drive sync</h2><p id="syncInfo" class="muted" style="margin:8px 0 16px">${googleClientId?'Configured. Your backup stays in Drive’s private app-data folder.':'Add a Google OAuth client ID in Settings to enable sync.'}</p><div class="actions"><button id="syncNow" class="primary">Sync with Google Drive</button><button id="restoreDrive" class="secondary">Replace from Google Drive</button></div><p class="muted" style="margin-top:12px">Works only while online. Your local database remains usable offline.</p></section></div>`;$('#exportJson').onclick=exportJson;$('#openImport').onclick=()=>$('#importDialog').showModal();$('#clearDemo').onclick=async()=>{if(confirm('Remove only demo records?')){for(const e of events.filter(e=>e.demo)){await remove('events',e.id)}events=events.filter(e=>!e.demo);render()}};$('#syncNow').onclick=()=>googleSync('upload');$('#restoreDrive').onclick=()=>googleSync('restore')}
-function settingsOnline(){view.innerHTML=`<section class="panel"><h2>App settings</h2><p class="muted" style="margin:8px 0 16px">This PWA stores data in IndexedDB on this browser. Install it from your browser’s app menu for desktop-style use and offline access after its first load.</p><div class="actions"><button class="secondary" id="dark">Toggle theme</button><button class="secondary" id="resetSearch">Clear search</button></div></section><section class="panel" style="margin-top:18px"><h2>Google Drive connection</h2><p class="muted" style="margin:8px 0 14px">Use the same OAuth client ID and Google account on every device. Automatic sync combines records by their latest update time whenever you save while online. A sign-in may still be required on each device.</p><label>Google OAuth client ID<input id="googleClientId" value="${esc(googleClientId)}" placeholder="1234567890-abc.apps.googleusercontent.com"></label><label style="display:flex;grid-template-columns:auto 1fr;align-items:center;gap:8px;margin-top:14px"><input id="autoDriveSync" type="checkbox" ${autoDriveSync?'checked':''} style="width:auto">Automatically sync changes when online</label><div class="actions" style="margin-top:12px"><button id="saveGoogleClient" class="primary">Save Google configuration</button><button id="connectDrive" class="secondary">Connect and sync now</button><button id="clearGoogleClient" class="secondary">Disconnect</button></div></section>`;$('#dark').onclick=toggleTheme;$('#resetSearch').onclick=()=>{search='';render()};$('#saveGoogleClient').onclick=()=>{let v=$('#googleClientId').value.trim();if(!v.endsWith('.apps.googleusercontent.com'))return alert('Enter a valid Google OAuth web client ID.');googleClientId=v;autoDriveSync=$('#autoDriveSync').checked;localStorage.setItem('academic-desk-google-client-id',v);localStorage.setItem('academic-desk-auto-drive-sync',String(autoDriveSync));alert('Google Drive configuration saved.');render()};$('#connectDrive').onclick=()=>googleSync('sync');$('#clearGoogleClient').onclick=()=>{googleClientId='';autoDriveSync=false;localStorage.removeItem('academic-desk-google-client-id');localStorage.removeItem('academic-desk-auto-drive-sync');render()}}
-function deadlineRow(d={type:'Abstract submission',date:'',status:'Pending'}){return `<div class="deadline-row" data-deadline-id="${esc(d.id||'')}"><select name="deadlineType" aria-label="Deadline type">${types.map(x=>`<option ${x===d.type?'selected':''}>${x}</option>`).join('')}</select><input name="deadlineDate" aria-label="Deadline date" type="date" value="${d.date||''}"><select name="deadlineStatus" aria-label="Deadline status">${['Pending','Completed','Archived'].map(value=>'<option value="'+value+'"'+(d.status===value?' selected':'')+'>'+deadlineStatusLabel(value)+'</option>').join('')}</select><button type="button" class="small danger remove-deadline">Remove</button></div>`}
-function openEvent(data={}){let form=$('#eventForm');form.reset();$('#eventSaveStatus').textContent='';$('#deadlineFields').innerHTML=(data.deadlines||[]).map(deadlineRow).join('');for(const[k,v]of Object.entries(data)){let f=form.elements[k];if(f&&k!=='deadlines')f.value=v||''}$('#eventDialogTitle').textContent=data.id?'Edit personal event':'Add personal event';$('#eventDialog').showModal();setupEventSourceSupplement()}
+function settingsOnline(){view.innerHTML=`<section class="panel"><h2>App settings</h2><p class="muted" style="margin:8px 0 16px">This PWA stores data in IndexedDB on this browser. Install it from your browser’s app menu for desktop-style use and offline access after its first load.</p><div class="actions"><button class="secondary" id="dark">Toggle theme</button><button class="secondary" id="resetSearch">Clear search</button></div></section><section class="panel" style="margin-top:18px"><h2>Google Drive connection</h2><p class="muted" style="margin:8px 0 14px">Use the same OAuth client ID and Google account on every device. Automatic sync combines records by their latest update time whenever you save while online. A sign-in may still be required on each device.</p><label>Google OAuth client ID<input id="googleClientId" value="${esc(googleClientId)}" placeholder="1234567890-abc.apps.googleusercontent.com"></label><label style="display:flex;grid-template-columns:auto 1fr;align-items:center;gap:8px;margin-top:14px"><input id="autoDriveSync" type="checkbox" ${autoDriveSync?'checked':''} style="width:auto">Automatically sync changes when online</label><div class="actions" style="margin-top:12px"><button id="saveGoogleClient" class="primary">Save Google configuration</button><button id="connectDrive" class="secondary">Connect and sync now</button><button id="clearGoogleClient" class="secondary">Disconnect</button></div></section>`;$('#dark').onclick=toggleTheme;$('#resetSearch').onclick=()=>{search='';$('#globalSearch').value='';render()};$('#saveGoogleClient').onclick=()=>{let v=$('#googleClientId').value.trim();if(!v.endsWith('.apps.googleusercontent.com'))return alert('Enter a valid Google OAuth web client ID.');googleClientId=v;autoDriveSync=$('#autoDriveSync').checked;localStorage.setItem('academic-desk-google-client-id',v);localStorage.setItem('academic-desk-auto-drive-sync',String(autoDriveSync));alert('Google Drive configuration saved.');render()};$('#connectDrive').onclick=()=>googleSync('sync');$('#clearGoogleClient').onclick=()=>{googleClientId='';driveSession=null;autoDriveSync=false;localStorage.removeItem('academic-desk-google-client-id');localStorage.removeItem('academic-desk-auto-drive-sync');render()}}
+function deadlineRow(d={type:'Abstract submission',date:'',status:'Pending'}){return `<div class="deadline-row" data-deadline-id="${esc(d.id||'')}"><select name="deadlineType" aria-label="Deadline type">${types.map(x=>`<option ${x===d.type?'selected':''}>${x}</option>`).join('')}</select><input name="deadlineDate" aria-label="Deadline date" type="date" value="${esc(d.date||'')}"><select name="deadlineStatus" aria-label="Deadline status">${['Pending','Completed','Archived'].map(value=>'<option value="'+value+'"'+(d.status===value?' selected':'')+'>'+deadlineStatusLabel(value)+'</option>').join('')}</select><button type="button" class="small danger remove-deadline">Remove</button></div>`}
+function openEvent(data={}){let form=$('#eventForm');form.reset();form.dataset.version=data.id?String(data.updatedAt||0):'';$('#eventSaveStatus').textContent='';$('#deadlineFields').innerHTML=(data.deadlines||[]).map(deadlineRow).join('');for(const[k,v]of Object.entries(data)){let f=form.elements[k];if(f&&k!=='deadlines')f.value=v||''}$('#eventDialogTitle').textContent=data.id?'Edit personal event':'Add personal event';$('#eventDialog').showModal();setupEventSourceSupplement()}
 async function saveEvent() {
   const form = $('#eventForm');
   const button = $('#savePersonalEvent');
@@ -206,6 +220,13 @@ async function saveEvent() {
     form.elements.endDate.focus();
     return;
   }
+  for (const field of ['website','registrationUrl','cfpUrl']) {
+    if (value[field] && !webLink(value[field])) {
+      status.textContent = 'Use an HTTP or HTTPS link without embedded credentials.';
+      form.elements[field].focus();
+      return;
+    }
+  }
   const old = events.find(event => event.id === value.id);
   value.deadlines = readEventDeadlineRows(form).filter(row => row.date)
     .map(row => ({...row, id: row.id || id()}));
@@ -221,10 +242,10 @@ async function saveEvent() {
   button.disabled = true;
   status.textContent = 'Saving event…';
   try {
-    await put('events', value);
+    await put('events', value, form.dataset.version === '' ? undefined : Number(form.dataset.version));
   } catch (error) {
     console.error('Could not save event', error);
-    status.textContent = 'Could not save the event. Your changes are still here. Try again.';
+    status.textContent = error.message || 'Could not save the event. Your changes are still here.';
     return;
   } finally {
     button.disabled = false;
@@ -234,7 +255,7 @@ async function saveEvent() {
   $('#eventDialog').close();
   render();
 }
-function detail(event){let d=(event.deadlines||[]).sort((a,b)=>a.date.localeCompare(b.date));$('#detailContent').innerHTML=`<div class="modal-head"><div><h2>${esc(event.title)}</h2><p class="muted">${esc(event.type)}${event.demo?' · DEMO RECORD':''}</p></div><button type="button" class="icon" data-close="detailDialog">×</button></div><div class="detail-grid">${[['Organizer',event.organizer],['Journal / conference',event.publication],['Location',[event.city,event.country,attendanceLabel(event.mode)].filter(Boolean).join(', ')],['Scope',event.scope],['Dates',event.startDate?fmt(event.startDate)+(event.endDate?' – '+fmt(event.endDate):''):'Not set'],['Indexing',event.indexing],['Tags',event.tags],['Fee',event.fee]].map(([k,v])=>`<div><b>${k}</b>${esc(v||'Not set')}</div>`).join('')}</div><h3>Important dates</h3>${deadlineItems(d.map(x=>({...x,event})).filter(Boolean))}<p style="margin-top:14px">${esc(event.notes||'No notes')}</p><div class="modal-footer"><button class="secondary detail-edit" data-id="${event.id}">Edit event</button><button class="secondary mark-complete" data-id="${event.id}">Mark all deadlines complete</button><button class="secondary danger delete" data-id="${esc(event.id)}">Move to Bin</button>${event.website?`<a class="primary" href="${esc(event.website)}" target="_blank" rel="noopener">Official website</a>`:''}</div>`;$('#detailDialog').showModal()}
+function detail(event){let d=(event.deadlines||[]).sort((a,b)=>a.date.localeCompare(b.date));$('#detailContent').innerHTML=`<div class="modal-head"><div><h2>${esc(event.title)}</h2><p class="muted">${esc(event.type)}${event.demo?' · DEMO RECORD':''}</p></div><button type="button" class="icon" aria-label="Close event details" data-close="detailDialog">×</button></div><div class="detail-grid">${[['Organizer',event.organizer],['Journal / conference',event.publication],['Location',[event.city,event.country,attendanceLabel(event.mode)].filter(Boolean).join(', ')],['Scope',event.scope],['Dates',event.startDate?fmt(event.startDate)+(event.endDate?' – '+fmt(event.endDate):''):'Not set'],['Indexing',event.indexing],['Tags',event.tags],['Fee',event.fee]].map(([k,v])=>`<div><b>${k}</b>${esc(v||'Not set')}</div>`).join('')}</div><h3>Important dates</h3>${deadlineItems(d.map(x=>({...x,event})).filter(Boolean))}<p style="margin-top:14px">${esc(event.notes||'No notes')}</p><div class="modal-footer"><button class="secondary detail-edit" data-id="${esc(event.id)}">Edit event</button><button class="secondary mark-complete" data-id="${esc(event.id)}">Mark all deadlines complete</button><button class="secondary danger delete" data-id="${esc(event.id)}">Move to Bin</button>${webLink(event.website)?`<a class="primary" href="${esc(webLink(event.website))}" target="_blank" rel="noopener">Official website</a>`:''}</div>`;$('#detailDialog').showModal()}
 const personalBin = {events:[], submissions:[]};
 async function snapshot() {
   const [eventRecords, submissionRecords] = await Promise.all([all('events'), all('submissions')]);
@@ -279,17 +300,141 @@ async function updatePersonalBin(name, recordId, action, button, expectedBinUpda
 }
 
 function loadGoogleScript(){return new Promise((resolve,reject)=>{if(window.google?.accounts?.oauth2)return resolve();let script=document.createElement('script');script.src='https://accounts.google.com/gsi/client';script.async=true;script.onload=resolve;script.onerror=()=>reject(Error('Could not load Google sign-in. Check your connection.'));document.head.append(script)})}
-async function googleToken(silent=false){if(!googleClientId)throw Error('Add your Google OAuth client ID in Settings first.');await loadGoogleScript();return new Promise((resolve,reject)=>{googleTokenClient=google.accounts.oauth2.initTokenClient({client_id:googleClientId,scope:'https://www.googleapis.com/auth/drive.appdata',callback:r=>r.error?reject(Error(r.error)):resolve(r.access_token)});googleTokenClient.requestAccessToken({prompt:silent?'':'consent'})})}
-async function googleFailure(response,action){let detail='';try{let body=await response.json();detail=body?.error?.message||''}catch{}throw Error(`${action} failed (${response.status})${detail?`: ${detail}`:''}`)}
-async function driveFile(token){let r=await fetch('https://www.googleapis.com/drive/v3/files?spaces=appDataFolder&q='+encodeURIComponent("name='academic-desk-sync.json'")+'&fields=files(id,name,modifiedTime)',{headers:{Authorization:'Bearer '+token}});if(!r.ok)await googleFailure(r,'Google Drive search');return(await r.json()).files?.[0]}
+let driveSession;
+async function googleToken(silent = false) {
+  if (!googleClientId) throw Error('Add your Google OAuth client ID in Settings first.');
+  if (driveSession?.client === googleClientId && driveSession.until > Date.now()) return driveSession.token;
+  if (silent) throw Error('Open Data backup & sync and choose Sync with Google Drive to reconnect.');
+  await loadGoogleScript();
+  return new Promise((resolve,reject) => {
+    googleTokenClient = google.accounts.oauth2.initTokenClient({
+      client_id:googleClientId, scope:'https://www.googleapis.com/auth/drive.appdata',
+      error_callback:() => reject(Error('Google sign-in closed or was blocked. Try sync again.')),
+      callback:response => {
+        if (response.error || !response.access_token) return reject(Error('Google Drive authorization was declined or expired.'));
+        driveSession = {client:googleClientId,token:response.access_token,until:Date.now() + Math.max(0,Number(response.expires_in || 0)-60)*1000};
+        resolve(driveSession.token);
+      }
+    });
+    googleTokenClient.requestAccessToken({prompt:''});
+  });
+}
+async function googleFailure(response,action){if(response.status===401)driveSession=null;let detail='';try{let body=await response.json();detail=body?.error?.message||''}catch{}throw Error(`${action} failed (${response.status})${detail?`: ${detail}`:''}`)}
+async function driveFile(token){let r=await fetch('https://www.googleapis.com/drive/v3/files?spaces=appDataFolder&q='+encodeURIComponent("trashed = false and name='academic-desk-sync.json'")+'&fields=files(id,name,modifiedTime)',{headers:{Authorization:'Bearer '+token}});if(!r.ok)await googleFailure(r,'Google Drive search');return(await r.json()).files?.[0]}
 function googleSync(mode) { return mergedGoogleSync(mode); }
 async function exportJson() {
   const blob = new Blob([JSON.stringify(await snapshot(), null, 2)], {type:'application/json'});
   download(blob,'academic-desk-backup.json');
 }
-function exportIcs(){let lines=['BEGIN:VCALENDAR','VERSION:2.0','PRODID:-//Academic Desk//EN'];events.forEach(e=>{if(!e.startDate)return;lines.push('BEGIN:VEVENT',`UID:${e.id}@academic-desk`,`DTSTART;VALUE=DATE:${e.startDate.replaceAll('-','')}`,`SUMMARY:${e.title.replace(/[\\,;]/g,'\\$&')}`,`DESCRIPTION:${(e.notes||'').replace(/\n/g,'\\n')}`,'END:VEVENT')});lines.push('END:VCALENDAR');download(new Blob([lines.join('\r\n')],{type:'text/calendar'}),'academic-events.ics')}
-function icsDate(value){let m=(value||'').match(/^(\d{4})(\d{2})(\d{2})/);return m?`${m[1]}-${m[2]}-${m[3]}`:''}function unfoldIcs(text){return text.replace(/\r?\n[ \t]/g,'').split(/\r?\n/)}function unescapeIcs(value=''){return value.replace(/\\n/g,'\n').replace(/\\([,;\\])/g,'$1')}
-function importIcs(){let input=document.createElement('input');input.type='file';input.accept='.ics,text/calendar';input.onchange=async()=>{let file=input.files?.[0];if(!file)return;try{let lines=unfoldIcs(await file.text()),records=[],current=null;for(const line of lines){if(line==='BEGIN:VEVENT'){current={}}else if(line==='END:VEVENT'){if(current?.SUMMARY&&current.DTSTART)records.push(current);current=null}else if(current){let i=line.indexOf(':');if(i>0){let key=line.slice(0,i).split(';')[0],value=line.slice(i+1);current[key]=value}}}if(!records.length)return alert('No calendar events were found in this ICS file.');let added=0,skipped=0;for(const r of records){let title=unescapeIcs(r.SUMMARY),startDate=icsDate(r.DTSTART),endDate=icsDate(r.DTEND)||startDate;if(events.some(e=>e.title===title&&e.startDate===startDate)){skipped++;continue}let event={id:id(),title,type:'Other',priority:'Medium',organizer:'Imported from ICS',publication:'',country:'',city:'',mode:'Offline',scope:'National',startDate,endDate,website:'',registrationUrl:'',cfpUrl:'',indexing:'Not specified',fee:'',tags:'Imported calendar',notes:unescapeIcs(r.DESCRIPTION||''),deadlines:[{id:id(),type:'Conference date',date:startDate,status:'Pending'}],createdAt:Date.now(),updatedAt:Date.now(),demo:false};events.push(event);await put('events',event);added++}alert(`Imported ${added} event${added===1?'':'s'}${skipped?`; skipped ${skipped} duplicate${skipped===1?'':'s'}`:''}.`);render()}catch{alert('This file could not be read as an ICS calendar.')}};input.click()}
+function icsText(value) {
+  return String(value || '').replace(/\\/g,'\\\\').replace(/\r\n?|\n/g,'\\n').replace(/[,;]/g,'\\$&');
+}
+function exportIcs() {
+  const lines = ['BEGIN:VCALENDAR','VERSION:2.0','PRODID:-//Academic Desk//Calendar//EN'];
+  const stamp = new Date().toISOString().replace(/[-:]/g,'').replace(/\.\d{3}Z$/,'Z');
+  const add = (uid, date, title, details) => {
+    lines.push('BEGIN:VEVENT','UID:' + uid,'DTSTAMP:' + stamp,'DTSTART;VALUE=DATE:' + date.replaceAll('-',''),
+      'SUMMARY:' + icsText(title), ...details, 'END:VEVENT');
+  };
+  for (const event of events) {
+    const uid = encodeURIComponent(event.id) + '@academic-desk';
+    if (validDate(event.startDate)) {
+      const end = validDate(event.endDate) ? event.endDate : event.startDate;
+      const exclusive = dateIso(calendarDateAt(new Date(end + 'T00:00:00'),1));
+      add(uid,event.startDate,event.title,['DTEND;VALUE=DATE:' + exclusive.replaceAll('-',''),'DESCRIPTION:' + icsText(event.notes)]);
+    }
+    for (const [index, row] of (event.deadlines || []).entries()) {
+      if (!validDate(row.date)) continue;
+      add(encodeURIComponent(row.id || index) + '.' + uid,row.date,event.title + ' · ' + row.type,[
+        'RELATED-TO:' + uid,'X-ACADEMIC-DESK-TITLE:' + icsText(event.title),'X-ACADEMIC-DESK-DEADLINE:' + icsText(row.type),
+        'X-ACADEMIC-DESK-STATUS:' + icsText(row.status),
+      ]);
+    }
+  }
+  lines.push('END:VCALENDAR');
+  const encoder = new TextEncoder();
+  const folded = lines.map(line => {
+    let size = 0, result = '';
+    for (const character of line) {
+      const bytes = encoder.encode(character).length;
+      if (size + bytes > 75) { result += '\r\n '; size = 1; }
+      result += character; size += bytes;
+    }
+    return result;
+  });
+  download(new Blob([folded.join('\r\n') + '\r\n'],{type:'text/calendar'}),'academic-events.ics');
+}
+function readIcsDate(value) {
+  const match = /^(\d{4})(\d{2})(\d{2})(?:T(\d{2})(\d{2})(\d{2})(Z)?)?$/.exec(value || '');
+  if (!match) return '';
+  const date = match[1] + '-' + match[2] + '-' + match[3];
+  if (!validDate(date)) return '';
+  if (!match[4]) return date;
+  const time = new Date(date + 'T' + match[4] + ':' + match[5] + ':' + match[6] + (match[7] || ''));
+  return Number.isFinite(time.getTime()) ? (match[7] ? dateIso(time) : date) : '';
+}
+function parseCalendar(text) {
+  const rows = [];
+  let record, depth = 0;
+  const unescape = value => value.replace(/\\([nN,;\\])/g,(_,c) => c.toLowerCase() === 'n' ? '\n' : c);
+  for (const line of text.replace(/^\uFEFF/,'').replace(/\r?\n[ \t]/g,'').split(/\r?\n/)) {
+    if (line.toUpperCase() === 'BEGIN:VEVENT') { record = Object.create(null); depth = 0; continue; }
+    if (!record) continue;
+    if (line.toUpperCase() === 'END:VEVENT') { rows.push(record); record = null; continue; }
+    if (/^BEGIN:/i.test(line)) { depth++; continue; }
+    if (/^END:/i.test(line)) { depth--; continue; }
+    const colon = line.indexOf(':');
+    if (!depth && colon > 0) record[line.slice(0,colon).split(';')[0].toUpperCase()] = unescape(line.slice(colon+1));
+  }
+  if (!rows.length || record) throw Error('No complete calendar events were found.');
+  const groups = new Map();
+  let recurring = 0;
+  for (const [index,row] of rows.entries()) {
+    const start = readIcsDate(row.DTSTART);
+    const end = row.DTEND ? readIcsDate(row.DTEND) : start;
+    if (!row.SUMMARY?.trim() || !start || !end || end < start) throw Error('Calendar entry ' + (index + 1) + ' has a missing title or invalid date.');
+    const kind = row['X-ACADEMIC-DESK-DEADLINE'];
+    const parent = kind && row['RELATED-TO'];
+    const key = parent || (row.UID && row['RECURRENCE-ID'] ? row.UID + ':' + row['RECURRENCE-ID'] : row.UID) || String(index);
+    const event = groups.get(key) || {id:id(),title:'',type:'Other',priority:'Medium',startDate:'',endDate:'',deadlines:[],createdAt:Date.now(),updatedAt:Date.now()};
+    if (parent) {
+      event.title ||= row['X-ACADEMIC-DESK-TITLE'] || row.SUMMARY;
+      event.deadlines.push({id:id(),type:kind,date:start,status:['Completed','Archived'].includes(row['X-ACADEMIC-DESK-STATUS']) ? row['X-ACADEMIC-DESK-STATUS'] : 'Pending'});
+    } else {
+      event.title = row.SUMMARY;
+      event.startDate = start;
+      event.endDate = /^\d{8}$/.test(row.DTEND || '') && end > start ? dateIso(calendarDateAt(new Date(end + 'T00:00:00'),-1)) : end;
+      event.notes = row.DESCRIPTION || '';
+    }
+    groups.set(key,event);
+    if (row.RRULE) recurring++;
+  }
+  return {records:[...groups.values()],recurring};
+}
+function importIcs() {
+  const input = document.createElement('input');
+  input.type = 'file'; input.accept = '.ics,text/calendar';
+  input.onchange = async () => {
+    const file = input.files?.[0];
+    if (!file) return;
+    try {
+      const {records,recurring} = parseCalendar(await file.text());
+      if (recurring && !confirm('This file contains recurring events. Import only their listed dates?')) return;
+      const signature = event => JSON.stringify([event.title,event.startDate || '',...(event.startDate ? [] : (event.deadlines || []).map(d => [d.type,d.date]))]);
+      const known = new Set(events.map(signature));
+      const incoming = records.filter(event => {
+        const key = signature(event);
+        if (known.has(key)) return false;
+        known.add(key); return true;
+      });
+      await loadPersonalBackup({events:incoming,submissions:[]});
+      if (incoming.length) scheduleCloudSync();
+      render();
+      alert('Imported ' + incoming.length + ' events. Skipped ' + (records.length-incoming.length) + ' duplicates.');
+    } catch (error) { alert(error.message || 'Could not import this calendar.'); }
+  };
+  input.click();
+}
 function download(blob,name){let a=document.createElement('a');a.href=URL.createObjectURL(blob);a.download=name;a.click();setTimeout(()=>URL.revokeObjectURL(a.href),200)}
 async function restore() {
   const file = $('#backupFile').files[0];
@@ -313,11 +458,11 @@ function bind(){window.addEventListener('hashchange',()=>{route=location.hash.sl
     } else {
       location.hash = 'events';
     }
-  };document.addEventListener('click',async e=>{if(route==='calendar'&&!e.target.closest('.calendar-tools'))view.querySelectorAll('.calendar-tools[open]').forEach(menu=>menu.open=false);let c=e.target.closest('[data-close]');if(c)$('#'+c.dataset.close).close();let go=e.target.closest('[data-go]');if(go){route=go.dataset.go;location.hash=route}let dash=e.target.closest('[data-dashboard-filter]');if(dash){let [target,value]=dash.dataset.dashboardFilter.split(':');route=target;if(target==='deadlines'){deadlineTypeFilter=value==='week'||value==='overdue'?'':value;deadlineQuickFilter=value==='week'?'week':value==='overdue'?'overdue':'all'}else{search=value==='completed'?'':value||''}location.hash=route;render()}let edit=e.target.closest('.edit,.detail-edit');if(edit){let x=events.find(q=>q.id===edit.dataset.id);if(x){$('#detailDialog').close();openEvent(x)}}let dup=e.target.closest('.duplicate');if(dup){let x=events.find(q=>q.id===dup.dataset.id);if(x){let copy=structuredClone(x);copy.id='';copy.title+=' (copy)';openEvent(copy)}}let del=e.target.closest('.delete');if(del)await updatePersonalBin('events',del.dataset.id,'move',del);let op=e.target.closest('.event-open,.deadline-open,.calendar-open');if(op){let eventId=op.dataset.id||op.dataset.eventId;let x=events.find(q=>q.id===eventId);if(x)detail(x)}let complete=e.target.closest('.mark-complete');if(complete){let x=events.find(q=>q.id===complete.dataset.id);x.deadlines.forEach(d=>d.status='Completed');x.updatedAt=Date.now();await put('events',x);$('#detailDialog').close();render()}let rm=e.target.closest('.remove-deadline');if(rm)rm.parentElement.remove()});$('#addDeadline').onclick=()=>$('#deadlineFields').insertAdjacentHTML('beforeend',deadlineRow());$('#eventForm').addEventListener('submit',e=>{e.preventDefault();saveEvent()});$('#restoreBackup').onclick=restore;if(localStorage.getItem('academic-desk-theme')==='dark')document.body.classList.add('dark')}
+  };document.addEventListener('click',async e=>{if(route==='calendar'&&!e.target.closest('.calendar-tools'))view.querySelectorAll('.calendar-tools[open]').forEach(menu=>menu.open=false);let c=e.target.closest('[data-close]');if(c)$('#'+c.dataset.close).close();let go=e.target.closest('[data-go]');if(go){route=go.dataset.go;location.hash=route}let dash=e.target.closest('[data-dashboard-filter]');if(dash){let [target,value]=dash.dataset.dashboardFilter.split(':');route=target;if(target==='deadlines'){deadlineTypeFilter=value==='week'||value==='overdue'?'':value;deadlineQuickFilter=value==='week'?'week':value==='overdue'?'overdue':'all'}else{search=value==='completed'?'':value||''}location.hash=route;render()}let edit=e.target.closest('.edit,.detail-edit');if(edit){let x=events.find(q=>q.id===edit.dataset.id);if(x){$('#detailDialog').close();openEvent(x)}}let dup=e.target.closest('.duplicate');if(dup){let x=events.find(q=>q.id===dup.dataset.id);if(x){let copy=structuredClone(x);copy.id='';copy.title+=' (copy)';openEvent(copy)}}let del=e.target.closest('.delete');if(del)await updatePersonalBin('events',del.dataset.id,'move',del);let op=e.target.closest('.event-open,.deadline-open,.calendar-open');if(op){let eventId=op.dataset.id||op.dataset.eventId;let x=events.find(q=>q.id===eventId);if(x)detail(x)}let complete=e.target.closest('.mark-complete');if(complete){let x=events.find(q=>q.id===complete.dataset.id);x.deadlines.forEach(d=>d.status='Completed');x.updatedAt=Date.now();await put('events',x);scheduleCloudSync();$('#detailDialog').close();render()}let rm=e.target.closest('.remove-deadline');if(rm)rm.parentElement.remove()});$('#addDeadline').onclick=()=>$('#deadlineFields').insertAdjacentHTML('beforeend',deadlineRow());$('#eventForm').addEventListener('submit',e=>{e.preventDefault();saveEvent()});$('#restoreBackup').onclick=restore;const system=matchMedia('(prefers-color-scheme: dark)');const applyTheme=()=>{const dark=localStorage.getItem('academic-desk-theme')==='dark'||(!localStorage.getItem('academic-desk-theme')&&system.matches);document.body.classList.toggle('dark',dark);document.documentElement.style.colorScheme=dark?'dark':'light'};applyTheme();system.addEventListener('change',applyTheme)}
 // Hybrid operation: IndexedDB handles offline use; Drive sync is optional when online.
 let driveSyncQueue = Promise.resolve();
 function scheduleCloudSync() {
-  if (!autoDriveSync || !googleClientId || !navigator.onLine) return;
+  if (!labAdmin || !autoDriveSync || !googleClientId || !navigator.onLine) return;
   clearTimeout(syncTimer);
   syncTimer = setTimeout(() => mergedGoogleSync('sync', true), 1200);
 }
@@ -326,6 +471,7 @@ function mergedGoogleSync(mode = 'sync', silent = false) {
   return driveSyncQueue;
 }
 async function syncPersonalBackup(mode, silent) {
+  if (!labAdmin || (silent && !autoDriveSync)) return;
   if (!navigator.onLine) {
     if (!silent) alert('Google Drive sync needs an internet connection.');
     return;
@@ -334,6 +480,7 @@ async function syncPersonalBackup(mode, silent) {
     const token = await googleToken(silent);
     const file = await driveFile(token);
     const headers = {Authorization:'Bearer ' + token};
+    let remoteVersion;
     if (mode === 'restore' && !file) {
       if (!silent) alert('No Academic Desk backup was found in this Google account.');
       return;
@@ -341,6 +488,7 @@ async function syncPersonalBackup(mode, silent) {
     if (file) {
       const response = await fetch('https://www.googleapis.com/drive/v3/files/' + file.id + '?alt=media', {headers});
       if (!response.ok) await googleFailure(response, 'Google Drive download');
+      remoteVersion = response.headers.get('ETag');
       const remote = await response.json();
       if (mode === 'restore' && !confirm('Replace local events and submissions with the Drive backup? Items in the Bin are kept.')) return;
       await loadPersonalBackup(remote, mode === 'restore');
@@ -353,15 +501,17 @@ async function syncPersonalBackup(mode, silent) {
         '--' + boundary, 'Content-Type: application/json; charset=UTF-8', '', JSON.stringify(await snapshot()),
         '--' + boundary + '--'].join('\r\n');
       const url = 'https://www.googleapis.com/upload/drive/v3/files' + (file ? '/' + file.id : '') + '?uploadType=multipart';
-      const response = await fetch(url,{method:file ? 'PATCH' : 'POST',headers:{...headers,'Content-Type':'multipart/related; boundary=' + boundary},body});
+      const response = await fetch(url,{method:file ? 'PATCH' : 'POST',headers:{...headers,...(remoteVersion ? {'If-Match':remoteVersion} : {}),'Content-Type':'multipart/related; boundary=' + boundary},body});
+      if (response.status === 412) throw Error('Another device updated the Drive backup. Sync again to merge its changes.');
       if (!response.ok) await googleFailure(response,'Google Drive upload');
       localStorage.setItem('academic-desk-last-google-sync',new Date().toISOString());
     }
     if (!silent) alert(mode === 'restore' ? 'Restored from Google Drive.' : 'Devices synchronized with Google Drive.');
     render();
   } catch (error) {
-    if (!silent) alert(error.message || 'Google Drive sync did not finish.');
-    console.error('Google Drive sync:', error);
+    if (silent) $('#syncText').textContent = 'Personal changes saved locally. Open Data backup & sync to reconnect Drive.';
+    else alert(error.message || 'Google Drive sync did not finish.');
+
   }
 }
 function backup(){return backupOnline()}
@@ -379,7 +529,7 @@ function loadOcr(){return new Promise((resolve,reject)=>{if(window.Tesseract)ret
 
 // Shared Lab Workspace. Personal events remain only in IndexedDB; these records
 // live in Firestore and are available to every invited browser session.
-let baseRender=render,labSdk,labUser,labAdmin=localStorage.getItem('academic-desk-lab-admin')==='true',labState={members:[],events:[],updates:[],announcements:[],reminders:[],eventProgress:[]},labUnsubscribers=[];
+let baseRender=render,labSdk,labUser,labAdmin=false,labState={members:[],events:[],updates:[],announcements:[],reminders:[],eventProgress:[]},labUnsubscribers=[];
 render=()=>{if(route==='lab'){renderNav();$('#pageTitle').textContent='Lab Workspace Dashboard';labWorkspace();return}baseRender()};
 const labEsc = esc;
 const labMemberPalette = ['#1E40AF', '#9A3412', '#6B21A8', '#115E59', '#9D174D', '#374151', '#854D0E', '#3730A3'];
@@ -402,23 +552,54 @@ function loadLabSdk() {
   labSdkLoading ||= initializeLabSdk().finally(() => { labSdkLoading = null; });
   return labSdkLoading;
 }
-async function initializeLabSdk(){let config=await import('./lab-config.js');if(!config.labFirebaseConfig.apiKey||!config.labFirebaseConfig.appId)throw Error('The shared workspace is being configured. Please refresh in a minute.');let [app,auth,store]=await Promise.all([import('https://www.gstatic.com/firebasejs/10.13.2/firebase-app.js'),import('https://www.gstatic.com/firebasejs/10.13.2/firebase-auth.js'),import('https://www.gstatic.com/firebasejs/10.13.2/firebase-firestore.js')]);let firebase=app.initializeApp(config.labFirebaseConfig),database=store.initializeFirestore(firebase,{localCache:store.persistentLocalCache({tabManager:store.persistentMultipleTabManager()})});let identity=auth.getAuth(firebase);await identity.authStateReady();labUser=identity.currentUser;labSdk={...store,db:database,auth:identity,authApi:auth};return labSdk}
-function labWorkspace(){view.innerHTML='<section class="panel"><h2>Shared Lab Workspace</h2><p class="muted">Connecting your guest workspace…</p></section>';startLab().catch(error=>{if(route!=='lab')return;view.innerHTML=`<section class="panel"><h2>Shared Lab Workspace</h2><p class="muted">${labEsc(error.message||'The workspace is unavailable while offline.')}</p><button class="secondary" id="retryLab">Retry</button></section>`;$('#retryLab').onclick=()=>labWorkspace()})}
-async function startLab() {
+async function initializeLabSdk(){let config=await import('./lab-config.js');if(!config.labFirebaseConfig.apiKey||!config.labFirebaseConfig.appId)throw Error('The shared workspace is being configured. Please refresh in a minute.');let [app,auth,store]=await Promise.all([import('https://www.gstatic.com/firebasejs/10.13.2/firebase-app.js'),import('https://www.gstatic.com/firebasejs/10.13.2/firebase-auth.js'),import('https://www.gstatic.com/firebasejs/10.13.2/firebase-firestore.js')]);if(navigator.serviceWorker&&!navigator.serviceWorker.controller)navigator.serviceWorker.ready.then(reg=>reg.active?.postMessage('cache-lab-sdk'));let firebase=app.initializeApp(config.labFirebaseConfig),database=store.initializeFirestore(firebase,{localCache:store.persistentLocalCache({tabManager:store.persistentMultipleTabManager()})});let identity=auth.getAuth(firebase);await identity.authStateReady();labUser=identity.currentUser;auth.onAuthStateChanged(identity,user=>{if(labUser && user?.uid!==labUser.uid){clearLabSession();location.reload()}});labSdk={...store,db:database,auth:identity,authApi:auth};return labSdk}
+function labWorkspace(){if(labUnsubscribers.length&&!labState.syncError){paintLab();return}view.innerHTML='<section class="panel"><h2>Shared Lab Workspace</h2><p class="muted">Connecting your guest workspace…</p></section>';startLab().catch(error=>{if(route!=='lab')return;view.innerHTML=`<section class="panel"><h2>Shared Lab Workspace</h2><p class="muted">${labEsc(error.message||'The workspace is unavailable while offline.')}</p><button class="secondary" id="retryLab">Retry</button></section>`;$('#retryLab').onclick=()=>labWorkspace();if(labSdk?.auth.currentUser&&!labSdk.auth.currentUser.isAnonymous){const other=document.createElement('button');other.className='secondary';other.textContent='Use another account';other.onclick=signOutLab;view.querySelector('.panel').append(other)}})}
+let connectingLab;
+let labPaintFrame;
+function scheduleLabPaint() {
+  if (route !== 'lab' || labPaintFrame) return;
+  labPaintFrame = requestAnimationFrame(() => {
+    labPaintFrame = 0;
+    const field = document.activeElement;
+    if (field?.matches('#labName,[data-member-name]')) {
+      field.addEventListener('focusout', () => setTimeout(scheduleLabPaint, 100), {once:true});
+      return;
+    }
+    paintLab();
+  });
+}
+function startLab() {
+  if (labUnsubscribers.length && !labState.syncError) { paintLab(); return Promise.resolve(); }
+  connectingLab ||= connectLab().finally(() => { connectingLab = null; });
+  return connectingLab;
+}
+async function connectLab() {
   const sdk = await loadLabSdk();
-  if (!labUser) throw Error('Sign in with your linked lab account.');
+  if (!labUser) return;
   const {db, doc, getDoc, onSnapshot, collection} = sdk;
   const member = await getDoc(doc(db,'labMembers',labUser.uid));
   if (!member.exists()) throw Error('This account is not on the lab roster.');
   const admin = await getDoc(doc(db,'labSettings','admin'));
   labState.adminId = admin.exists() ? admin.data().uid : '';
   labAdmin = Boolean(labUser.uid === labState.adminId);
-  localStorage.setItem('academic-desk-lab-admin', String(labAdmin));
-  labState.adminUnclaimed = !admin.exists();
+
+  delete labState.syncError;
+  renderNav();
+  if (route === 'settings' || route === 'backup' || route === 'privacy') render();
   labUnsubscribers.forEach(stop => stop());
   labUnsubscribers = [];
   const watch = (name, path) => labUnsubscribers.push(onSnapshot(collection(db,path), snapshot => {
-    const records = snapshot.docs.map(item => ({...item.data(), id:item.id}));
+    const records = snapshot.docs.map(item => {
+      const data = item.data();
+      if (name === 'members') return {...data, id:item.id, displayName: typeof data.displayName === 'string' ? data.displayName : 'Lab member'};
+      if (name !== 'events') return {...data, id:item.id};
+      return {...data, id:item.id, deadlines:Array.isArray(data.deadlines) ? data.deadlines.filter(d => validDate(d?.date) && typeof d.type === 'string') : []};
+    });
+    if (name === 'members' && !snapshot.metadata.fromCache && !records.some(record => record.id === labUser?.uid)) {
+      clearLabSession();
+      render();
+      return;
+    }
     const activity = name === 'updates' ? records.filter(record => record.kind !== 'event-progress') : records;
     if (name === 'updates') labState.eventProgress = records.filter(record => record.kind === 'event-progress' && !record.bin);
     labState[name] = activity.filter(record => !record.bin);
@@ -430,13 +611,25 @@ async function startLab() {
       refreshArchive();
       refreshSharedProgress();
     }
-    paintLab();
+    scheduleLabPaint();
   }, error => {
-    console.error('Shared workspace sync:', error);
+    if (error.code === 'permission-denied') {
+      clearLabSession();
+      render();
+      return;
+    }
+    console.warn('Shared workspace sync:', error.code);
     labState.syncError = 'Shared data could not be loaded: ' + error.message;
     if (route === 'bin') renderBin();
     paintLab();
   }));
+  labUnsubscribers.push(onSnapshot(doc(db,'labSettings','admin'), snapshot => {
+    labState.adminId = snapshot.data()?.uid || '';
+    const changed = labAdmin !== (labState.adminId === labUser?.uid);
+    labAdmin = Boolean(labUser && labState.adminId === labUser.uid);
+    if (changed) { renderNav(); if (['backup','settings'].includes(route)) render(); paintLab(); }
+  }));
+  scheduleCloudSync();
   watch('members','labMembers');
   labSections.forEach(section => watch(section.records, section.collection));
   if (route === 'bin') renderBin();
@@ -838,9 +1031,7 @@ function paintLab() {
     labSections.map(section => `<div class="lab-section-shortcut"><button type="button" class="lab-section-jump" data-lab-jump="${section.id}">
       ${section.title}<small class="lab-section-author" hidden></small></button>
       <button type="button" class="lab-section-count" data-lab-notices="${section.records}" hidden></button></div>`).join('') + '</div>';
-  const setup = labState.adminUnclaimed
-    ? labCard('Administrator setup', 'This lab has no administrator yet. Claim this role on the owner’s browser before sharing the link.',
-      '<button id="claimLabAdmin" class="primary">Claim administrator</button>') : '';
+  const setup = labState.syncError ? '<p role="status">' + esc(labState.syncError) + '</p>' : '';
   const panels = labSections.map(section => labCard(
     section.title,
     labPreview(labState[section.records], section.id, record => labRecordRow(record, section.type), section.empty),
@@ -849,6 +1040,15 @@ function paintLab() {
   )).join('');
   view.innerHTML = hero + shortcuts + labDashboardOverview() + setup + '<div class="lab-grid">' + panels + '</div>' + renderLabAdministration();
   bindLabControls();
+  for (const button of view.querySelectorAll('#saveLabName,.save-member,.delete-member,.lab-edit,#addLabEvent,#addLabReminder,#addLabAnnouncement,#addLabUpdate')) {
+    const action = button.onclick;
+    if (action) button.onclick = async event => {
+      button.disabled = true;
+      try { await action(event); }
+      catch { alert('Could not save the shared change. Refresh the record, check your lab access and try again.'); }
+      finally { button.disabled = false; }
+    };
+  }
   $('#openLabArchive').onclick = openArchive;
   view.querySelectorAll('[data-lab-jump]').forEach(button => button.onclick = () => {
     const section = document.getElementById(button.dataset.labJump);
@@ -860,10 +1060,10 @@ function paintLab() {
     if (record) showSharedDetails(record);
   });
 }
-function bindLabControls(){let sdk=labSdk,{db,doc,setDoc,addDoc,collection,deleteDoc,updateDoc}=sdk;$('#saveLabName').onclick=async()=>{let displayName=$('#labName').value.trim();if(!displayName)return;localStorage.setItem('academic-desk-lab-name',displayName);await setDoc(doc(db,'labMembers',labUser.uid),{displayName,updatedAt:Date.now()},{merge:true})};let claim=$('#claimLabAdmin');if(claim)claim.onclick=async()=>{await setDoc(doc(db,'labSettings','admin'),{uid:labUser.uid,claimedAt:Date.now()});labAdmin=true;localStorage.setItem('academic-desk-lab-admin','true');labState.adminUnclaimed=false;renderNav();paintLab()};$('#addLabEvent').onclick=()=>labAdd('labEvents','Shared event title','Date (YYYY-MM-DD)','date');$('#addLabReminder').onclick=()=>labAdd('labReminders','Reminder title','Due date (YYYY-MM-DD)','dueDate');$('#addLabAnnouncement').onclick=()=>labAdd('labAnnouncements','Announcement','Details','description');$('#addLabUpdate').onclick=()=>labAdd('labUpdates','Research activity','Details','description');document.querySelectorAll('.lab-edit').forEach(button=>button.onclick=()=>labEdit(button.dataset.kind,button.dataset.id));document.querySelectorAll('.lab-delete').forEach(button=>button.onclick=()=>moveSharedToBin(button.dataset.kind,button.dataset.id,button));document.querySelectorAll('.save-member').forEach(button=>button.onclick=async()=>{let displayName=document.querySelector(`[data-member-name="${button.dataset.id}"]`).value.trim();if(displayName)await updateDoc(doc(db,'labMembers',button.dataset.id),{displayName,updatedAt:Date.now()})});document.querySelectorAll('.delete-member').forEach(button=>button.onclick=async()=>{if(confirm('Remove this guest from the lab workspace? Their shared records remain available for review.'))await deleteDoc(doc(db,'labMembers',button.dataset.id))})}
-async function labEdit(kind,recordId){let map={event:['events','labEvents','date','Date (YYYY-MM-DD)'],reminder:['reminders','labReminders','dueDate','Due date (YYYY-MM-DD)'],announcement:['announcements','labAnnouncements','description','Details'],update:['updates','labUpdates','description','Details']}[kind],record=labState[map[0]].find(x=>x.id===recordId);if(!record)return;let title=prompt('Title',record.title||'');if(!title?.trim())return;let value=prompt(map[3],record[map[2]]||'');if(value===null)return;await labSdk.updateDoc(labSdk.doc(labSdk.db,map[1],recordId),{title:title.trim(),[map[2]]:value.trim(),updatedAt:Date.now()})}
-async function labAdd(path,titleLabel,valueLabel,valueKey){let title=prompt(titleLabel);if(!title?.trim())return;let value=prompt(valueLabel);if(value===null)return;await labSdk.addDoc(labSdk.collection(labSdk.db,path),{title:title.trim(),[valueKey]:value.trim(),authorId:labUser.uid,authorName:labState.members.find(x=>x.id===labUser.uid)?.displayName||'Guest',createdAt:Date.now(),updatedAt:Date.now()})}
-let labStyle=document.createElement('style');labStyle.textContent='.lab-hero{display:flex;align-items:center;justify-content:space-between;gap:16px;background:linear-gradient(135deg,#173ea5,#294fac);color:#fff;border-radius:14px;padding:22px;margin-bottom:18px}.lab-hero .muted{color:#e2e9ff}.eyebrow{text-transform:uppercase;letter-spacing:.08em;font-size:10px;color:#bfd0ff}.lab-name{display:flex;gap:8px;min-width:260px}.lab-name input{background:#fff}.lab-grid{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:18px}.lab-panel{min-height:190px}.user-dot{display:inline-block;width:9px;height:9px;border-radius:50%;margin-right:6px}.author-name{font-weight:700}.lab-members{display:grid;gap:8px;margin-top:12px}.lab-member{display:grid;grid-template-columns:auto 1fr auto auto auto;gap:8px;align-items:center}.lab-member small{color:var(--muted)}@media(max-width:700px){.lab-hero{display:grid}.lab-name{min-width:0}.lab-grid{grid-template-columns:1fr}.lab-member{grid-template-columns:auto 1fr auto}}';document.head.append(labStyle);
+function bindLabControls(){let {db,doc,deleteDoc,updateDoc}=labSdk;$('#saveLabName').onclick=async()=>{let displayName=$('#labName').value.trim();if(!displayName)return;await updateDoc(doc(db,'labMembers',labUser.uid),{displayName,updatedAt:Date.now()});localStorage.setItem('academic-desk-lab-name',displayName)};$('#addLabEvent').onclick=()=>labAdd('labEvents','Shared event title','Date (YYYY-MM-DD)','date');$('#addLabReminder').onclick=()=>labAdd('labReminders','Reminder title','Due date (YYYY-MM-DD)','dueDate');$('#addLabAnnouncement').onclick=()=>labAdd('labAnnouncements','Announcement','Details','description');$('#addLabUpdate').onclick=()=>labAdd('labUpdates','Research activity','Details','description');document.querySelectorAll('.lab-edit').forEach(button=>button.onclick=()=>labEdit(button.dataset.kind,button.dataset.id));document.querySelectorAll('.lab-delete').forEach(button=>button.onclick=()=>moveSharedToBin(button.dataset.kind,button.dataset.id,button));document.querySelectorAll('.save-member').forEach(button=>button.onclick=async()=>{let displayName=document.querySelector(`[data-member-name="${CSS.escape(button.dataset.id)}"]`).value.trim();if(displayName)await updateDoc(doc(db,'labMembers',button.dataset.id),{displayName,updatedAt:Date.now()})});document.querySelectorAll('.delete-member').forEach(button=>button.onclick=async()=>{if(confirm('Remove this guest from the lab workspace? Their shared records remain available for review.'))await deleteDoc(doc(db,'labMembers',button.dataset.id))})}
+async function labEdit(kind,recordId){let map={event:['events','labEvents','date','Date (YYYY-MM-DD)'],reminder:['reminders','labReminders','dueDate','Due date (YYYY-MM-DD)'],announcement:['announcements','labAnnouncements','description','Details'],update:['updates','labUpdates','description','Details']}[kind],record=labState[map[0]].find(x=>x.id===recordId);if(!record)return;let title=prompt('Title',record.title||'');if(!title?.trim())return;let value=prompt(map[3],record[map[2]]||'');if(value===null)return;if(['date','dueDate'].includes(map[2])&&!validDate(value.trim()))return alert('Enter a valid date in YYYY-MM-DD format.');await labSdk.updateDoc(labSdk.doc(labSdk.db,map[1],recordId),{title:title.trim(),[map[2]]:value.trim(),editRevision:(record.editRevision||0)+1,updatedAt:Date.now()})}
+async function labAdd(path,titleLabel,valueLabel,valueKey){let title=prompt(titleLabel);if(!title?.trim())return;let value=prompt(valueLabel);if(value===null)return;if(['date','dueDate'].includes(valueKey)&&!validDate(value.trim()))return alert('Enter a valid date in YYYY-MM-DD format.');await labSdk.addDoc(labSdk.collection(labSdk.db,path),{title:title.trim(),[valueKey]:value.trim(),authorId:labUser.uid,authorName:labState.members.find(x=>x.id===labUser.uid)?.displayName||'Guest',createdAt:Date.now(),updatedAt:Date.now()})}
+let labStyle=document.createElement('style');labStyle.textContent='.lab-hero{display:flex;align-items:center;justify-content:space-between;gap:16px;background:linear-gradient(135deg,#173ea5,#294fac);color:#fff;border-radius:14px;padding:22px;margin-bottom:18px}.lab-hero .muted{color:#e2e9ff}.eyebrow{text-transform:uppercase;letter-spacing:.08em;font-size:0.625rem;color:#bfd0ff}.lab-name{display:flex;gap:8px;min-width:260px}.lab-name input{background:#fff}.lab-grid{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:18px}.lab-panel{min-height:190px}.user-dot{display:inline-block;width:9px;height:9px;border-radius:50%;margin-right:6px}.author-name{font-weight:700}.lab-members{display:grid;gap:8px;margin-top:12px}.lab-member{display:grid;grid-template-columns:auto 1fr auto auto auto;gap:8px;align-items:center}.lab-member small{color:var(--muted)}@media(max-width:700px){.lab-hero{display:grid}.lab-name{min-width:0}.lab-grid{grid-template-columns:1fr}.lab-member{grid-template-columns:auto 1fr auto}}';document.head.append(labStyle);
 let baseThemeToggle=toggleTheme;toggleTheme=()=>{document.body.classList.toggle('dark');let dark=document.body.classList.contains('dark');document.documentElement.style.colorScheme=dark?'dark':'light';localStorage.setItem('academic-desk-theme',dark?'dark':'light')};let baseBackupView=backup;backup=()=>{baseBackupView();let clearDemo=$('#clearDemo');if(clearDemo)clearDemo.onclick=async()=>{if(!confirm('Remove only demo records?'))return;for(const event of events.filter(event=>event.demo))await remove('events',event.id);events=events.filter(event=>!event.demo);localStorage.setItem('academic-desk-demo-dismissed','true');render()}}
 const geminiKeyStorage = 'academic-desk-gemini-key';
 
@@ -1116,7 +1316,7 @@ async function scanEventImage(file, basicOnly = false) {
 }
 // Sharing publishes a separate snapshot; personal records remain local.
 let personalEventDetail=detail;
-detail=event=>{personalEventDetail(event);let button=document.createElement('button');button.className='secondary';button.textContent='Share with lab';button.onclick=async()=>{if(!confirm('Share this event and all its details, including notes and deadlines, with everyone in the lab?'))return;button.disabled=true;try{let sdk=await loadLabSdk(),ref=sdk.doc(sdk.db,'labEvents','personal-'+labUser.uid+'-'+event.id),existing=await sdk.getDoc(ref);if(existing.data()?.bin)return alert('Restore the shared copy from the Bin before updating it.');if(existing.exists()&&!confirm('A shared copy already exists. Replace it with the current personal event details?'))return;let copy=structuredClone(event);delete copy.id;delete copy.demo;delete copy.deletedAt;delete copy.binUpdatedAt;let validDates=(copy.deadlines||[]).filter(d=>d.date&&d.status!=='Completed').map(d=>d.date).sort();await (existing.exists()?sdk.updateDoc:sdk.setDoc)(ref,{...copy,date:copy.startDate||validDates[0]||'',authorId:labUser.uid,authorName:localStorage.getItem('academic-desk-lab-name')||'Guest',sourcePersonalId:event.id,createdAt:existing.exists()?existing.data().createdAt:Date.now(),updatedAt:Date.now()});alert('Shared with the lab. Future edits to your personal event are not sent automatically; use Share with lab again to update the shared copy.')}catch(error){alert('Could not share the event: '+(error.message||'Check your connection and try again.'))}finally{button.disabled=false}};$('#detailContent .modal-footer').prepend(button)};
+detail=event=>{personalEventDetail(event);let button=document.createElement('button');button.className='secondary';button.textContent='Share with lab';button.onclick=async()=>{if(!confirm('Share this event and all its details, including notes and deadlines, with everyone in the lab?'))return;button.disabled=true;try{let sdk=await loadLabSdk();if(!labUser||!labState.members.some(member=>member.id===labUser.uid))throw Error('Sign in to the shared lab first.');let ref=sdk.doc(sdk.db,'labEvents','personal-'+labUser.uid+'-'+event.id),existing=await sdk.getDoc(ref);if(existing.data()?.bin)return alert('Restore the shared copy from the Bin before updating it.');if(existing.exists()&&!confirm('A shared copy already exists. Replace it with the current personal event details?'))return;let copy=structuredClone(event);delete copy.id;delete copy.demo;delete copy.deletedAt;delete copy.binUpdatedAt;let validDates=(copy.deadlines||[]).filter(d=>d.date&&d.status!=='Completed').map(d=>d.date).sort();await (existing.exists()?sdk.updateDoc:sdk.setDoc)(ref,{...copy,editRevision:existing.exists()?(existing.data().editRevision||0)+1:0,date:copy.startDate||validDates[0]||'',authorId:labUser.uid,authorName:labState.members.find(member=>member.id===labUser.uid)?.displayName||'Lab member',sourcePersonalId:event.id,createdAt:existing.exists()?existing.data().createdAt:Date.now(),updatedAt:Date.now()});alert('Shared with the lab. Future edits to your personal event are not sent automatically; use Share with lab again to update the shared copy.')}catch(error){alert('Could not share the event: '+(error.message||'Check your connection and try again.'))}finally{button.disabled=false}};$('#detailContent .modal-footer').prepend(button)};
 function showSharedDetails(event, {showAuthor = true} = {}) {
   const fields = [
     ['Details',event.description || event.note], ['Date',event.date || event.dueDate], ['Type',event.type],
@@ -1126,7 +1326,7 @@ function showSharedDetails(event, {showAuthor = true} = {}) {
   ];
   const trackProgress = labUser && labState.events.includes(event);
   $('#detailContent').innerHTML = `<div class="modal-head"><h2>${esc(event.title)}</h2>
-    <button type="button" class="icon" data-close="detailDialog" aria-label="Close event details">×</button></div>
+    <button type="button" class="icon" aria-label="Close event details" data-close="detailDialog" aria-label="Close event details">×</button></div>
     ${showAuthor ? '<p class="muted">Shared by ' + esc(event.authorName || 'Lab member') + '</p>' : ''}
     <div class="detail-grid">${fields.filter(([,value]) => value).map(([label,value]) => `<div><b>${esc(label)}</b>${esc(value)}</div>`).join('')}</div>
     <h3>Important dates</h3>${(event.deadlines || []).map(row => `<p>${esc(row.type)} · ${esc(row.date)} · ${esc(deadlineStatusLabel(row.status))}</p>`).join('') || '<p>No deadlines provided.</p>'}
@@ -1157,14 +1357,14 @@ paintLab = () => {
     if (record) showSharedDetails(record);
   });
 };
-let dashboardStyle=document.createElement('style');dashboardStyle.textContent=`.lab-hero h2{font-size:17px;overflow-wrap:anywhere}.lab-name{min-width:0!important;width:min(100%,280px)}.lab-name input{min-width:0;flex:1}.lab-name button{white-space:nowrap}.lab-filter{text-align:left;color:var(--text);transition:border-color .15s,transform .15s}.lab-filter:hover,.lab-filter:focus-visible,.lab-filter.selected{border-color:var(--primary);outline:0}.lab-filter:hover{transform:translateY(-2px)}.lab-filter small{font-size:11px;color:var(--muted)}.lab-overview-row{width:100%;display:flex;align-items:center;justify-content:space-between;gap:16px;padding:14px 8px;text-align:left;border-bottom:1px solid var(--line);background:transparent;color:var(--text);border-radius:6px}.lab-overview-row:hover,.lab-overview-row:focus-visible{background:var(--soft);outline:2px solid transparent}.lab-overview-text{display:block;min-width:0;flex:1}.lab-overview-text b{display:block;white-space:normal;overflow-wrap:anywhere}.lab-overview-text small{display:block;color:var(--muted);font-size:11px;margin-top:4px}.lab-overview-row .deadline{white-space:nowrap;flex-shrink:0}.author-name{font-size:11px}.lab-panel h2{overflow-wrap:anywhere}@media(max-width:700px){.lab-name{width:100%}.lab-overview-row{gap:8px}}`;document.head.append(dashboardStyle);
+let dashboardStyle=document.createElement('style');dashboardStyle.textContent=`.lab-hero h2{font-size:1.0625rem;overflow-wrap:anywhere}.lab-name{min-width:0!important;width:min(100%,280px)}.lab-name input{min-width:0;flex:1}.lab-name button{white-space:nowrap}.lab-filter{text-align:left;color:var(--text);transition:border-color .15s,transform .15s}.lab-filter:hover,.lab-filter:focus-visible,.lab-filter.selected{border-color:var(--primary);outline:0}.lab-filter:hover{transform:translateY(-2px)}.lab-filter small{font-size:0.6875rem;color:var(--muted)}.lab-overview-row{width:100%;display:flex;align-items:center;justify-content:space-between;gap:16px;padding:14px 8px;text-align:left;border-bottom:1px solid var(--line);background:transparent;color:var(--text);border-radius:6px}.lab-overview-row:hover,.lab-overview-row:focus-visible{background:var(--soft);outline:2px solid transparent}.lab-overview-text{display:block;min-width:0;flex:1}.lab-overview-text b{display:block;white-space:normal;overflow-wrap:anywhere}.lab-overview-text small{display:block;color:var(--muted);font-size:0.6875rem;margin-top:4px}.lab-overview-row .deadline{white-space:nowrap;flex-shrink:0}.author-name{font-size:0.6875rem}.lab-panel h2{overflow-wrap:anywhere}@media(max-width:700px){.lab-name{width:100%}.lab-overview-row{gap:8px}}`;document.head.append(dashboardStyle);
 let compactHeaderPaint=paintLab;
 paintLab=()=>{document.querySelector('.topbar .lab-hero')?.remove();compactHeaderPaint();if(route==='lab'){let hero=view.querySelector('.lab-hero');if(hero)document.querySelector('.top-actions').prepend(hero)}};
 let compactHeaderRender=render;
 render=()=>{if(route!=='lab')document.querySelector('.topbar .lab-hero')?.remove();compactHeaderRender()};
-let compactHeaderStyle=document.createElement('style');compactHeaderStyle.textContent=`.topbar .top-actions{align-items:center}.topbar .lab-hero{margin:0;padding:7px 10px;gap:10px;border-radius:9px}.topbar .lab-hero .eyebrow{display:none}.topbar .lab-hero h2{font-size:13px;white-space:nowrap}.topbar .lab-hero .muted{font-size:10px}.topbar .lab-name{width:auto;gap:5px}.topbar .lab-name input{width:105px;padding:6px;font-size:12px}.topbar .lab-name button{padding:6px 8px;font-size:11px}@media(max-width:1100px){.topbar{flex-wrap:wrap}.topbar .top-actions{flex-wrap:wrap;justify-content:flex-end}.topbar .lab-hero{display:flex}.topbar .lab-name{width:auto}}@media(max-width:560px){.topbar .top-actions{width:100%;justify-content:flex-start}.topbar .lab-hero{flex:1;min-width:0}.topbar .lab-hero h2{white-space:normal}.topbar .lab-name input{width:75px}.topbar .lab-hero .muted{display:none}}`;document.head.append(compactHeaderStyle);
+let compactHeaderStyle=document.createElement('style');compactHeaderStyle.textContent=`.topbar .top-actions{align-items:center}.topbar .lab-hero{margin:0;padding:7px 10px;gap:10px;border-radius:9px}.topbar .lab-hero .eyebrow{display:none}.topbar .lab-hero h2{font-size:0.8125rem;white-space:nowrap}.topbar .lab-hero .muted{font-size:0.625rem}.topbar .lab-name{width:auto;gap:5px}.topbar .lab-name input{width:105px;padding:6px;font-size:0.75rem}.topbar .lab-name button{padding:6px 8px;font-size:0.6875rem}@media(max-width:1100px){.topbar{flex-wrap:wrap}.topbar .top-actions{flex-wrap:wrap;justify-content:flex-end}.topbar .lab-hero{display:flex}.topbar .lab-name{width:auto}}@media(max-width:560px){.topbar .top-actions{width:100%;justify-content:flex-start}.topbar .lab-hero{flex:1;min-width:0}.topbar .lab-hero h2{white-space:normal}.topbar .lab-name input{width:75px}.topbar .lab-hero .muted{display:none}}`;document.head.append(compactHeaderStyle);
 // Read state is local to this browser; the notices come from shared records.
-const labNoticeKey = 'academic-desk-lab-notices-read';
+const labNoticeKey = () => 'academic-desk-lab-notices-read-' + (labUser?.uid || 'signed-out');
 
 function sharedCalendarReminders() {
   const reminders = new Map();
@@ -1210,7 +1410,7 @@ function noticeRecords() {
 
 function readNotices() {
   try {
-    const value = JSON.parse(localStorage.getItem(labNoticeKey) || '[]');
+    const value = JSON.parse(localStorage.getItem(labNoticeKey()) || '[]');
     return new Set(Array.isArray(value) ? value : []);
   } catch {
     return new Set();
@@ -1254,7 +1454,7 @@ function openLabNotices(kind) {
   const markRead = keys => {
     const read = readNotices();
     keys.forEach(key => read.add(key));
-    localStorage.setItem(labNoticeKey, JSON.stringify([...read]));
+    localStorage.setItem(labNoticeKey(), JSON.stringify([...read]));
     updateLabNotices();
   };
   const renderNotices = () => {
@@ -1303,10 +1503,14 @@ document.querySelector('.top-actions').insertBefore(bell, $('#quickAdd'));
 let initWithNotifications = init;
 init = async () => {
   await initWithNotifications();
-  if (route !== 'lab') startLab().catch(error => { console.error('Lab notifications unavailable:',error); });
+  if (route !== 'lab') startLab().catch(() => {});
+  checkBrowserReminders();
+  document.addEventListener('visibilitychange', () => { if (!document.hidden) checkBrowserReminders(); });
+  window.addEventListener('online', () => { if (route === 'lab') labWorkspace(); });
   let noticeDay = dateIso(new Date());
   setInterval(() => {
     const day = dateIso(new Date());
+    if (!document.hidden) checkBrowserReminders();
     if (day === noticeDay) return;
     noticeDay = day;
     refreshArchive();
@@ -1314,10 +1518,11 @@ init = async () => {
     else updateLabNotices();
   }, 60000);
   window.addEventListener('storage', event => {
-    if (event.key === labNoticeKey) updateLabNotices();
+    if (event.key === labNoticeKey()) updateLabNotices();
+    if (event.key === 'academic-desk-personal-erased') location.reload();
   });
 };
-let deadlineGradientStyle=document.createElement('style');deadlineGradientStyle.textContent=`.deadline-gradient-legend{font-size:11px;color:var(--muted);margin:12px 8px 4px}.lab-overview-row.deadline-gradient-row{position:relative;border-left:5px solid hsl(var(--deadline-hue) 75% 42%);background:linear-gradient(90deg,hsl(var(--deadline-hue) 75% 50% / .16),transparent 80%);padding-left:12px;margin:4px 0}.lab-overview-row.deadline-gradient-row:hover,.lab-overview-row.deadline-gradient-row:focus-visible{background:linear-gradient(90deg,hsl(var(--deadline-hue) 75% 50% / .27),var(--soft))}.lab-overview-row.deadline-gradient-row .deadline{color:var(--text);font-weight:750}`;document.head.append(deadlineGradientStyle);
+let deadlineGradientStyle=document.createElement('style');deadlineGradientStyle.textContent=`.deadline-gradient-legend{font-size:0.6875rem;color:var(--muted);margin:12px 8px 4px}.lab-overview-row.deadline-gradient-row{position:relative;border-left:5px solid hsl(var(--deadline-hue) 75% 42%);background:linear-gradient(90deg,hsl(var(--deadline-hue) 75% 50% / .16),transparent 80%);padding-left:12px;margin:4px 0}.lab-overview-row.deadline-gradient-row:hover,.lab-overview-row.deadline-gradient-row:focus-visible{background:linear-gradient(90deg,hsl(var(--deadline-hue) 75% 50% / .27),var(--soft))}.lab-overview-row.deadline-gradient-row .deadline{color:var(--text);font-weight:750}`;document.head.append(deadlineGradientStyle);
 // Only explicit, pending submission dates count as submission deadlines.
 function submissionDatesForLab(event){return (Array.isArray(event.deadlines)?event.deadlines:[]).filter(d=>/submission|extended abstract|special issue deadline/i.test(d.type||'')&&/^\d{4}-\d{2}-\d{2}$/.test(d.date||''))}
 const paintLabSubmissionActions = paintLab;
@@ -1650,9 +1855,9 @@ async function rescheduleCalendarEntry(payload, target) {
     alert('Could not save the new date: ' + error.message);
   }
 }
-let calendarUpgradeStyle=document.createElement('style');calendarUpgradeStyle.textContent=`.deadline.grey{color:#808994}.deadline.green{color:var(--green)}.filter-btn.selected{background:var(--primary);color:white}.calendar-single,.calendar-agenda{display:grid;gap:8px}.calendar-single .cal-day,.calendar-agenda .cal-day{min-height:100px}.calendar-agenda .cal-event,.calendar-single .cal-event{max-height:none;display:block;font-size:13px}.cal-day:focus-visible{outline:2px solid var(--primary)}.cal-event[draggable=true]{cursor:grab}[hidden]{display:none!important}`;document.head.append(calendarUpgradeStyle);
+let calendarUpgradeStyle=document.createElement('style');calendarUpgradeStyle.textContent=`.deadline.grey{color:#808994}.deadline.green{color:var(--green)}.filter-btn.selected{background:var(--primary);color:white}.calendar-single,.calendar-agenda{display:grid;gap:8px}.calendar-single .cal-day,.calendar-agenda .cal-day{min-height:100px}.calendar-agenda .cal-event,.calendar-single .cal-event{max-height:none;display:block;font-size:0.8125rem}.cal-day:focus-visible{outline:2px solid var(--primary)}.cal-event[draggable=true]{cursor:grab}[hidden]{display:none!important}`;document.head.append(calendarUpgradeStyle);
 let countdownColourStyle=document.createElement('style');countdownColourStyle.textContent=`.lab-overview-row.deadline-gradient-row .deadline.countdown-red{color:#b42332}.lab-overview-row.deadline-gradient-row .deadline.countdown-orange{color:#a14a00}.lab-overview-row.deadline-gradient-row .deadline.countdown-yellow{color:#806200}.lab-overview-row.deadline-gradient-row .deadline.countdown-green{color:#08712f}.lab-overview-row.deadline-gradient-row .deadline.countdown-grey{color:#626b78}body.dark .lab-overview-row.deadline-gradient-row .deadline.countdown-red{color:#ff9eaa}body.dark .lab-overview-row.deadline-gradient-row .deadline.countdown-orange{color:#ffc07c}body.dark .lab-overview-row.deadline-gradient-row .deadline.countdown-yellow{color:#f6da77}body.dark .lab-overview-row.deadline-gradient-row .deadline.countdown-green{color:#87e9ac}body.dark .lab-overview-row.deadline-gradient-row .deadline.countdown-grey{color:#bec7d4}`;document.head.append(countdownColourStyle);
-let mobileLayoutStyle=document.createElement('style');mobileLayoutStyle.textContent=`.app-shell>main,.view,.panel,.card,.topbar>div{min-width:0}.app-shell{grid-template-columns:250px minmax(0,1fr)}.view{width:100%}.detail-grid>div{overflow-wrap:anywhere}.modal-footer,.pipeline-row{flex-wrap:wrap}.item>div{min-width:0;overflow-wrap:anywhere}@media(max-width:850px){.app-shell{grid-template-columns:minmax(0,1fr)}.topbar{display:grid;grid-template-columns:32px minmax(0,1fr);gap:10px;padding:12px}.topbar .top-actions{grid-column:1/-1;display:flex;width:100%;min-width:0;flex-wrap:wrap;justify-content:flex-start}.topbar .lab-hero{flex:1 1 100%;width:100%;max-width:100%;justify-content:space-between;flex-wrap:wrap}.topbar .lab-hero>div:first-child{min-width:0}.topbar .lab-name{min-width:0!important;width:auto;flex:0 1 190px}.topbar .lab-name input{display:block;width:80px;min-width:0;font-size:16px}.topbar .lab-name button{flex-shrink:0}.topbar h1{font-size:18px;overflow-wrap:anywhere}.view{padding:12px}.panel{padding:12px}.section-head{flex-wrap:wrap}.sidebar.open{width:min(300px,85vw);inset:0 auto 0 0;overflow-y:auto;box-shadow:8px 0 30px #0004}.lab-grid{grid-template-columns:minmax(0,1fr)}.lab-member{grid-template-columns:14px minmax(0,1fr) auto}.lab-member input{min-width:0}.toolbar>*{max-width:100%}.toolbar input,.toolbar select{min-width:0}.table-wrap{max-width:100%;overflow-x:auto}.table{min-width:600px}.lab-overview-text{min-width:0}.lab-overview-row .deadline{font-size:12px}.modal{padding:14px}.modal-footer{justify-content:flex-start}.modal-footer>*{max-width:100%}input,select,textarea{font-size:16px}.deadline-row{grid-template-columns:minmax(0,1fr) minmax(0,1fr)}.pipeline-row>div{min-width:0;overflow-wrap:anywhere}.pipeline-row select{width:100%}}@media(max-width:400px){.stat{padding:10px}.lab-name{flex-wrap:wrap}.topbar .lab-name{flex-basis:150px}.lab-overview-row{gap:6px;padding-left:8px}.calendar{gap:3px}.cal-day{padding:3px}.cal-event{padding:2px;font-size:9px}.year-calendar .panel{padding:10px}}`;document.head.append(mobileLayoutStyle);
+let mobileLayoutStyle=document.createElement('style');mobileLayoutStyle.textContent=`.app-shell>main,.view,.panel,.card,.topbar>div{min-width:0}.app-shell{grid-template-columns:250px minmax(0,1fr)}.view{width:100%}.detail-grid>div{overflow-wrap:anywhere}.modal-footer,.pipeline-row{flex-wrap:wrap}.item>div{min-width:0;overflow-wrap:anywhere}@media(max-width:850px){.app-shell{grid-template-columns:minmax(0,1fr)}.topbar{display:grid;grid-template-columns:32px minmax(0,1fr);gap:10px;padding:12px}.topbar .top-actions{grid-column:1/-1;display:flex;width:100%;min-width:0;flex-wrap:wrap;justify-content:flex-start}.topbar .lab-hero{flex:1 1 100%;width:100%;max-width:100%;justify-content:space-between;flex-wrap:wrap}.topbar .lab-hero>div:first-child{min-width:0}.topbar .lab-name{min-width:0!important;width:auto;flex:0 1 190px}.topbar .lab-name input{display:block;width:80px;min-width:0;font-size:1rem}.topbar .lab-name button{flex-shrink:0}.topbar h1{font-size:1.125rem;overflow-wrap:anywhere}.view{padding:12px}.panel{padding:12px}.section-head{flex-wrap:wrap}.sidebar.open{width:min(300px,85vw);inset:0 auto 0 0;overflow-y:auto;box-shadow:8px 0 30px #0004}.lab-grid{grid-template-columns:minmax(0,1fr)}.lab-member{grid-template-columns:14px minmax(0,1fr) auto}.lab-member input{min-width:0}.toolbar>*{max-width:100%}.toolbar input,.toolbar select{min-width:0}.table-wrap{max-width:100%;overflow-x:auto}.table{min-width:600px}.lab-overview-text{min-width:0}.lab-overview-row .deadline{font-size:0.75rem}.modal{padding:14px}.modal-footer{justify-content:flex-start}.modal-footer>*{max-width:100%}input,select,textarea{font-size:1rem}.deadline-row{grid-template-columns:minmax(0,1fr) minmax(0,1fr)}.pipeline-row>div{min-width:0;overflow-wrap:anywhere}.pipeline-row select{width:100%}}@media(max-width:400px){.stat{padding:10px}.lab-name{flex-wrap:wrap}.topbar .lab-name{flex-basis:150px}.lab-overview-row{gap:6px;padding-left:8px}.calendar{gap:3px}.cal-day{padding:3px}.cal-event{padding:2px;font-size:0.5625rem}.year-calendar .panel{padding:10px}}`;document.head.append(mobileLayoutStyle);
 let bindWithMobileDrawer=bind;bind=()=>{bindWithMobileDrawer();let sidebar=$('.sidebar'),menu=$('#menuButton'),close=document.createElement('button'),backdrop=document.createElement('button');sidebar.id='mobileNavigation';menu.setAttribute('aria-controls',sidebar.id);menu.setAttribute('aria-expanded','false');close.type='button';close.className='drawer-close';close.textContent='Close menu ×';close.setAttribute('aria-label','Close navigation');sidebar.prepend(close);backdrop.type='button';backdrop.className='drawer-backdrop';backdrop.setAttribute('aria-label','Close navigation');backdrop.hidden=true;document.body.append(backdrop);let setOpen=(open,restoreFocus=true)=>{sidebar.classList.toggle('open',open);backdrop.hidden=!open;menu.setAttribute('aria-expanded',String(open));if(open)close.focus();else if(restoreFocus)menu.focus()};menu.onclick=()=>setOpen(!sidebar.classList.contains('open'));close.onclick=backdrop.onclick=()=>setOpen(false);sidebar.addEventListener('click',event=>{if(event.target.closest('a'))setOpen(false)});document.addEventListener('keydown',event=>{if(!sidebar.classList.contains('open'))return;if(event.key==='Escape'){event.preventDefault();setOpen(false)}if(event.key==='Tab'){let controls=[...sidebar.querySelectorAll('a,button,input,select,textarea')].filter(x=>!x.disabled&&x.getClientRects().length),first=controls[0],last=controls.at(-1);if(event.shiftKey&&document.activeElement===first){event.preventDefault();last.focus()}else if(!event.shiftKey&&document.activeElement===last){event.preventDefault();first.focus()}}});window.addEventListener('hashchange',()=>setOpen(false,false));window.matchMedia('(max-width:850px)').addEventListener('change',()=>setOpen(false,false))};
 let drawerStyle=document.createElement('style');drawerStyle.textContent='.drawer-close,.drawer-backdrop{display:none}@media(max-width:850px){.drawer-close{display:block;align-self:flex-end;background:#ffffff20;color:white;padding:10px 12px;border-radius:7px;margin-bottom:14px}.drawer-backdrop:not([hidden]){display:block;position:fixed;inset:0;background:#10204788;z-index:9}.sidebar.open{z-index:10}}';document.head.append(drawerStyle);
 $('#quickAdd').textContent='+ Add personal event';
@@ -1664,6 +1869,14 @@ function calendarReminderDue(date) {
 const renderPersonalReminders = notifications;
 notifications = () => {
   renderPersonalReminders();
+  const rows = duePersonalReminders();
+  const panel = document.createElement('section');
+  panel.className = 'panel';
+  panel.style.marginTop = '16px';
+  panel.innerHTML = '<h2>Personal calendar reminders due today</h2>' + deadlineItems(rows);
+  view.append(panel);
+};
+function duePersonalReminders() {
   const rows = deadlines().filter(d =>
     !['Completed', 'Archived'].includes(d.status) && calendarReminderDue(d.date)
   );
@@ -1673,12 +1886,8 @@ notifications = () => {
       rows.push({ event, date: event.startDate, type: 'Event start' });
     }
   }
-  const panel = document.createElement('section');
-  panel.className = 'panel';
-  panel.style.marginTop = '16px';
-  panel.innerHTML = '<h2>Personal calendar reminders due today</h2>' + deadlineItems(rows);
-  view.append(panel);
-};
+  return rows;
+}
 
 const renderLabProfile = paintLab;
 paintLab = () => {
@@ -1746,12 +1955,13 @@ paintLab = () => {
   paintWithProfile();
 };
 const profileStyle = document.createElement('style');
-profileStyle.textContent = '.compact-profile{position:relative}.compact-profile summary{list-style:none;cursor:pointer;width:40px;height:40px;border-radius:50%;display:grid;place-items:center;overflow:hidden;background:#173ea5;color:white;font-weight:700}.compact-profile summary::-webkit-details-marker{display:none}.compact-profile img{width:100%;height:100%;object-fit:cover}.topbar .compact-profile .lab-hero{position:absolute;z-index:8;right:0;top:46px;display:grid;width:min(275px,80vw)}.topbar .compact-profile .lab-name{width:100%}.compact-profile label{color:white}.topbar .compact-profile input[type=file]{width:100%;display:block;font-size:12px}';
+profileStyle.textContent = '.compact-profile{position:relative}.compact-profile summary{list-style:none;cursor:pointer;width:40px;height:40px;border-radius:50%;display:grid;place-items:center;overflow:hidden;background:#173ea5;color:white;font-weight:700}.compact-profile summary::-webkit-details-marker{display:none}.compact-profile img{width:100%;height:100%;object-fit:cover}.topbar .compact-profile .lab-hero{position:absolute;z-index:8;right:0;top:46px;display:grid;width:min(275px,80vw)}.topbar .compact-profile .lab-name{width:100%}.compact-profile label{color:white}.topbar .compact-profile input[type=file]{width:100%;display:block;font-size:0.75rem}';
 profileStyle.textContent += '@media(max-width:850px){.topbar .compact-profile .lab-hero{left:0;right:auto}}';
 document.head.append(profileStyle);
 // Link on the original browser so Firebase retains the existing member ID.
 const openExistingLab = labWorkspace;
 labWorkspace = async () => {
+  view.innerHTML = '<section class="panel"><h2>Shared Lab Workspace</h2><p role="status">Opening the lab workspace…</p><a href="#events">Open personal events</a></section>';
   try {
     const sdk = await loadLabSdk();
     if (route !== 'lab') return;
@@ -1763,10 +1973,11 @@ labWorkspace = async () => {
       try {
         const {signInWithPopup, GoogleAuthProvider, signOut} = sdk.authApi;
         const result = await signInWithPopup(sdk.auth, new GoogleAuthProvider());
-        const member = await sdk.getDoc(sdk.doc(sdk.db, 'labMembers', result.user.uid));
+        const member = await sdk.getDocFromServer(sdk.doc(sdk.db, 'labMembers', result.user.uid));
         if (!member.exists()) {
-          await signOut(sdk.auth);
-          throw Error('Link this Google account from your original lab browser first.');
+          if (sdk.authApi.getAdditionalUserInfo(result)?.isNewUser) await sdk.authApi.deleteUser(result.user);
+          else await signOut(sdk.auth);
+          throw Error('This account is outside the lab roster. Use your linked Google account or contact the lab administrator.');
         }
         labUser = result.user;
         render();
@@ -1776,14 +1987,22 @@ labWorkspace = async () => {
       } finally { button.disabled = false; }
     };
   } catch (error) {
-    if (route === 'lab') view.textContent = error.message;
+    if (route === 'lab') showLabUnavailable();
   }
 };
 const paintLinkableProfile = paintLab;
 paintLab = () => {
   paintLinkableProfile();
   const profile = $('.compact-profile .lab-hero');
-  if (!profile || !labUser?.isAnonymous) return;
+  if (!profile || !labUser) return;
+  if (!labUser.isAnonymous) {
+    const signOut = document.createElement('button');
+    signOut.className = 'secondary';
+    signOut.textContent = 'Sign out of lab';
+    signOut.onclick = signOutLab;
+    profile.append(signOut);
+    return;
+  }
   const link = document.createElement('button');
   link.className = 'secondary';
   link.textContent = 'Link Google account';
@@ -1801,5 +2020,147 @@ paintLab = () => {
     }
   };
 };
-init();
+function clearLabSession() {
+  labUnsubscribers.splice(0).forEach(stop => stop());
+  for (const key of ['events','members','reminders','announcements','updates','eventProgress']) labState[key] = [];
+  for (const key of Object.keys(labBin)) labBin[key] = [];
+  labAdmin = false;
+  labUser = null;
+  labState.adminId = '';
+  delete labState.syncError;
+  clearTimeout(syncTimer);
+  driveSession = null;
+  localStorage.removeItem('academic-desk-lab-admin');
+  document.querySelectorAll('dialog[open]').forEach(dialog => dialog.close());
+  updateLabNotices();
+  renderNav();
+}
+
+async function signOutLab() {
+  try {
+    await labSdk.authApi.signOut(labSdk.auth);
+    clearLabSession();
+    location.hash = 'lab';
+    render();
+  } catch { alert('Sign-out failed. Please try again.'); }
+}
+
+function showLabUnavailable() {
+  view.innerHTML = '<section class="panel"><h2>Shared lab unavailable</h2><p>The lab connection could not be opened. Your personal calendar and saved events are available on this device.</p><div class="actions"><button id="retryLab" class="secondary">Retry lab connection</button><a href="#events">Open personal events</a></div></section>';
+  $('#retryLab').onclick = labWorkspace;
+}
+
+function privacyPage() {
+  view.innerHTML = `<section class="panel privacy-panel"><h2>Privacy & data</h2>
+    <h3>On this device</h3><p>This browser profile stores your personal events, manuscripts, Bin, and preferences. Anyone using the same browser profile can open the personal calendar. Use a separate browser profile on a shared computer.</p>
+    <h3>Shared lab</h3><p>Google sign-in identifies rostered members. Firebase stores your display name, account ID, and the activities you share. Lab members can read shared records. Previously viewed lab data can stay cached on this device after sign-out. Clear this site's browser storage to remove cached lab data. Export your personal records first.</p>
+    <p>Use your profile to change your display name. Signed-in members with linked accounts can delete their lab profile and app sign-in below. The administrator can help with older guest profiles. The workspace owner must transfer ownership first. Move shared records to the Bin and permanently delete them there if you want them removed.</p>
+    <h3>Optional services</h3><p>Google Drive sync sends your personal records, including notes and Bin entries, to the connected account’s private app-data folder. Basic image recognition runs on this device and downloads recognition software. Administrator AI imports send the chosen image or public link to Google Gemini. The administrator’s Gemini key is stored in this browser profile. Use the Calendar key control to remove it.</p>
+    <p>Your browser contacts GitHub Pages for app files and Google services for lab sign-in and synchronization. Browser notifications require your permission and an open app. Your profile photo stays on this device.</p>
+    <h3>Manage personal records</h3><p>Download your JSON backup before erasing personal data. Erasing clears this device’s personal database, including its Bin, and disconnects automatic Drive sync. Shared lab records and existing cloud backups are separate.</p>
+    <div class="actions"><button class="secondary" id="privacyExport">Download personal backup</button><button class="secondary" id="privacyRestore">Restore personal backup</button><button class="secondary danger" id="erasePersonal">Erase personal data on this device</button></div><p role="status" id="privacyStatus"></p></section>`;
+  if (labSdk?.auth.currentUser && !labSdk.auth.currentUser.isAnonymous && !labAdmin) {
+    const accountButton = document.createElement('button');
+    accountButton.className = 'secondary danger';
+    accountButton.textContent = 'Delete my lab account';
+    $('#privacyStatus').before(accountButton);
+    accountButton.onclick = async () => {
+      if (!confirm('Delete your lab profile and Academic Desk sign-in? Shared contributions keep their saved attribution. Your Google account and personal calendar remain available.')) return;
+      accountButton.disabled = true;
+      const user = labSdk.auth.currentUser;
+      let removed = false;
+      try {
+        if (!navigator.onLine) throw Error('Connect to the internet to delete your lab account.');
+        const member = labSdk.doc(labSdk.db,'labMembers',user.uid);
+        await labSdk.authApi.reauthenticateWithPopup(user,new labSdk.authApi.GoogleAuthProvider());
+        if ((await labSdk.getDocFromServer(member)).exists()) {
+          const admin = await labSdk.getDocFromServer(labSdk.doc(labSdk.db,'labSettings','admin'));
+          if (!admin.exists() || admin.data().uid === user.uid) throw Error('Ask the project owner to transfer administrator access first.');
+          await labSdk.deleteDoc(member);
+          removed = true;
+        }
+        await labSdk.authApi.deleteUser(user);
+        clearLabSession();
+        privacyPage();
+        $('#privacyStatus').textContent = 'Your lab account was deleted.';
+      } catch (error) {
+        const message = removed ? 'Your roster entry was removed. Retry to finish deleting the sign-in account, or contact the administrator.' : error.message || 'Account deletion could not finish.';
+        const status = $('#privacyStatus');
+        if (status) status.textContent = message;
+        else alert(message);
+      } finally { accountButton.disabled = false; }
+    };
+  }
+  $('#privacyExport').onclick = exportJson;
+  $('#privacyRestore').onclick = () => $('#importDialog').showModal();
+  $('#erasePersonal').onclick = async event => {
+    if (!confirm('Permanently erase all personal events, manuscripts and Bin entries on this device and disconnect Drive?')) return;
+    const button = event.currentTarget;
+    button.disabled = true;
+    try {
+      autoDriveSync = false;
+      clearTimeout(syncTimer);
+      localStorage.removeItem('academic-desk-auto-drive-sync');
+      await driveSyncQueue;
+      driveSession = null;
+      await erasePersonalRecords();
+      googleClientId = '';
+      for (const key of ['google-client-id','deleted-submissions','reminder-delivery','last-google-sync','gemini-key']) localStorage.removeItem('academic-desk-' + key);
+      localStorage.setItem('academic-desk-demo-dismissed','true');
+      localStorage.setItem('academic-desk-personal-erased', String(Date.now()));
+      await reloadPersonalRecords();
+      $('#privacyStatus').textContent = 'Personal data erased on this device.';
+    } catch { $('#privacyStatus').textContent = 'Could not erase personal data. Close other app tabs and try again.'; }
+    finally { button.disabled = false; }
+  };
+}
+
+let deliveringReminders = false;
+async function checkBrowserReminders() {
+  if (deliveringReminders || !('Notification' in window) || Notification.permission !== 'granted' ||
+      localStorage.getItem('academic-desk-browser-reminders') !== 'on') return;
+  deliveringReminders = true;
+  try {
+    const rows = duePersonalReminders();
+    if (!rows.length) return;
+    const date = dateIso(new Date());
+    const key = 'academic-desk-reminder-delivery';
+    let last;
+    try { last = JSON.parse(localStorage.getItem(key)); } catch {}
+    const seen = new Set(last?.date === date && Array.isArray(last.ids) ? last.ids : []);
+    const fresh = rows.map(row => JSON.stringify([row.event.id,row.type,row.date])).filter(id => !seen.has(id));
+    if (!fresh.length) return;
+    const registration = await navigator.serviceWorker?.getRegistration();
+    if (!registration?.active) return;
+    await registration.showNotification('Academic Desk reminders', {body: fresh.length + ' personal calendar reminder' + (fresh.length === 1 ? '' : 's') + ' today. Open Personal reminders for details.', tag:'academic-desk-' + date, icon:'./logo-192.png'});
+    localStorage.setItem(key,JSON.stringify({date,ids:[...seen,...fresh]}));
+  } catch { /* Personal reminders remain available in the app. */ }
+  finally { deliveringReminders = false; }
+}
+
+function bindReminderPermission() {
+  const button = $('#permission');
+  const supported = 'Notification' in window && 'serviceWorker' in navigator;
+  const enabled = () => supported && Notification.permission === 'granted' && localStorage.getItem('academic-desk-browser-reminders') === 'on';
+  const update = () => {
+    button.disabled = !supported || Notification.permission === 'denied';
+    button.textContent = !supported ? 'Browser notifications unavailable' : Notification.permission === 'denied' ? 'Notifications blocked in browser settings' : enabled() ? 'Turn off browser notifications' : 'Enable browser notifications';
+  };
+  update();
+  button.onclick = async () => {
+    try {
+      if (enabled()) localStorage.removeItem('academic-desk-browser-reminders');
+      else if (await Notification.requestPermission() === 'granted') {
+        localStorage.setItem('academic-desk-browser-reminders','on');
+        await checkBrowserReminders();
+      }
+    } catch { alert('This browser could not change notification permission. Check its site settings.'); }
+    update();
+  };
+}
+
+init().catch(() => {
+  view.innerHTML = '<section class="panel"><h2>Personal storage is unavailable</h2><p>Allow site storage in this browser and reopen Academic Desk.</p><button id="retryStorage" class="secondary">Retry</button></section>';
+  $('#retryStorage').onclick = () => location.reload();
+});
 
