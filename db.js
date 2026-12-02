@@ -78,6 +78,7 @@ function validateBackupRecord(name, record) {
   for (const field of ['startDate','endDate']) {
     if (record[field] && !validDate(record[field])) invalid('invalid event date.');
   }
+  if (record.startDate && record.endDate && record.endDate < record.startDate) invalid('end date precedes the start date.');
   if (record.deadlines != null && (!Array.isArray(record.deadlines) ||
       record.deadlines.some(d => !validDate(d?.date) || typeof d.type !== 'string'))) invalid('invalid deadline.');
   if (record.mergedFrom != null && (!Array.isArray(record.mergedFrom) || record.mergedFrom.some(id => typeof id !== 'string'))) invalid('invalid merged event IDs.');

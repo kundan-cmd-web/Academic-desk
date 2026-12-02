@@ -1,4 +1,4 @@
-import { all, put, remove, saveMergedEvent, isBinned, changePersonalBin, applyPersonalBackup, erasePersonalRecords, validDate } from './db.js?v=26.12.02-5';
+import { all, put, remove, saveMergedEvent, isBinned, changePersonalBin, applyPersonalBackup, erasePersonalRecords, validDate } from './db.js?v=26.12.02-7';
 import { eventSourceUrl, requestGeminiEventDraft, requestGeminiLinkDraft, verifiedScanAdmin } from './image-event-scan.js?v=26.12.01-1';
 import { combineEventDetails, mergePersonalEvents, omitMergedCopies } from './event-merge.js';
 const $=s=>document.querySelector(s),view=$('#view'),today=new Date();today.setHours(0,0,0,0);let events=[],submissions=[],route='lab',month=new Date(today.getFullYear(),today.getMonth(),1),search='',googleClientId=localStorage.getItem('academic-desk-google-client-id')||'',googleTokenClient,deadlineTypeFilter='',deadlineQuickFilter='all',autoDriveSync=localStorage.getItem('academic-desk-auto-drive-sync')==='true',syncTimer;
@@ -382,12 +382,34 @@ function exportIcs() {
   });
   download(new Blob([folded.join('\r\n') + '\r\n'],{type:'text/calendar'}),'academic-events.ics');
 }
-function readIcsDate(value) {
+function zonedCalendarDay(wallTime, zone) {
+  let formatter;
+  try {
+    formatter = new Intl.DateTimeFormat('en-GB', {timeZone:zone, year:'numeric', month:'2-digit', day:'2-digit',
+      hour:'2-digit', minute:'2-digit', second:'2-digit', hourCycle:'h23'});
+  } catch { throw Error('Unsupported calendar time zone: ' + zone + '. Export the event in UTC and try again.'); }
+  const offsetAt = instant => {
+    const parts = Object.fromEntries(formatter.formatToParts(instant).map(p => [p.type,p.value]));
+    return Date.parse(parts.year.padStart(4,'0') + '-' + parts.month + '-' + parts.day + 'T' + parts.hour + ':' + parts.minute + ':' + parts.second + 'Z') - instant;
+  };
+  const margin = 36 * 3600000;
+  const before = offsetAt(wallTime - margin), after = offsetAt(wallTime + margin);
+  // A repeated hour uses its first occurrence. A skipped hour uses the preceding offset.
+  let instant = wallTime - before;
+  if (before !== after && offsetAt(instant) !== before) {
+    const alternative = wallTime - after;
+    if (offsetAt(alternative) === after) instant = alternative;
+  }
+  return dateIso(new Date(instant));
+}
+function readIcsDate(value, zone) {
   const match = /^(\d{4})(\d{2})(\d{2})(?:T(\d{2})(\d{2})(\d{2})(Z)?)?$/.exec(value || '');
   if (!match) return '';
   const date = match[1] + '-' + match[2] + '-' + match[3];
   if (!validDate(date)) return '';
   if (!match[4]) return date;
+  if (+match[4] > 23 || +match[5] > 59 || +match[6] > 59) return '';
+  if (zone && !match[7]) return zonedCalendarDay(Date.parse(date + 'T' + match[4] + ':' + match[5] + ':' + match[6] + 'Z'),zone);
   const time = new Date(date + 'T' + match[4] + ':' + match[5] + ':' + match[6] + (match[7] || ''));
   return Number.isFinite(time.getTime()) ? (match[7] ? dateIso(time) : date) : '';
 }
@@ -402,14 +424,19 @@ function parseCalendar(text) {
     if (/^BEGIN:/i.test(line)) { depth++; continue; }
     if (/^END:/i.test(line)) { depth--; continue; }
     const colon = line.indexOf(':');
-    if (!depth && colon > 0) record[line.slice(0,colon).split(';')[0].toUpperCase()] = unescape(line.slice(colon+1));
+    if (!depth && colon > 0) {
+      const header = line.slice(0,colon);
+      const field = header.split(';')[0].toUpperCase();
+      record[field] = unescape(line.slice(colon+1));
+      if (field === 'DTSTART' || field === 'DTEND') record[field + 'Zone'] = header.match(/;TZID=(?:"([^"]+)"|([^;]+))/i)?.slice(1).find(Boolean);
+    }
   }
   if (!rows.length || record) throw Error('No complete calendar events were found.');
   const groups = new Map();
   let recurring = 0;
   for (const [index,row] of rows.entries()) {
-    const start = readIcsDate(row.DTSTART);
-    const end = row.DTEND ? readIcsDate(row.DTEND) : start;
+    const start = readIcsDate(row.DTSTART,row.DTSTARTZone);
+    const end = row.DTEND ? readIcsDate(row.DTEND,row.DTENDZone) : start;
     if (!row.SUMMARY?.trim() || !start || !end || end < start) throw Error('Calendar entry ' + (index + 1) + ' has a missing title or invalid date.');
     const kind = row['X-ACADEMIC-DESK-DEADLINE'];
     const parent = kind && row['RELATED-TO'];
@@ -1079,8 +1106,42 @@ function paintLab() {
     if (record) showSharedDetails(record);
   });
 }
-function bindLabControls(){let {db,doc,deleteDoc,updateDoc}=labSdk;$('#saveLabName').onclick=async()=>{let displayName=$('#labName').value.trim();if(!displayName)return;await updateDoc(doc(db,'labMembers',labUser.uid),{displayName,updatedAt:Date.now()});localStorage.setItem('academic-desk-lab-name',displayName)};$('#addLabEvent').onclick=()=>labAdd('labEvents','Shared event title','Date (YYYY-MM-DD)','date');$('#addLabReminder').onclick=()=>labAdd('labReminders','Reminder title','Due date (YYYY-MM-DD)','dueDate');$('#addLabAnnouncement').onclick=()=>labAdd('labAnnouncements','Announcement','Details','description');$('#addLabUpdate').onclick=()=>labAdd('labUpdates','Research activity','Details','description');document.querySelectorAll('.lab-edit').forEach(button=>button.onclick=()=>labEdit(button.dataset.kind,button.dataset.id));document.querySelectorAll('.lab-delete').forEach(button=>button.onclick=()=>moveSharedToBin(button.dataset.kind,button.dataset.id,button));document.querySelectorAll('.save-member').forEach(button=>button.onclick=async()=>{let displayName=document.querySelector(`[data-member-name="${CSS.escape(button.dataset.id)}"]`).value.trim();if(displayName)await updateDoc(doc(db,'labMembers',button.dataset.id),{displayName,updatedAt:Date.now()})});document.querySelectorAll('.delete-member').forEach(button=>button.onclick=async()=>{if(confirm('Remove this guest from the lab workspace? Their shared records remain available for review.'))await deleteDoc(doc(db,'labMembers',button.dataset.id))})}
+function bindLabControls(){let {db,doc,deleteDoc,updateDoc}=labSdk;$('#saveLabName').onclick=async()=>{let displayName=$('#labName').value.trim();if(!displayName)return;await updateDoc(doc(db,'labMembers',labUser.uid),{displayName,updatedAt:Date.now()});localStorage.setItem('academic-desk-lab-name',displayName)};$('#addLabEvent').onclick=openSharedEventForm;$('#addLabReminder').onclick=()=>labAdd('labReminders','Reminder title','Due date (YYYY-MM-DD)','dueDate');$('#addLabAnnouncement').onclick=()=>labAdd('labAnnouncements','Announcement','Details','description');$('#addLabUpdate').onclick=()=>labAdd('labUpdates','Research activity','Details','description');document.querySelectorAll('.lab-edit').forEach(button=>button.onclick=()=>labEdit(button.dataset.kind,button.dataset.id));document.querySelectorAll('.lab-delete').forEach(button=>button.onclick=()=>moveSharedToBin(button.dataset.kind,button.dataset.id,button));document.querySelectorAll('.save-member').forEach(button=>button.onclick=async()=>{let displayName=document.querySelector(`[data-member-name="${CSS.escape(button.dataset.id)}"]`).value.trim();if(displayName)await updateDoc(doc(db,'labMembers',button.dataset.id),{displayName,updatedAt:Date.now()})});document.querySelectorAll('.delete-member').forEach(button=>button.onclick=async()=>{if(confirm('Remove this guest from the lab workspace? Their shared records remain available for review.'))await deleteDoc(doc(db,'labMembers',button.dataset.id))})}
 async function labEdit(kind,recordId){let map={event:['events','labEvents','date','Date (YYYY-MM-DD)'],reminder:['reminders','labReminders','dueDate','Due date (YYYY-MM-DD)'],announcement:['announcements','labAnnouncements','description','Details'],update:['updates','labUpdates','description','Details']}[kind],record=labState[map[0]].find(x=>x.id===recordId);if(!record)return;let title=prompt('Title',record.title||'');if(!title?.trim())return;let value=prompt(map[3],record[map[2]]||'');if(value===null)return;if(['date','dueDate'].includes(map[2])&&!validDate(value.trim()))return alert('Enter a valid date in YYYY-MM-DD format.');await labSdk.updateDoc(labSdk.doc(labSdk.db,map[1],recordId),{title:title.trim(),[map[2]]:value.trim(),editRevision:(record.editRevision||0)+1,updatedAt:Date.now()})}
+function openSharedEventForm() {
+  const dialog = document.createElement('dialog');
+  dialog.setAttribute('aria-labelledby','newSharedTitle');
+  dialog.innerHTML = '<form class="modal"><h2 id="newSharedTitle">Add shared event</h2><p class="muted">Visible to everyone in the lab.</p><div class="form-grid"><label>Event title<input name="title" required></label><label>Event date<input name="date" type="date" required></label></div><p role="status"></p><div class="modal-footer"><button type="button" class="secondary">Close</button><button type="submit" class="primary">Share event</button></div></form>';
+  const form = dialog.querySelector('form');
+  const title = form.elements.namedItem('title');
+  const submit = form.querySelector('[type="submit"]');
+  const status = form.querySelector('[role="status"]');
+  title.oninput = () => title.setCustomValidity('');
+  form.querySelector('[type="button"]').onclick = () => dialog.close();
+  dialog.addEventListener('close', () => dialog.remove(), {once:true});
+  form.onsubmit = async event => {
+    event.preventDefault();
+    if (submit.disabled) return;
+    if (!title.value.trim()) { title.setCustomValidity('Enter an event title.'); title.reportValidity(); return; }
+    const date = form.elements.date.value;
+    if (!validDate(date)) { status.textContent = 'Choose a valid event date.'; return; }
+    submit.disabled = true;
+    status.textContent = navigator.onLine ? 'Sharing event…' : 'Queued for sync when you reconnect.';
+    try {
+      const now = Date.now();
+      await labSdk.addDoc(labSdk.collection(labSdk.db,'labEvents'),{title:title.value.trim(),date,authorId:labUser.uid,
+        authorName:sharedMemberName(labUser.uid),createdAt:now,updatedAt:now});
+      if (dialog.open) dialog.close();
+    } catch {
+      const message = 'Could not share this event. Check your lab access and connection.';
+      if (dialog.open) status.textContent = message;
+      else alert(message);
+      submit.disabled = false;
+    }
+  };
+  document.body.append(dialog);
+  dialog.showModal();
+}
 async function labAdd(path,titleLabel,valueLabel,valueKey){let title=prompt(titleLabel);if(!title?.trim())return;let value=prompt(valueLabel);if(value===null)return;if(['date','dueDate'].includes(valueKey)&&!validDate(value.trim()))return alert('Enter a valid date in YYYY-MM-DD format.');await labSdk.addDoc(labSdk.collection(labSdk.db,path),{title:title.trim(),[valueKey]:value.trim(),authorId:labUser.uid,authorName:labState.members.find(x=>x.id===labUser.uid)?.displayName||'Guest',createdAt:Date.now(),updatedAt:Date.now()})}
 let labStyle=document.createElement('style');labStyle.textContent='.lab-hero{display:flex;align-items:center;justify-content:space-between;gap:16px;background:linear-gradient(135deg,#173ea5,#294fac);color:#fff;border-radius:14px;padding:22px;margin-bottom:18px}.lab-hero .muted{color:#e2e9ff}.eyebrow{text-transform:uppercase;letter-spacing:.08em;font-size:0.625rem;color:#bfd0ff}.lab-name{display:flex;gap:8px;min-width:260px}.lab-name input{background:#fff}.user-dot{display:inline-block;width:9px;height:9px;border-radius:50%;margin-right:6px}.author-name{font-weight:700}.lab-members{display:grid;gap:8px;margin-top:12px}.lab-member{display:grid;grid-template-columns:auto 1fr auto auto auto;gap:8px;align-items:center}.lab-member small{color:var(--muted)}@media(max-width:700px){.lab-hero{display:grid}.lab-name{min-width:0}.lab-member{grid-template-columns:auto 1fr auto}}';document.head.append(labStyle);
 let baseThemeToggle=toggleTheme;toggleTheme=()=>{document.body.classList.toggle('dark');let dark=document.body.classList.contains('dark');document.documentElement.style.colorScheme=dark?'dark':'light';localStorage.setItem('academic-desk-theme',dark?'dark':'light')};let baseBackupView=backup;backup=()=>{baseBackupView();let clearDemo=$('#clearDemo');if(clearDemo)clearDemo.onclick=async()=>{if(!confirm('Remove only demo records?'))return;for(const event of events.filter(event=>event.demo))await remove('events',event.id);events=events.filter(event=>!event.demo);localStorage.setItem('academic-desk-demo-dismissed','true');render()}}
@@ -1276,7 +1337,8 @@ async function scanEventImage(file, basicOnly = false) {
   const progress = message => {
     if (!notice) {
       notice = document.createElement('dialog');
-      notice.innerHTML = '<div class="modal"><h2>Scan image</h2><p role="status"></p></div>';
+      notice.setAttribute('aria-labelledby','scanProgressTitle');
+      notice.innerHTML = '<div class="modal"><h2 id="scanProgressTitle">Scan image</h2><p role="status"></p></div>';
       notice.addEventListener('cancel', event => event.preventDefault());
       document.body.append(notice);
       notice.showModal();

@@ -130,6 +130,9 @@ async function main() {
     await upload({events:[{id:'extra',title:'Should not persist'},{id:'oops',title:'Bad date',startDate:'2026-02-31'}],submissions:[]});
     await page.locator('#restoreBackup').click();
     await page.locator('#importMessage').getByText(/invalid event date/).waitFor();
+    await upload({events:[{id:'extra',title:'Should not persist'},{id:'bad-range',title:'Reversed',startDate:'2027-06-12',endDate:'2027-06-11'}],submissions:[]});
+    await page.locator('#restoreBackup').click();
+    await page.locator('#importMessage').getByText(/Reversed.*end date precedes/).waitFor();
     await upload(data);
     await page.locator('#restoreBackup').click();
     await page.waitForSelector('#importDialog',{state:'hidden'});
@@ -150,11 +153,20 @@ async function main() {
       const alert = await result;
       assert.match(alert.message(),expectation); await alert.accept();
     }
+    const timed = ['BEGIN:VCALENDAR','BEGIN:VEVENT','SUMMARY:Winter cutoff','DTSTART;TZID=America/New_York:20270112T233000','END:VEVENT','BEGIN:VEVENT','SUMMARY:Summer cutoff','DTSTART;TZID="America/New_York":20270615T143500','END:VEVENT','END:VCALENDAR'].join('\r\n');
+    const imported = page.waitForEvent('dialog');
+    await calendarFile(timed);
+    const message = await imported;
+    assert.match(message.message(),/Imported 2 events/);
+    await message.accept();
     const exported = page.waitForEvent('download');
     await page.locator('#exportIcs').evaluate(button=>button.click());
     const ics = await fs.readFile(await (await exported).path(),'utf8');
     assert.ok(ics.includes('X-ACADEMIC-DESK-DEADLINE:Abstract submission'));
     assert.ok(ics.includes('DTEND;VALUE=DATE:20271206'));
+    for (const [title,day] of [['Winter cutoff','20270113'],['Summer cutoff','20270616']]) {
+      assert.ok(ics.split('BEGIN:VEVENT').some(entry=>entry.includes('SUMMARY:'+title) && entry.includes('DTSTART;VALUE=DATE:'+day)));
+    }
     console.log('PASS ICS import/export, duplicates, deadline rows and exclusive end dates');
     await go('privacy');
     page.once('dialog',dialog => dialog.accept());

@@ -60,14 +60,18 @@ module.exports = async function checkSharedWorkspace(browser,origin) {
       }
     }
     const [owner,member]=clients;
-    const inputs = ['Two-session test','2027-09-03'];
-    const acceptPrompt=d=>d.accept(inputs.shift());
-    member.on('dialog',acceptPrompt);
+
     await member.locator('#addLabEvent').click();
+    const form = member.getByRole('dialog',{name:'Add shared event'});
+    await form.getByLabel('Event title').fill('Two-session test');
+    await form.getByRole('button',{name:'Share event'}).click();
+    assert.equal(await form.getByLabel('Event title').inputValue(),'Two-session test');
+    await form.getByLabel('Event date').fill('2027-09-03');
+    await form.getByRole('button',{name:'Share event'}).click();
     for(const page of [member,owner]){
       await page.locator('#lab-common-calendar').getByText('Two-session test',{exact:true}).first().waitFor();
     }
-    member.off('dialog',acceptPrompt);
+
     const calendar = owner.locator('#lab-common-calendar');
     const direct = calendar.locator('.lab-item').filter({hasText:'Two-session test'});
     const dateLabels = await direct.locator('.lab-event-dates span').allTextContents();
@@ -82,7 +86,7 @@ module.exports = async function checkSharedWorkspace(browser,origin) {
     assert.ok(common > reminders);
     const personalCreatedAt = Date.UTC(2026,8,12,12);
     await member.evaluate(async createdAt => {
-      const {put} = await import('/db.js?v=26.12.02-5');
+      const {put} = await import('/db.js?v=26.12.02-7');
       await put('events',{id:'audit-personal',title:'Shared personal event',type:'Conference',createdAt,startDate:'2027-04-12'});
     },personalCreatedAt);
     await member.reload();
