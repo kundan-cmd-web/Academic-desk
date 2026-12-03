@@ -73,11 +73,26 @@ module.exports = async function checkSharedWorkspace(browser,origin) {
     const expand = notices.locator('details summary');
     await expand.waitFor();
     assert.equal(await notices.locator('.lab-item').count(),3);
+    const panelRects = () => owner.locator('.lab-side-panels > section').evaluateAll(panels =>
+      panels.map(panel => {
+        const {x,top,bottom,height} = panel.getBoundingClientRect();
+        return {id:panel.id,x,top,bottom,height};
+      }));
+    const before = await panelRects();
+    assert.deepEqual(before.map(p => p.id),['lab-upcoming-reminders','lab-announcements','lab-research-activity']);
+    const calendarRect = await owner.locator('#lab-common-calendar').boundingBox();
+    assert.ok(before[0].x > calendarRect.x + calendarRect.width);
+    assert.equal(before[0].top,calendarRect.y);
+    assert.equal(before[1].top - before[0].bottom,16);
     await expand.focus();
     await expand.press('Enter');
     await notices.locator('details .lab-item').first().waitFor();
     assert.equal(await notices.locator('.lab-item').count(),6);
     assert.equal(await expand.evaluate(el => document.activeElement === el),true);
+    const after = await panelRects();
+    assert.ok(after[1].height > before[1].height);
+    assert.equal(after[2].top - after[1].bottom,16);
+    assert.equal(after[0].height,before[0].height);
     await member.locator('#addLabEvent').click();
     const form = member.getByRole('dialog',{name:'Add shared event'});
     await form.getByLabel('Event title').fill('Two-session test');

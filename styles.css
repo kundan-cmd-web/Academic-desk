@@ -220,15 +220,13 @@ body.dark .calendar-swatch[data-tone="finished"] { background: #BAC6DA; }
 .lab-author .author-name { color: var(--text); font-size:0.8125rem; font-weight: 600; overflow-wrap: anywhere; }
 .lab-panel h2:focus { outline: 2px solid var(--primary); outline-offset: 4px; border-radius: 3px; }
 .lab-grid { display: grid; grid-template-columns: minmax(0, 1fr); gap: 16px; align-items: start; }
+.lab-side-panels { display: grid; gap: 16px; min-width: 0; grid-template-columns: minmax(0, 1fr); }
 .lab-grid .section-head { flex-wrap: wrap; }
 .lab-grid .lab-panel .empty { padding: 16px; }
 .lab-event-dates { display: flex; flex-wrap: wrap; gap: 2px 14px; margin-top: 4px; font-size: .75rem; }
 .lab-event-dates span { max-inline-size: 100%; }
 @media (min-width: 1050px) {
-  .lab-grid { grid-template-columns: repeat(12, minmax(0, 1fr)); }
-  .lab-grid > section { grid-column: span 6; }
-  .lab-grid > #lab-common-calendar { grid-column: span 7; }
-  .lab-grid > #lab-upcoming-reminders { grid-column: span 5; }
+  .lab-grid { grid-template-columns: minmax(0, 7fr) minmax(0, 5fr); }
 }
 .lab-overview { container: lab-overview / inline-size; margin-bottom: 18px; }
 .archive-toolbar { display: flex; flex-wrap: wrap; justify-content: flex-end; gap: 8px; margin-bottom: 10px; }
