@@ -147,6 +147,8 @@ module.exports = async function checkSharedWorkspace(browser,origin) {
     const taggedRow = direct;
     assert.deepEqual((await taggedRow.locator('.event-member-tag').allTextContents()).sort(),
       ['Applied · Test member','Targeting · Test owner']);
+    assert.equal(await owner.locator('.lab-directory').count(),0);
+    await owner.locator('#nav a[href="#members"]').click();
     await owner.locator('[data-profile-uid="member"]').click();
     const profile = owner.getByRole('dialog',{name:'Test member',exact:true});
     await profile.getByLabel('Event status').selectOption('Applied');
@@ -161,9 +163,13 @@ module.exports = async function checkSharedWorkspace(browser,origin) {
     await owner.locator('#detailDialog[open]').waitFor();
     await owner.keyboard.press('Escape');
     await profile.getByRole('button',{name:'Close member profile'}).click();
+    await owner.locator('#nav a[href="#lab"]').click();
+    assert.equal(await member.locator('.lab-directory').count(),0);
+    await member.locator('#nav a[href="#members"]').click();
     await member.locator('[data-profile-uid="owner"]').click();
     await member.getByRole('dialog',{name:'Test owner',exact:true}).getByRole('button',{name:'Two-session test'}).waitFor();
     await member.getByRole('button',{name:'Close member profile'}).click();
+    await member.locator('#nav a[href="#lab"]').click();
     const dateLabels = await direct.locator('.lab-event-dates span').allTextContents();
     assert.equal(dateLabels.length,2);
     assert.equal(dateLabels[0].slice('Added · '.length),dateLabels[1].slice('Shared with lab · '.length));

@@ -3,7 +3,7 @@ import { eventSourceUrl, requestGeminiEventDraft, requestGeminiLinkDraft, verifi
 import { combineEventDetails, mergePersonalEvents, omitMergedCopies } from './event-merge.js';
 const $=s=>document.querySelector(s),view=$('#view'),today=new Date();today.setHours(0,0,0,0);let events=[],submissions=[],route='lab',month=new Date(today.getFullYear(),today.getMonth(),1),search='',googleClientId=localStorage.getItem('academic-desk-google-client-id')||'',googleTokenClient,deadlineTypeFilter='',deadlineQuickFilter='all',autoDriveSync=localStorage.getItem('academic-desk-auto-drive-sync')==='true',syncTimer;
 const APP_VERSION='Academic Desk v26.12.03';
-const NAV=[['lab','Lab Workspace Dashboard'],['events','All events'],['deadlines','Personal deadlines'],['calendar','Calendar'],['submissions','My submissions'],['notifications','Personal reminders'],['reports','Reports'],['bin','Bin'],['backup','Data backup & sync'],['settings','Settings']];
+const NAV=[['lab','Lab Workspace Dashboard'],['members','Lab members'],['events','All events'],['deadlines','Personal deadlines'],['calendar','Calendar'],['submissions','My submissions'],['notifications','Personal reminders'],['reports','Reports'],['bin','Bin'],['backup','Data backup & sync'],['settings','Settings']];
 const EVENT_CATEGORIES = [
   ['conferences', 'Conferences'],
   ['journals', 'Articles'],
@@ -90,7 +90,7 @@ function render() {
   const activeRoute = route === 'cfp' ? 'journals' : route;
   $('#pageTitle').textContent = [...NAV, ...EVENT_CATEGORIES].find(([key]) => key === activeRoute)?.[1] || 'Academic Desk';
   const pages = {
-    dashboard, events: eventList,
+    dashboard, members:labMemberDirectory, events: eventList,
     conferences: () => eventList(event => eventCategory(event) === 'conferences'),
     journals: () => eventList(event => eventCategory(event) === 'journals'),
     others: () => eventList(event => eventCategory(event) === 'others'),
@@ -697,6 +697,7 @@ async function connectLab() {
     if (name === 'updates') labState.eventProgress = records.filter(record => record.kind === 'event-progress' && !record.bin);
     labState[name] = activity.filter(record => !record.bin);
     if (name !== 'members') labBin[name] = activity.filter(record => record.bin);
+    if (name === 'members' && route === 'members') labMemberDirectory();
     if (name === 'events' && eventListRoutes.has(route)) refreshEventList?.();
     if (route === 'calendar' && ['members', 'events'].includes(name)) refreshCalendarEntries?.();
     if (route === 'bin') renderBin();
@@ -874,9 +875,14 @@ function sharedEventProgress(event) {
 
 function labMemberDirectory() {
   const members = [...labState.members].sort((a,b) => a.displayName.localeCompare(b.displayName));
-  return '<section class="lab-directory" aria-label="Lab member profiles"><h2>Lab members</h2>' +
+  if (!labUser || !members.some(member => member.id === labUser.uid)) {
+    view.innerHTML = '<section class="panel"><p>Open the lab workspace to connect to your member directory.</p><a href="#lab">Open lab workspace</a></section>';
+    return;
+  }
+  view.innerHTML = '<section class="panel lab-directory" aria-label="Lab member profiles">' +
     members.map(member => '<button type="button" class="secondary" data-profile-uid="' + esc(member.id) +
       '">' + labAuthorBadge(member.id,member.displayName) + '</button>').join('') + '</section>';
+  view.querySelectorAll('[data-profile-uid]').forEach(button => button.onclick = () => openMemberProfile(button.dataset.profileUid));
 }
 
 function openMemberProfile(uid) {
@@ -1226,7 +1232,7 @@ function paintLab() {
     section.id
   ));
   const panels = calendarPanel + '<div class="lab-side-panels">' + sidePanels.join('') + '</div>';
-  view.innerHTML = hero + '<div class="lab-dashboard-tools">' + shortcuts + utilities + '</div>' + labMemberDirectory() + overview.cards + setup + '<div class="lab-grid">' + panels + '</div>' + renderLabAdministration();
+  view.innerHTML = hero + '<div class="lab-dashboard-tools">' + shortcuts + utilities + '</div>' + overview.cards + setup + '<div class="lab-grid">' + panels + '</div>' + renderLabAdministration();
   for (const details of view.querySelectorAll('[data-lab-disclosure]')) {
     details.ontoggle = () => {
       if (!details.isConnected || !details.open || details.children.length > 1) return;
@@ -1245,7 +1251,6 @@ function paintLab() {
       finally { button.disabled = false; }
     };
   }
-  view.querySelectorAll('[data-profile-uid]').forEach(button => button.onclick = () => openMemberProfile(button.dataset.profileUid));
   $('#openLabArchive').onclick = openArchive;
   view.querySelectorAll('[data-lab-jump]').forEach(button => button.onclick = () => {
     const section = document.getElementById(button.dataset.labJump);
