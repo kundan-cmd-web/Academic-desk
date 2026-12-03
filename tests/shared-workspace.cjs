@@ -151,14 +151,14 @@ module.exports = async function checkSharedWorkspace(browser,origin) {
     await owner.locator('#nav a[href="#members"]').click();
     await owner.locator('[data-profile-uid="member"]').click();
     const profile = owner.getByRole('dialog',{name:'Test member',exact:true});
-    await profile.getByLabel('Event status').selectOption('Applied');
+    await profile.getByRole('heading',{name:'Applied (1)',exact:true}).waitFor();
     assert.equal(await profile.getByRole('button',{name:'Two-session test'}).count(),1);
     await memberCalendar.getByRole('button',{name:'Details'}).click();
     await member.getByLabel('My event status').selectOption('Needs review');
     await member.getByRole('button',{name:'Save my status'}).click();
-    await profile.getByText('No shared events match this view.').waitFor();
+    await profile.getByRole('heading',{name:'Needs review (1)',exact:true}).waitFor();
     await member.keyboard.press('Escape');
-    await profile.getByLabel('Event status').selectOption('Needs review');
+    assert.equal(await profile.getByRole('heading',{name:'Applied (1)',exact:true}).count(),0);
     await profile.getByRole('button',{name:'Two-session test'}).click();
     await owner.locator('#detailDialog[open]').waitFor();
     await owner.keyboard.press('Escape');

@@ -892,11 +892,8 @@ function openMemberProfile(uid) {
   dialog.setAttribute('aria-labelledby','memberProfileName');
   dialog.innerHTML = '<div class="modal"><div class="modal-head"><h2 id="memberProfileName"></h2>' +
     '<button class="icon" aria-label="Close member profile">×</button></div>' +
-    '<label>Event status<select><option value="">All shared events</option>' +
-    memberEventStatuses.map(status => '<option>' + status + '</option>').join('') +
-    '</select></label><div class="member-profile-events"></div><div class="member-profile-updates"></div></div>';
+    '<div class="member-profile-events"></div><div class="member-profile-updates"></div></div>';
   dialog.querySelector('.icon').onclick = () => dialog.close();
-  dialog.querySelector('select').onchange = refreshMemberProfile;
   dialog.addEventListener('close', () => {
     dialog.remove();
     view.querySelector('[data-profile-uid="' + CSS.escape(uid) + '"]')?.focus({preventScroll:true});
@@ -913,21 +910,26 @@ function refreshMemberProfile() {
   const member = labState.members.find(item => item.id === uid);
   if (!member) { dialog.close(); return; }
   dialog.querySelector('h2').textContent = member.displayName;
-  const filter = dialog.querySelector('select').value;
-  const rows = [];
+  const untracked = 'Shared without a status';
+  const groups = new Map([...memberEventStatuses, untracked].map(label => [label, []]));
+  let total = 0;
   for (const event of labState.events) {
     const posted = event.authorId === uid;
     const progress = sharedEventProgress(event).find(item => item.authorId === uid);
-    if ((!posted && !progress) || (filter && progress?.status !== filter)) continue;
+    if (!posted && !progress) continue;
+    total++;
     const date = event.startDate || (!event.sourcePersonalId && event.date);
-    const labels = [posted ? 'Shared by this member' : '', progress?.status, validDate(date) ? fmt(date) : ''].filter(Boolean);
-    rows.push('<div class="lab-item"><button type="button" class="text-button" data-profile-event="' +
+    const labels = [posted ? 'Shared by this member' : '', validDate(date) ? fmt(date) : ''].filter(Boolean);
+    groups.get(progress?.status || untracked).push('<div class="lab-item"><button type="button" class="text-button" data-profile-event="' +
       esc(event.id) + '">' + esc(event.title || 'Untitled event') + '</button><span class="muted">' +
       esc(labels.join(' · ')) + '</span></div>');
   }
   const list = dialog.querySelector('.member-profile-events');
-  list.innerHTML = '<h3>Shared events (' + rows.length + ')</h3>' +
-    (rows.join('') || '<p class="muted">No shared events match this view.</p>');
+  const cards = [...groups].filter(([,rows]) => rows.length).map(([label,rows]) =>
+    '<section class="member-status-card"><h4>' + esc(label) + ' (' + rows.length + ')</h4>' + rows.join('') + '</section>');
+  list.innerHTML = '<h3>Shared events (' + total + ')</h3>' + (total
+    ? '<div class="member-status-grid">' + cards.join('') + '</div>'
+    : '<p class="muted">No shared events or event statuses yet.</p>');
   list.querySelectorAll('button').forEach(button => button.onclick = () => {
     const event = labState.events.find(item => item.id === button.dataset.profileEvent);
     if (event) showSharedDetails(event);
