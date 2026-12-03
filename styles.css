@@ -339,3 +339,10 @@ body.dark :is(.lab-panel,.lab-section-shortcut) { --tint:color-mix(in srgb,var(-
   .lab-dashboard-tools .archive-toolbar { border:0; padding:0; }
   .lab-dashboard-tools .lab-section-links { display:grid; grid-template-columns:repeat(2,minmax(0,1fr)); width:100%; }
 }
+
+.lab-directory { display:flex; flex-wrap:wrap; align-items:center; gap:.45rem; margin-bottom:1rem; }
+.lab-directory h2 { font-size:1rem; margin:0 .35rem 0 0; }
+.lab-directory .secondary { padding:.35rem .65rem; }
+#labMemberProfile h3 { margin:1rem 0 .4rem; }
+#labMemberProfile .lab-item { display:grid; gap:.25rem; overflow-wrap:anywhere; }
+#labMemberProfile .text-button { text-align:start; justify-self:start; white-space:normal; }

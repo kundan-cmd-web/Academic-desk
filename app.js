@@ -703,6 +703,7 @@ async function connectLab() {
     if (['events', 'updates', 'members'].includes(name)) {
       refreshArchive();
       refreshSharedProgress();
+      refreshMemberProfile();
     }
     scheduleLabPaint();
   }, error => {
@@ -863,11 +864,73 @@ function eventVersion(event) {
   return event.createdAt?.toMillis?.() ?? (event.createdAt || 0);
 }
 
-const memberEventStatuses = ['Targeting', 'Applied', 'Submitted'];
+const memberEventStatuses = ['Targeting','Pending','Want to discuss','Needs review','Drafting','Applied',
+  'Submitted','Under review','Revision required','Accepted','Published','Rejected','Withdrawn'];
 
 function sharedEventProgress(event) {
   return labState.eventProgress.filter(item => item.eventId === event.id &&
     item.eventVersion === eventVersion(event) && memberEventStatuses.includes(item.status));
+}
+
+function labMemberDirectory() {
+  const members = [...labState.members].sort((a,b) => a.displayName.localeCompare(b.displayName));
+  return '<section class="lab-directory" aria-label="Lab member profiles"><h2>Lab members</h2>' +
+    members.map(member => '<button type="button" class="secondary" data-profile-uid="' + esc(member.id) +
+      '">' + labAuthorBadge(member.id,member.displayName) + '</button>').join('') + '</section>';
+}
+
+function openMemberProfile(uid) {
+  const dialog = document.createElement('dialog');
+  dialog.id = 'labMemberProfile';
+  dialog.dataset.uid = uid;
+  dialog.setAttribute('aria-labelledby','memberProfileName');
+  dialog.innerHTML = '<div class="modal"><div class="modal-head"><h2 id="memberProfileName"></h2>' +
+    '<button class="icon" aria-label="Close member profile">×</button></div>' +
+    '<label>Event status<select><option value="">All shared events</option>' +
+    memberEventStatuses.map(status => '<option>' + status + '</option>').join('') +
+    '</select></label><div class="member-profile-events"></div><div class="member-profile-updates"></div></div>';
+  dialog.querySelector('.icon').onclick = () => dialog.close();
+  dialog.querySelector('select').onchange = refreshMemberProfile;
+  dialog.addEventListener('close', () => {
+    dialog.remove();
+    view.querySelector('[data-profile-uid="' + CSS.escape(uid) + '"]')?.focus({preventScroll:true});
+  }, {once:true});
+  document.body.append(dialog);
+  refreshMemberProfile();
+  if (dialog.isConnected) dialog.showModal();
+}
+
+function refreshMemberProfile() {
+  const dialog = $('#labMemberProfile');
+  if (!dialog) return;
+  const uid = dialog.dataset.uid;
+  const member = labState.members.find(item => item.id === uid);
+  if (!member) { dialog.close(); return; }
+  dialog.querySelector('h2').textContent = member.displayName;
+  const filter = dialog.querySelector('select').value;
+  const rows = [];
+  for (const event of labState.events) {
+    const posted = event.authorId === uid;
+    const progress = sharedEventProgress(event).find(item => item.authorId === uid);
+    if ((!posted && !progress) || (filter && progress?.status !== filter)) continue;
+    const date = event.startDate || (!event.sourcePersonalId && event.date);
+    const labels = [posted ? 'Shared by this member' : '', progress?.status, validDate(date) ? fmt(date) : ''].filter(Boolean);
+    rows.push('<div class="lab-item"><button type="button" class="text-button" data-profile-event="' +
+      esc(event.id) + '">' + esc(event.title || 'Untitled event') + '</button><span class="muted">' +
+      esc(labels.join(' · ')) + '</span></div>');
+  }
+  const list = dialog.querySelector('.member-profile-events');
+  list.innerHTML = '<h3>Shared events (' + rows.length + ')</h3>' +
+    (rows.join('') || '<p class="muted">No shared events match this view.</p>');
+  list.querySelectorAll('button').forEach(button => button.onclick = () => {
+    const event = labState.events.find(item => item.id === button.dataset.profileEvent);
+    if (event) showSharedDetails(event);
+  });
+  const updates = labState.updates.filter(item => item.authorId === uid);
+  dialog.querySelector('.member-profile-updates').innerHTML = '<h3>Research activity (' + updates.length + ')</h3>' +
+    (updates.map(item => '<div class="lab-item"><b>' + esc(item.title) + '</b><span class="muted">' +
+      esc([item.stage,item.description].filter(Boolean).join(' · ')) + '</span></div>').join('') ||
+      '<p class="muted">No research updates shared yet.</p>');
 }
 
 function dashboardMemberTags(event) {
@@ -1163,7 +1226,7 @@ function paintLab() {
     section.id
   ));
   const panels = calendarPanel + '<div class="lab-side-panels">' + sidePanels.join('') + '</div>';
-  view.innerHTML = hero + '<div class="lab-dashboard-tools">' + shortcuts + utilities + '</div>' + overview.cards + setup + '<div class="lab-grid">' + panels + '</div>' + renderLabAdministration();
+  view.innerHTML = hero + '<div class="lab-dashboard-tools">' + shortcuts + utilities + '</div>' + labMemberDirectory() + overview.cards + setup + '<div class="lab-grid">' + panels + '</div>' + renderLabAdministration();
   for (const details of view.querySelectorAll('[data-lab-disclosure]')) {
     details.ontoggle = () => {
       if (!details.isConnected || !details.open || details.children.length > 1) return;
@@ -1182,6 +1245,7 @@ function paintLab() {
       finally { button.disabled = false; }
     };
   }
+  view.querySelectorAll('[data-profile-uid]').forEach(button => button.onclick = () => openMemberProfile(button.dataset.profileUid));
   $('#openLabArchive').onclick = openArchive;
   view.querySelectorAll('[data-lab-jump]').forEach(button => button.onclick = () => {
     const section = document.getElementById(button.dataset.labJump);
