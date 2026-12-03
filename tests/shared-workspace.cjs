@@ -66,6 +66,26 @@ module.exports = async function checkSharedWorkspace(browser,origin) {
       }
     }
     const [owner,member]=clients;
+    if (!(await owner.locator('body').evaluate(body => body.classList.contains('dark')))) await owner.locator('#themeToggle').click();
+    const contrast = await owner.evaluate(() => {
+      const luminance = color => {
+        const [r,g,b] = color.match(/[\d.]+/g).slice(0,3).map(Number).map(value => {
+          const channel = value / 255;
+          return channel <= .04045 ? channel / 12.92 : ((channel + .055) / 1.055) ** 2.4;
+        });
+        return .2126*r + .7152*g + .0722*b;
+      };
+      return Array.from(document.querySelectorAll('.lab-section-jump, .lab-grid .section-head h2'), label => {
+        let background = label;
+        while (getComputedStyle(background).backgroundColor === 'rgba(0, 0, 0, 0)') background = background.parentElement;
+        const a = luminance(getComputedStyle(label).color), b = luminance(getComputedStyle(background).backgroundColor);
+        return (Math.max(a,b)+.05)/(Math.min(a,b)+.05);
+      });
+    });
+    assert.equal(contrast.length,8);
+    assert.ok(Math.min(...contrast)>=4.5);
+    console.log('PASS dark dashboard label contrast, minimum '+Math.min(...contrast).toFixed(1)+':1');
+
 
     for (let n = 0; n < 6; n++) records.labAnnouncements[n] = {title:'Lab notice ' + n,authorId:'owner',createdAt:n+1};
     await owner.evaluate(() => dispatchEvent(new Event('labAnnouncements')));

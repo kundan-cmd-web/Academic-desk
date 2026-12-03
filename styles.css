@@ -325,11 +325,11 @@ body:has(.event-list-tools) #globalSearch { display: block; max-width: 100%; min
 .lab-dashboard-tools { display:flex; flex-wrap:wrap; align-items:center; justify-content:space-between; gap:.6rem 1rem; margin-bottom:1rem; }
 .lab-dashboard-tools .lab-section-links, .lab-dashboard-tools .archive-toolbar { margin:0; }
 .lab-dashboard-tools .archive-toolbar { border-inline-start:1px solid var(--line); padding-inline-start:.85rem; }
-#lab-common-calendar, [data-section="lab-common-calendar"] { --accent:#865300; --tint:#fff1c9; }
-#lab-upcoming-reminders, [data-section="lab-upcoming-reminders"] { --accent:#18614a; --tint:#ddf5e9; }
-#lab-announcements, [data-section="lab-announcements"] { --accent:#69419a; --tint:#f0e9fc; }
-#lab-research-activity, [data-section="lab-research-activity"] { --accent:#265c94; --tint:#e3effd; }
-body.dark :is(.lab-panel,.lab-section-shortcut) { --tint:color-mix(in srgb,var(--accent) 34%,var(--panel)); }
+:where(#lab-common-calendar, [data-section="lab-common-calendar"]) { --dark-tint:#392f21; --accent:#865300; --tint:#fff1c9; }
+:where(#lab-upcoming-reminders, [data-section="lab-upcoming-reminders"]) { --dark-tint:#20392f; --accent:#18614a; --tint:#ddf5e9; }
+:where(#lab-announcements, [data-section="lab-announcements"]) { --dark-tint:#342c46; --accent:#69419a; --tint:#f0e9fc; }
+:where(#lab-research-activity, [data-section="lab-research-activity"]) { --dark-tint:#22344b; --accent:#265c94; --tint:#e3effd; }
+body.dark :is(.lab-panel,.lab-section-shortcut) { --tint:var(--dark-tint); color:var(--text); }
 .lab-dashboard-tools .lab-section-shortcut { background:var(--tint); border-inline-start:3px solid var(--accent); }
 .lab-grid .lab-panel { border-top:3px solid var(--accent); }
 .lab-grid .lab-panel > .section-head { padding:.65rem; background:var(--tint); border-radius:.45rem; }
