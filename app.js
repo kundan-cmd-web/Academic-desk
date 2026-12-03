@@ -636,7 +636,7 @@ function loadLabSdk() {
   return labSdkLoading;
 }
 async function initializeLabSdk(){let config=await import('./lab-config.js');if(!config.labFirebaseConfig.apiKey||!config.labFirebaseConfig.appId)throw Error('The shared workspace is being configured. Please refresh in a minute.');let [app,auth,store]=await Promise.all([import('https://www.gstatic.com/firebasejs/10.13.2/firebase-app.js'),import('https://www.gstatic.com/firebasejs/10.13.2/firebase-auth.js'),import('https://www.gstatic.com/firebasejs/10.13.2/firebase-firestore.js')]);if(navigator.serviceWorker&&!navigator.serviceWorker.controller)navigator.serviceWorker.ready.then(reg=>reg.active?.postMessage('cache-lab-sdk'));let firebase=app.initializeApp(config.labFirebaseConfig),database=store.initializeFirestore(firebase,{localCache:store.persistentLocalCache({tabManager:store.persistentMultipleTabManager()})});let identity=auth.getAuth(firebase);await identity.authStateReady();labUser=identity.currentUser;auth.onAuthStateChanged(identity,user=>{if(labUser && user?.uid!==labUser.uid){clearLabSession();location.reload()}});labSdk={...store,db:database,auth:identity,authApi:auth};return labSdk}
-function labWorkspace(){if(labUnsubscribers.length&&!labState.syncError){paintLab();return}view.innerHTML='<section class="panel"><h2>Shared Lab Workspace</h2><p class="muted">Connecting your guest workspace…</p></section>';startLab().catch(error=>{if(route!=='lab')return;view.innerHTML=`<section class="panel"><h2>Shared Lab Workspace</h2><p class="muted">${labEsc(error.message||'The workspace is unavailable while offline.')}</p><button class="secondary" id="retryLab">Retry</button></section>`;$('#retryLab').onclick=()=>labWorkspace();if(labSdk?.auth.currentUser&&!labSdk.auth.currentUser.isAnonymous){const other=document.createElement('button');other.className='secondary';other.textContent='Use another account';other.onclick=signOutLab;view.querySelector('.panel').append(other)}})}
+function labWorkspace(){if(labUnsubscribers.length&&!labState.syncError){paintLab();return}view.innerHTML='<section class="panel"><h2>Shared Lab Workspace</h2><p class="muted">Connecting your guest workspace…</p></section>';startLab().catch(error=>{if(route!=='lab')return;view.innerHTML=`<section class="panel"><h2>Shared Lab Workspace</h2><p class="muted">${labEsc(error.message||'The workspace is unavailable while offline.')}</p><button class="secondary" id="retryLab">Retry</button></section>`;$('#retryLab').onclick=()=>labWorkspace();if(labSdk?.auth.currentUser&&(!labSdk.auth.currentUser.isAnonymous||error.code==='lab/not-rostered')){const other=document.createElement('button');other.className='secondary';other.textContent='Use another account';other.onclick=signOutLab;view.querySelector('.panel').append(other)}const personal=document.createElement('a');personal.href='#events';personal.textContent='Open personal events';view.querySelector('.panel').append(personal)})}
 let connectingLab;
 let labPaintFrame;
 function scheduleLabPaint() {
@@ -660,8 +660,13 @@ async function connectLab() {
   const sdk = await loadLabSdk();
   if (!labUser) return;
   const {db, doc, getDoc, onSnapshot, collection} = sdk;
-  const member = await getDoc(doc(db,'labMembers',labUser.uid));
-  if (!member.exists()) throw Error('This account is not on the lab roster.');
+  const memberRef = doc(db,'labMembers',labUser.uid);
+  let member = await getDoc(memberRef);
+  if (!member.exists() && member.metadata.fromCache) {
+    try { member = await sdk.getDocFromServer(memberRef); }
+    catch { throw Error('Connect to the internet to verify your lab profile on this device.'); }
+  }
+  if (!member.exists()) throw Object.assign(Error(rosterMessage(labUser)), {code:'lab/not-rostered'});
   const admin = await getDoc(doc(db,'labSettings','admin'));
   labState.adminId = admin.exists() ? admin.data().uid : '';
   labAdmin = Boolean(labUser.uid === labState.adminId);
@@ -2147,6 +2152,15 @@ profileStyle.textContent = '.compact-profile{position:relative}.compact-profile 
 profileStyle.textContent += '@media(max-width:850px){.topbar .compact-profile .lab-hero{left:0;right:auto}}';
 document.head.append(profileStyle);
 // Link on the original browser so Firebase retains the existing member ID.
+function rosterMessage(user) {
+  const account = user.email || (user.isAnonymous ? 'This guest session' : 'This account');
+  return account + ' is outside the lab roster. On the device where your lab opens, tap your profile. If you see Link Google account, link it there first. Then choose that same Google account here.';
+}
+function labGoogleProvider(sdk) {
+  const provider = new sdk.authApi.GoogleAuthProvider();
+  provider.setCustomParameters({prompt:'select_account'});
+  return provider;
+}
 const openExistingLab = labWorkspace;
 labWorkspace = async () => {
   view.innerHTML = '<section class="panel"><h2>Shared Lab Workspace</h2><p role="status">Opening the lab workspace…</p><a href="#events">Open personal events</a></section>';
@@ -2154,18 +2168,18 @@ labWorkspace = async () => {
     const sdk = await loadLabSdk();
     if (route !== 'lab') return;
     if (labUser) { openExistingLab(); return; }
-    view.innerHTML = '<section class="panel"><h2>Sign in to the lab</h2><p>Use the Google account linked to your existing lab profile.</p><button class="primary" id="googleLabSignIn">Sign in with Google</button><p id="labSignInStatus" role="status"></p></section>';
+    view.innerHTML = '<section class="panel"><h2>Sign in to the lab</h2><p>Use the Google account linked to your existing lab profile.</p><button class="primary" id="googleLabSignIn">Sign in with Google</button><p id="labSignInStatus" role="status"></p><a href="#events">Open personal events</a></section>';
     $('#googleLabSignIn').onclick = async event => {
       const button = event.currentTarget;
       button.disabled = true;
       try {
-        const {signInWithPopup, GoogleAuthProvider, signOut} = sdk.authApi;
-        const result = await signInWithPopup(sdk.auth, new GoogleAuthProvider());
+        const {signInWithPopup, signOut} = sdk.authApi;
+        const result = await signInWithPopup(sdk.auth, labGoogleProvider(sdk));
         const member = await sdk.getDocFromServer(sdk.doc(sdk.db, 'labMembers', result.user.uid));
         if (!member.exists()) {
           if (sdk.authApi.getAdditionalUserInfo(result)?.isNewUser) await sdk.authApi.deleteUser(result.user);
           else await signOut(sdk.auth);
-          throw Error('This account is outside the lab roster. Use your linked Google account or contact the lab administrator.');
+          throw Error(rosterMessage(result.user));
         }
         labUser = result.user;
         render();
@@ -2188,6 +2202,11 @@ paintLab = () => {
     signOut.className = 'secondary';
     signOut.textContent = 'Sign out of lab';
     signOut.onclick = signOutLab;
+    if (labUser.email) {
+      const account = document.createElement('p');
+      account.textContent = 'Linked account: ' + labUser.email;
+      profile.append(account);
+    }
     profile.append(signOut);
     return;
   }
@@ -2198,10 +2217,10 @@ paintLab = () => {
   link.onclick = async () => {
     link.disabled = true;
     try {
-      const {linkWithPopup, GoogleAuthProvider} = labSdk.authApi;
-      const result = await linkWithPopup(labUser, new GoogleAuthProvider());
+      const {linkWithPopup} = labSdk.authApi;
+      const result = await linkWithPopup(labUser, labGoogleProvider(labSdk));
       labUser = result.user;
-      link.textContent = 'Google account linked';
+      paintLab();
     } catch (error) {
       link.disabled = false;
       alert(error.message);

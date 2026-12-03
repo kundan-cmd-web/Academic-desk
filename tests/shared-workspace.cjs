@@ -10,8 +10,8 @@ module.exports = async function checkSharedWorkspace(browser,origin) {
   const lookup = (collection,id) => id ? records[collection][id] || null : Object.entries(records[collection]);
   const app = 'export const initializeApp=()=>({});';
   const auth = `const auth={currentUser:null,authStateReady:async()=>{}};
-    export const getAuth=()=>auth, onAuthStateChanged=()=>{}, GoogleAuthProvider=class {};
-    export async function signInWithPopup(){ auth.currentUser={uid:window.testUid};return {user:auth.currentUser}; }
+    export const getAuth=()=>auth, onAuthStateChanged=()=>{}, GoogleAuthProvider=class {setCustomParameters(params){this.params=params;}};
+    export async function signInWithPopup(identity,provider){ if(provider.params.prompt!=="select_account")throw Error("Account picker missing"); auth.currentUser={uid:window.testUid};return {user:auth.currentUser}; }
     export const getAdditionalUserInfo=()=>({isNewUser:false}), reauthenticateWithPopup=async()=>{},deleteUser=async()=>{auth.currentUser=null;};
     export async function signOut(){auth.currentUser=null;}`;
   const firestore = `export const persistentLocalCache=()=>({}),persistentMultipleTabManager=()=>({}),initializeFirestore=()=>({});
@@ -54,6 +54,12 @@ module.exports = async function checkSharedWorkspace(browser,origin) {
       if(uid==='outside'){
         await page.locator('#labSignInStatus').getByText(/outside the lab roster/).waitFor();
         assert.equal(await page.locator('#addLabEvent').count(),0);
+        await page.getByRole('link',{name:'Open personal events'}).click();
+        await page.locator('#eventRows').waitFor();
+        await page.goto(origin+'/#lab');
+        await page.evaluate(()=>window.testUid='member');
+        await page.locator('#googleLabSignIn').click();
+        await page.locator('#addLabEvent').waitFor();
       } else {
         await page.locator('#addLabEvent').waitFor();
         assert.equal(await page.locator('#nav a[href="#settings"]').count(),uid==='owner'?1:0);
