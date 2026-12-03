@@ -89,6 +89,13 @@ module.exports = async function checkSharedWorkspace(browser,origin) {
       await page.locator('#lab-common-calendar').getByText('Two-session test',{exact:true}).first().waitFor();
     }
 
+    const phone = clients[2];
+    await phone.setViewportSize({width:390,height:844});
+    await phone.locator('#nav a[href="#events"]').evaluate(link=>link.click());
+    await phone.locator('#eventRows').getByText('Two-session test',{exact:true}).waitFor();
+    assert.equal(await phone.locator('#eventRows .badge').getByText('DEMO',{exact:true}).count(),0);
+    await phone.goto(origin+'/#dashboard');
+    await phone.waitForURL('**/#lab');
     const calendar = owner.locator('#lab-common-calendar');
     const direct = calendar.locator('.lab-item').filter({hasText:'Two-session test'});
     const dateLabels = await direct.locator('.lab-event-dates span').allTextContents();
@@ -163,7 +170,7 @@ module.exports = async function checkSharedWorkspace(browser,origin) {
       await owner.locator('#syncNow').click();
       assert.match(await notice,/synchronized/);
     }
-    assert.equal(driveBackup.events.length,3);
+    assert.equal(driveBackup.events.length,0);
     await owner.locator('#nav a[href="#lab"]').click();
     const paper = type => ({type,date:'2099-06-15',status:'Pending'});
     records.labEvents.grouped = {title:'Grouped symposium',authorId:'owner',deadlines:[

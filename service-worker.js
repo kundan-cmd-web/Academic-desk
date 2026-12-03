@@ -1,7 +1,7 @@
 const scope = self.registration.scope;
 const prefix = 'academic-desk:' + scope + ':';
-const CACHE = prefix + '26.12.03-2';
-const ASSETS = ['./index.html','./styles.css?v=26.12.03-1','./app.js?v=26.12.03-2','./db.js?v=26.12.02-7','./event-merge.js','./image-event-scan.js?v=26.12.01-1','./lab-config.js','./manifest.webmanifest','./logo-192.png','./logo-512.png','./InterVariable.woff2'];
+const CACHE = prefix + '26.12.03-3';
+const ASSETS = ['./index.html','./styles.css?v=26.12.03-1','./app.js?v=26.12.03-3','./db.js?v=26.12.02-7','./event-merge.js','./image-event-scan.js?v=26.12.01-1','./lab-config.js','./manifest.webmanifest','./logo-192.png','./logo-512.png','./InterVariable.woff2'];
 const shell = new URL('./index.html', scope).href;
 const assets = new Set(ASSETS.map(path => new URL(path, scope).href));
 self.addEventListener('install', event => event.waitUntil((async () => {

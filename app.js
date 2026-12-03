@@ -311,7 +311,8 @@ async function snapshot() {
   const [eventRecords, submissionRecords] = await Promise.all([all('events'), all('submissions')]);
   return {
     version:2, exportedAt:new Date().toISOString(),
-    events:omitMergedCopies(eventRecords).filter(record => !isBinned(record)),
+    events:omitMergedCopies(eventRecords).filter(record => !isBinned(record) &&
+      !(record.demo && localStorage.getItem('academic-desk-demo-dismissed'))),
     submissions:submissionRecords.filter(record => !isBinned(record)),
     bin:{events:eventRecords.filter(isBinned), submissions:submissionRecords.filter(isBinned)},
   };
@@ -613,7 +614,7 @@ function loadOcr(){return new Promise((resolve,reject)=>{if(window.Tesseract)ret
 // Shared Lab Workspace. Personal events remain only in IndexedDB; these records
 // live in Firestore and are available to every invited browser session.
 let baseRender=render,labSdk,labUser,labAdmin=false,labState={members:[],events:[],updates:[],announcements:[],reminders:[],eventProgress:[]},labUnsubscribers=[];
-render=()=>{if(route==='lab'){renderNav();$('#pageTitle').textContent='Lab Workspace Dashboard';labWorkspace();return}baseRender()};
+render=()=>{if(route==='dashboard'){location.replace('#lab');return}if(route==='lab'){renderNav();$('#pageTitle').textContent='Lab Workspace Dashboard';labWorkspace();return}baseRender()};
 const labEsc = esc;
 const labMemberPalette = ['#1E40AF', '#9A3412', '#6B21A8', '#115E59', '#9D174D', '#374151', '#854D0E', '#3730A3'];
 
@@ -667,6 +668,10 @@ async function connectLab() {
     catch { throw Error('Connect to the internet to verify your lab profile on this device.'); }
   }
   if (!member.exists()) throw Object.assign(Error(rosterMessage(labUser)), {code:'lab/not-rostered'});
+  localStorage.setItem('academic-desk-demo-dismissed','true');
+  const hadDemoEvents = events.some(event => event.demo);
+  events = events.filter(event => !event.demo);
+  if (hadDemoEvents && route !== 'lab') render();
   const admin = await getDoc(doc(db,'labSettings','admin'));
   labState.adminId = admin.exists() ? admin.data().uid : '';
   labAdmin = Boolean(labUser.uid === labState.adminId);
@@ -1692,10 +1697,16 @@ document.querySelector('.top-actions').insertBefore(bell, $('#quickAdd'));
 let initWithNotifications = init;
 init = async () => {
   await initWithNotifications();
-  if (route !== 'lab') startLab().catch(() => {});
+  const reconnect = () => {
+    if (route === 'lab') { labWorkspace(); return; }
+    startLab().catch(() => {
+      if (labUser) $('#syncText').textContent = 'Shared calendar is unavailable. Open the lab dashboard to reconnect.';
+    });
+  };
+  if (route !== 'lab') reconnect();
   checkBrowserReminders();
   document.addEventListener('visibilitychange', () => { if (!document.hidden) checkBrowserReminders(); });
-  window.addEventListener('online', () => { if (route === 'lab') labWorkspace(); });
+  window.addEventListener('online', reconnect);
   let noticeDay = dateIso(new Date());
   setInterval(() => {
     const day = dateIso(new Date());
