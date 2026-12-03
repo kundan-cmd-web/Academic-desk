@@ -830,7 +830,7 @@ function labPreview(records, key, renderItem, empty) {
     '<p class="empty">' + empty + '</p>';
 }
 
-let labOverviewFilter = 'upcoming';
+let labOverviewFilter = 'all';
 const labEventTypeLabels = {
   conferences:'Conferences', special:'Special issues', calls:'Calls for papers', articles:'Other articles',
   workshop:'Workshops', seminar:'Seminars', symposium:'Symposia', webinar:'Webinars', others:'Other events',
@@ -1083,20 +1083,24 @@ function renderLabOverviewRow(row) {
 function labDashboardOverview() {
   const {metrics,groups} = labOverviewData(labState.events);
   const {label,rows} = groups.get(labOverviewFilter);
-  return '<section class="lab-overview" aria-label="Shared lab overview">' +
-    (labState.syncError ? '<p class="muted">' + esc(labState.syncError) + '</p>' : '') +
-    '<div class="archive-toolbar"><button type="button" class="secondary" data-lab-filter="all" aria-controls="lab-overview-results" aria-pressed="' +
-    (labOverviewFilter === 'all') + '">All shared events</button><button type="button" id="openLabArchive" class="secondary" aria-haspopup="dialog">Archived</button></div>' +
+  const cards = '<section class="lab-overview" aria-label="Shared lab overview">' +
     '<div class="lab-metrics" role="group" aria-label="Dashboard categories">' + metrics.map(([key,title,records,hint]) =>
       '<button type="button" class="card stat lab-filter' + (labOverviewFilter === key ? ' selected' : '') +
       '" data-lab-filter="' + key + '" aria-pressed="' + (labOverviewFilter === key) +
       '" aria-controls="lab-overview-results"><span>' + title + '</span><strong>' + records.length + '</strong><small>' + hint + '</small></button>'
-    ).join('') + '</div><section class="panel" id="lab-overview-results" aria-labelledby="lab-overview-title">' +
-    '<div class="section-head"><h2 id="lab-overview-title" tabindex="-1">' + label + '</h2>' +
-    (labOverviewFilter === 'upcoming' ? '' : '<button type="button" class="secondary" data-lab-filter="upcoming">Show upcoming</button>') + '</div>' +
+    ).join('') + '</div></section>';
+  const eventList = labOverviewFilter === 'all';
+  const switcher = '<div class="calendar-switch" role="group" aria-label="Common calendar view">' +
+    [['all','Events'],['upcoming','Deadline timeline']].map(([key,text]) =>
+      '<button type="button" class="secondary" data-calendar-filter="' + key + '" aria-controls="lab-overview-results" aria-pressed="' +
+      (labOverviewFilter === key) + '">' + text + '</button>').join('') + '</div>';
+  const results = '<div id="lab-overview-results">' + (eventList ? '' :
+    '<h3 id="lab-overview-title">' + label + '</h3>') +
     (rows.some(row => row.date) ? '<p class="deadline-gradient-legend">Purple: deadline passed · Red: today through 3 days ahead · Orange: 4–7 · Yellow: 8–15 · Green: over 15</p>' : '') +
-    '<div class="lab-overview-list">' + labPreview(rows, 'overview-' + labOverviewFilter, renderLabOverviewRow, 'No matching items in this category.') +
-    '</div></section></section>';
+    '<div class="lab-overview-list">' + labPreview(rows, 'overview-' + labOverviewFilter,
+      eventList ? row => labRecordRow(row.event,'event') : renderLabOverviewRow, 'No matching items in this category.') +
+    '</div></div>';
+  return {cards, calendar:switcher + results};
 }
 
 function labRecordRow(record, kind) {
@@ -1146,17 +1150,19 @@ function paintLab() {
     '</p></div><div class="lab-name"><input id="labName" value="' + esc(name) +
     '" maxlength="48" aria-label="Your display name"><button id="saveLabName" class="secondary">Save name</button></div></div>';
   const shortcuts = '<div class="lab-section-links" role="group" aria-label="Lab sections and notifications">' +
-    labSections.map(section => `<div class="lab-section-shortcut"><button type="button" class="lab-section-jump" data-lab-jump="${section.id}">
+    labSections.map(section => `<div class="lab-section-shortcut" data-section="${section.id}"><button type="button" class="lab-section-jump" data-lab-jump="${section.id}">
       ${section.title}<small class="lab-section-author" hidden></small></button>
       <button type="button" class="lab-section-count" data-lab-notices="${section.records}" hidden></button></div>`).join('') + '</div>';
   const setup = labState.syncError ? '<p role="status">' + esc(labState.syncError) + '</p>' : '';
+  const utilities = '<div class="archive-toolbar" role="group" aria-label="Event collections"><button class="secondary" data-lab-filter="all">All shared events</button><button id="openLabArchive" class="secondary" aria-haspopup="dialog">Archived</button></div>';
+  const overview = labDashboardOverview();
   const panels = labSections.map(section => labCard(
     section.title,
-    labPreview(labState[section.records], section.id, record => labRecordRow(record, section.type), section.empty),
+    section.type === 'event' ? overview.calendar : labPreview(labState[section.records], section.id, record => labRecordRow(record, section.type), section.empty),
     '<button id="' + section.actionId + '" class="secondary">' + section.action + '</button>',
     section.id
   )).join('');
-  view.innerHTML = hero + shortcuts + labDashboardOverview() + setup + '<div class="lab-grid">' + panels + '</div>' + renderLabAdministration();
+  view.innerHTML = hero + '<div class="lab-dashboard-tools">' + shortcuts + utilities + '</div>' + overview.cards + setup + '<div class="lab-grid">' + panels + '</div>' + renderLabAdministration();
   for (const details of view.querySelectorAll('[data-lab-disclosure]')) {
     details.ontoggle = () => {
       if (!details.isConnected || !details.open || details.children.length > 1) return;
@@ -1620,12 +1626,12 @@ const paintLabOverview = paintLab;
 paintLab = () => {
   paintLabOverview();
   if (route !== 'lab') return;
-  view.querySelectorAll('[data-lab-filter]').forEach(button => button.onclick = () => {
-    const key = button.dataset.labFilter;
-    labOverviewFilter = key === labOverviewFilter ? 'upcoming' : key;
+  view.querySelectorAll('[data-lab-filter],[data-calendar-filter]').forEach(button => button.onclick = () => {
+    const key = button.dataset.labFilter || button.dataset.calendarFilter;
+    labOverviewFilter = key;
     paintLab();
-    const sameControl = view.querySelector('[data-lab-filter="' + key + '"]');
-    const heading = view.querySelector('#lab-overview-results h2');
+    const sameControl = view.querySelector('[' + (button.dataset.calendarFilter ? 'data-calendar-filter' : 'data-lab-filter') + '="' + key + '"]');
+    const heading = view.querySelector('#lab-common-calendar h2');
     const bounds = heading.getBoundingClientRect();
     if (bounds.top < 0 || bounds.bottom > window.innerHeight) heading.focus();
     else (sameControl || heading).focus({preventScroll:true});

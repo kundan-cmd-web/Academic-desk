@@ -129,7 +129,7 @@ module.exports = async function checkSharedWorkspace(browser,origin) {
     await memberCalendar.getByText('Targeting · Test owner',{exact:true}).waitFor();
     await direct.getByText('Applied · Test member',{exact:true}).waitFor();
     await owner.locator('[data-lab-filter="all"]').click();
-    const taggedRow = owner.locator('.lab-overview-row').filter({hasText:'Two-session test'});
+    const taggedRow = direct;
     assert.deepEqual((await taggedRow.locator('.event-member-tag').allTextContents()).sort(),
       ['Applied · Test member','Targeting · Test owner']);
     const dateLabels = await direct.locator('.lab-event-dates span').allTextContents();
@@ -137,11 +137,12 @@ module.exports = async function checkSharedWorkspace(browser,origin) {
     assert.equal(dateLabels[0].slice('Added · '.length),dateLabels[1].slice('Shared with lab · '.length));
     assert.match(await calendar.locator('.lab-item').filter({hasText:'Old shared copy'}).innerText(),/Added · Date unavailable/);
     assert.equal(await owner.getByRole('heading',{name:'Submission deadline status'}).count(),0);
-    const [full, overview, common, reminders] = await owner.evaluate(() => [
-      '.lab-overview','#lab-overview-results','#lab-common-calendar','#lab-upcoming-reminders',
-    ].map(selector => document.querySelector(selector).getBoundingClientRect().width));
-    assert.equal(full,overview);
-    assert.ok(common > reminders);
+    await owner.locator('[data-calendar-filter="upcoming"]').click();
+    await calendar.getByRole('heading',{name:'Upcoming deadline timeline'}).waitFor();
+    assert.equal(await calendar.locator('.lab-item').count(),0);
+    await owner.locator('[data-lab-filter="all"]').click();
+    await direct.waitFor();
+    assert.equal(await owner.locator('.lab-dashboard-tools .archive-toolbar').count(),1);
     const personalCreatedAt = Date.UTC(2026,8,12,12);
     await member.evaluate(async createdAt => {
       const {put} = await import('/db.js?v=26.12.02-7');
