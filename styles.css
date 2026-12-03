@@ -316,3 +316,10 @@ body:has(.event-list-tools) #globalSearch { display: block; max-width: 100%; min
   font-weight: 600;
   overflow-wrap: anywhere;
 }
+
+.lab-compose { width: min(34rem, calc(100% - 2rem)); }
+.lab-compose header { border-bottom: 1px solid var(--line); padding-bottom: .8rem; margin-bottom: 1rem; }
+.lab-compose header small { color: var(--primary); font-weight: 650; }
+.lab-compose header h2 { margin: .25rem 0; }
+.lab-compose [data-countdown]:empty { display: none; }
+.lab-compose textarea { resize: vertical; }

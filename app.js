@@ -1102,7 +1102,10 @@ function labDashboardOverview() {
 function labRecordRow(record, kind) {
   const title = esc(record.title || record.text || record.displayName);
   const eventDate = labOverviewDate(record.startDate) || (!record.sourcePersonalId ? labOverviewDate(record.date) : '');
-  const description = esc(record.description || record.note || (kind === 'event' ? (eventDate ? 'Event date · ' + fmt(eventDate) : '') : record.dueDate || record.date || ''));
+  const dateLabel = kind === 'event' && eventDate ? 'Event date · ' + fmt(eventDate)
+    : kind === 'reminder' && validDate(record.dueDate) ? 'Remind on ' + fmt(record.dueDate) : '';
+  const description = esc([dateLabel, kind === 'update' ? record.stage : '', record.description || record.note ||
+    (!dateLabel ? record.dueDate || record.date : '')].filter(Boolean).join(' · '));
   const key = esc(record.id);
   const details = kind === 'event' ? '<button class="small lab-details" data-id="' + key + '">Details</button>' : '';
   const edit = canManageLabRecord(record)
@@ -1183,43 +1186,116 @@ function paintLab() {
     if (record) showSharedDetails(record);
   });
 }
-function bindLabControls(){let {db,doc,deleteDoc,updateDoc}=labSdk;$('#saveLabName').onclick=async()=>{let displayName=$('#labName').value.trim();if(!displayName)return;await updateDoc(doc(db,'labMembers',labUser.uid),{displayName,updatedAt:Date.now()});localStorage.setItem('academic-desk-lab-name',displayName)};$('#addLabEvent').onclick=openSharedEventForm;$('#addLabReminder').onclick=()=>labAdd('labReminders','Reminder title','Due date (YYYY-MM-DD)','dueDate');$('#addLabAnnouncement').onclick=()=>labAdd('labAnnouncements','Announcement','Details','description');$('#addLabUpdate').onclick=()=>labAdd('labUpdates','Research activity','Details','description');document.querySelectorAll('.lab-edit').forEach(button=>button.onclick=()=>labEdit(button.dataset.kind,button.dataset.id));document.querySelectorAll('.lab-delete').forEach(button=>button.onclick=()=>moveSharedToBin(button.dataset.kind,button.dataset.id,button));document.querySelectorAll('.save-member').forEach(button=>button.onclick=async()=>{let displayName=document.querySelector(`[data-member-name="${CSS.escape(button.dataset.id)}"]`).value.trim();if(displayName)await updateDoc(doc(db,'labMembers',button.dataset.id),{displayName,updatedAt:Date.now()})});document.querySelectorAll('.delete-member').forEach(button=>button.onclick=async()=>{if(confirm('Remove this guest from the lab workspace? Their shared records remain available for review.'))await deleteDoc(doc(db,'labMembers',button.dataset.id))})}
-async function labEdit(kind,recordId){let map={event:['events','labEvents','date','Date (YYYY-MM-DD)'],reminder:['reminders','labReminders','dueDate','Due date (YYYY-MM-DD)'],announcement:['announcements','labAnnouncements','description','Details'],update:['updates','labUpdates','description','Details']}[kind],record=labState[map[0]].find(x=>x.id===recordId);if(!record)return;let title=prompt('Title',record.title||'');if(!title?.trim())return;let value=prompt(map[3],record[map[2]]||'');if(value===null)return;if(['date','dueDate'].includes(map[2])&&!validDate(value.trim()))return alert('Enter a valid date in YYYY-MM-DD format.');await labSdk.updateDoc(labSdk.doc(labSdk.db,map[1],recordId),{title:title.trim(),[map[2]]:value.trim(),editRevision:(record.editRevision||0)+1,updatedAt:Date.now()})}
-function openSharedEventForm() {
+function bindLabControls(){let {db,doc,deleteDoc,updateDoc}=labSdk;$('#saveLabName').onclick=async()=>{let displayName=$('#labName').value.trim();if(!displayName)return;await updateDoc(doc(db,'labMembers',labUser.uid),{displayName,updatedAt:Date.now()});localStorage.setItem('academic-desk-lab-name',displayName)};for (const section of labSections) {
+    $('#' + section.actionId).onclick = () => openLabForm(section);
+  }
+  document.querySelectorAll('.lab-edit').forEach(button => button.onclick = () => {
+    const section = labSections.find(item => item.type === button.dataset.kind);
+    const record = labState[section.records].find(item => item.id === button.dataset.id);
+    if (record) openLabForm(section, record);
+  });
+  document.querySelectorAll('.lab-delete').forEach(button=>button.onclick=()=>moveSharedToBin(button.dataset.kind,button.dataset.id,button));document.querySelectorAll('.save-member').forEach(button=>button.onclick=async()=>{let displayName=document.querySelector(`[data-member-name="${CSS.escape(button.dataset.id)}"]`).value.trim();if(displayName)await updateDoc(doc(db,'labMembers',button.dataset.id),{displayName,updatedAt:Date.now()})});document.querySelectorAll('.delete-member').forEach(button=>button.onclick=async()=>{if(confirm('Remove this guest from the lab workspace? Their shared records remain available for review.'))await deleteDoc(doc(db,'labMembers',button.dataset.id))})}
+const labFormCopy = {
+  event:['Add shared event','Event title','Share event','Conference, workshop or lab meeting'],
+  reminder:['Add lab reminder','Reminder title','Save reminder','What needs attention?'],
+  announcement:['Post announcement','Headline','Post announcement','What should the lab know?'],
+  update:['Share research activity','Activity title','Share update','Which project or manuscript?'],
+};
+
+function openLabForm(section, record) {
+  const kind = section.type;
+  const [heading,titleLabel,action,placeholder] = labFormCopy[kind];
+  const isEvent = kind === 'event', isReminder = kind === 'reminder';
   const dialog = document.createElement('dialog');
-  dialog.setAttribute('aria-labelledby','newSharedTitle');
-  dialog.innerHTML = '<form class="modal"><h2 id="newSharedTitle">Add shared event</h2><p class="muted">Visible to everyone in the lab.</p><div class="form-grid"><label>Event title<input name="title" required></label><label>Event date<input name="date" type="date" required></label></div><p role="status"></p><div class="modal-footer"><button type="button" class="secondary">Close</button><button type="submit" class="primary">Share event</button></div></form>';
-  const form = dialog.querySelector('form');
-  const title = form.elements.namedItem('title');
-  const submit = form.querySelector('[type="submit"]');
+  dialog.className = 'lab-compose';
+  dialog.setAttribute('aria-labelledby','labComposeTitle');
+  dialog.innerHTML = `<form class="modal"><header><small>${esc(section.title)}</small>
+    <h2 id="labComposeTitle">${record ? 'Edit ' + section.itemLabel.toLowerCase() : heading}</h2>
+    <p class="muted">Visible to everyone in the lab.</p></header><div class="form-grid">
+    ${isReminder ? '<label class="span-2">Use a calendar date<select name="source"><option value="">Choose my own date</option></select></label>' : ''}
+    <label class="span-2">${titleLabel}<input required name="title" placeholder="${placeholder}"></label>
+    ${isEvent ? '<label>Event type<select name="type"><option value="">Choose type</option></select></label>' : ''}
+    ${isEvent || isReminder ? '<label>' + (isEvent ? 'Event date' : 'Remind on') + '<input name="date" type="date" required></label><p class="muted span-2" data-countdown aria-live="polite"></p>' : ''}
+    ${kind === 'update' ? '<label class="span-2">Research stage<select name="stage"><option value="">Choose stage</option></select></label>' : ''}
+    <label class="span-2">${({event:'Event details',reminder:'Reminder notes',announcement:'Announcement message',update:'Progress and next steps'})[kind]}
+    <textarea name="description" rows="3"></textarea></label></div>
+    <p role="status"></p><div class="modal-footer"><button type="button" class="secondary">Cancel</button>
+    <button type="submit" class="primary">${record ? 'Save changes' : action}</button></div></form>`;
+  const form = dialog.querySelector('form'), fields = form.elements;
   const status = form.querySelector('[role="status"]');
+  const title = fields.namedItem('title');
+  title.value = record?.title || '';
+  fields.description.value = record?.description || '';
+  const select = isEvent ? fields.type : fields.stage;
+  if (select) {
+    const options = isEvent ? ['Conference','Workshop','Seminar','Symposium','Webinar','Journal Special Issue','Call for Papers','Meeting','Presentation','Other'] : stages;
+    const value = record?.[select.name] || '';
+    for (const text of new Set([...options, ...(value ? [value] : [])])) select.add(new Option(text,text));
+    select.value = value;
+  }
+  if (fields.date) {
+    fields.date.value = (isEvent ? record?.startDate || record?.date : record?.dueDate) || '';
+    fields.date.oninput = () => {
+      const date = fields.date.value, diff = validDate(date) ? days(date) : null;
+      form.querySelector('[data-countdown]').textContent = diff === null ? '' :
+        fmt(date) + ' · ' + (diff === 0 ? 'Today' : diff < 0 ? -diff + ' days ago' : 'In ' + diff + ' days');
+    };
+    fields.date.oninput();
+  }
+  if (isReminder) {
+    for (const event of labState.events) {
+      const group = document.createElement('optgroup');
+      group.label = event.title;
+      for (const item of [{type:'Event date',date:event.startDate || event.date}, ...(event.deadlines || [])]) {
+        if (!validDate(item.date)) continue;
+        const option = new Option(item.type + ' · ' + fmt(item.date), item.date);
+        option.dataset.title = event.title + ' · ' + item.type;
+        group.append(option);
+      }
+      if (group.children.length) fields.source.append(group);
+    }
+    fields.source.onchange = () => {
+      const option = fields.source.selectedOptions[0];
+      if (!option.value) return;
+      if (!title.value.trim() || title.value === title.dataset.suggestion) title.value = option.dataset.title;
+      title.dataset.suggestion = option.dataset.title;
+      title.setCustomValidity('');
+      fields.date.value = option.value;
+      fields.date.oninput();
+    };
+  }
   title.oninput = () => title.setCustomValidity('');
   form.querySelector('[type="button"]').onclick = () => dialog.close();
   dialog.addEventListener('close', () => dialog.remove(), {once:true});
-  form.onsubmit = async event => {
-    event.preventDefault();
+  form.onsubmit = async e => {
+    e.preventDefault();
+    const submit = form.querySelector('[type="submit"]');
     if (submit.disabled) return;
-    if (!title.value.trim()) { title.setCustomValidity('Enter an event title.'); title.reportValidity(); return; }
-    const date = form.elements.date.value;
-    if (!validDate(date)) { status.textContent = 'Choose a valid event date.'; return; }
+    if (!title.value.trim()) { title.setCustomValidity('Enter a title.'); title.reportValidity(); return; }
+    const data = {title:title.value.trim(),description:fields.description.value.trim(),updatedAt:Date.now()};
+    if (fields.date) {
+      if (!validDate(fields.date.value)) { status.textContent = 'Choose a valid date.'; return; }
+      if (record?.endDate && isEvent && fields.date.value > record.endDate) {status.textContent = 'Choose a start date on or before the event end date.'; return;}
+      data[isEvent ? 'date' : 'dueDate'] = fields.date.value;
+      if (isEvent && record?.startDate) data.startDate = fields.date.value;
+    }
+    if (select) data[select.name] = select.value;
     submit.disabled = true;
-    status.textContent = navigator.onLine ? 'Sharing event…' : 'Queued for sync when you reconnect.';
+    status.textContent = navigator.onLine ? 'Saving…' : 'Waiting to sync when you reconnect.';
     try {
-      const now = Date.now();
-      await labSdk.addDoc(labSdk.collection(labSdk.db,'labEvents'),{title:title.value.trim(),date,authorId:labUser.uid,
-        authorName:sharedMemberName(labUser.uid),createdAt:now,updatedAt:now});
+      if (record) await labSdk.updateDoc(labSdk.doc(labSdk.db,section.collection,record.id),
+        {...data,editRevision:(record.editRevision || 0) + 1});
+      else await labSdk.addDoc(labSdk.collection(labSdk.db,section.collection),
+        {...data,authorId:labUser.uid,authorName:sharedMemberName(labUser.uid),createdAt:data.updatedAt});
       if (dialog.open) dialog.close();
     } catch {
-      const message = 'Could not share this event. Check your lab access and connection.';
-      if (dialog.open) status.textContent = message;
-      else alert(message);
+      status.textContent = 'Could not save. Check your connection and lab access. Your draft is still here.';
       submit.disabled = false;
     }
   };
   document.body.append(dialog);
   dialog.showModal();
 }
-async function labAdd(path,titleLabel,valueLabel,valueKey){let title=prompt(titleLabel);if(!title?.trim())return;let value=prompt(valueLabel);if(value===null)return;if(['date','dueDate'].includes(valueKey)&&!validDate(value.trim()))return alert('Enter a valid date in YYYY-MM-DD format.');await labSdk.addDoc(labSdk.collection(labSdk.db,path),{title:title.trim(),[valueKey]:value.trim(),authorId:labUser.uid,authorName:labState.members.find(x=>x.id===labUser.uid)?.displayName||'Guest',createdAt:Date.now(),updatedAt:Date.now()})}
 let labStyle=document.createElement('style');labStyle.textContent='.lab-hero{display:flex;align-items:center;justify-content:space-between;gap:16px;background:linear-gradient(135deg,#173ea5,#294fac);color:#fff;border-radius:14px;padding:22px;margin-bottom:18px}.lab-hero .muted{color:#e2e9ff}.eyebrow{text-transform:uppercase;letter-spacing:.08em;font-size:0.625rem;color:#bfd0ff}.lab-name{display:flex;gap:8px;min-width:260px}.lab-name input{background:#fff}.user-dot{display:inline-block;width:9px;height:9px;border-radius:50%;margin-right:6px}.author-name{font-weight:700}.lab-members{display:grid;gap:8px;margin-top:12px}.lab-member{display:grid;grid-template-columns:auto 1fr auto auto auto;gap:8px;align-items:center}.lab-member small{color:var(--muted)}@media(max-width:700px){.lab-hero{display:grid}.lab-name{min-width:0}.lab-member{grid-template-columns:auto 1fr auto}}';document.head.append(labStyle);
 let baseThemeToggle=toggleTheme;toggleTheme=()=>{document.body.classList.toggle('dark');let dark=document.body.classList.contains('dark');document.documentElement.style.colorScheme=dark?'dark':'light';localStorage.setItem('academic-desk-theme',dark?'dark':'light')};let baseBackupView=backup;backup=()=>{baseBackupView();let clearDemo=$('#clearDemo');if(clearDemo)clearDemo.onclick=async()=>{if(!confirm('Remove only demo records?'))return;for(const event of events.filter(event=>event.demo))await remove('events',event.id);events=events.filter(event=>!event.demo);localStorage.setItem('academic-desk-demo-dismissed','true');render()}}
 const geminiKeyStorage = 'academic-desk-gemini-key';

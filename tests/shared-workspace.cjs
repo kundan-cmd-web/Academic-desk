@@ -89,6 +89,26 @@ module.exports = async function checkSharedWorkspace(browser,origin) {
       await page.locator('#lab-common-calendar').getByText('Two-session test',{exact:true}).first().waitFor();
     }
 
+    await member.locator('#addLabReminder').click();
+    const reminder = member.getByRole('dialog',{name:'Add lab reminder'});
+    await reminder.getByLabel('Use a calendar date').selectOption('2027-09-03');
+    assert.equal(await reminder.getByLabel('Remind on').inputValue(),'2027-09-03');
+    assert.match(await reminder.getByLabel('Reminder title').inputValue(),/Two-session test/);
+    await reminder.getByLabel('Reminder notes').fill('Bring the abstract.');
+    await reminder.getByRole('button',{name:'Save reminder'}).click();
+    await owner.locator('#lab-upcoming-reminders').getByText(/Bring the abstract/).waitFor();
+    for (const [id,heading,label,action] of [
+      ['addLabAnnouncement','Post announcement','Headline','Post announcement'],
+      ['addLabUpdate','Share research activity','Activity title','Share update']
+    ]) {
+      await member.locator('#'+id).click();
+      const editor = member.getByRole('dialog',{name:heading});
+      await editor.getByLabel(label).fill('New ' + heading);
+      if (id === 'addLabUpdate') await editor.getByLabel('Research stage').selectOption('Paper Drafting');
+      await editor.getByRole('button',{name:action}).click();
+      await editor.waitFor({state:'detached'});
+    }
+    await owner.locator('#lab-research-activity').getByText('Paper Drafting',{exact:true}).waitFor();
     const phone = clients[2];
     await phone.setViewportSize({width:390,height:844});
     await phone.locator('#nav a[href="#events"]').evaluate(link=>link.click());
