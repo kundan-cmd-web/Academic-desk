@@ -863,9 +863,17 @@ function eventVersion(event) {
   return event.createdAt?.toMillis?.() ?? (event.createdAt || 0);
 }
 
+const memberEventStatuses = ['Targeting', 'Applied', 'Submitted'];
+
 function sharedEventProgress(event) {
   return labState.eventProgress.filter(item => item.eventId === event.id &&
-    item.eventVersion === eventVersion(event) && ['Applied','Submitted'].includes(item.status));
+    item.eventVersion === eventVersion(event) && memberEventStatuses.includes(item.status));
+}
+
+function dashboardMemberTags(event) {
+  return sharedEventProgress(event).map(item =>
+    '<span class="event-member-tag">' + esc(item.status) + ' · ' + esc(sharedMemberName(item.authorId)) + '</span>'
+  ).join('');
 }
 
 function sharedMemberName(uid) {
@@ -981,7 +989,7 @@ function bindSharedProgress(event) {
     submit.preventDefault();
     if (button.disabled || !labState.events.some(item => item.id === event.id && eventVersion(item) === eventVersion(event))) return;
     const status = select.value;
-    if (!['','Applied','Submitted'].includes(status)) return;
+    if (status && !memberEventStatuses.includes(status)) return;
     const uid = labUser.uid;
     const progressId = 'event-progress:' + encodeURIComponent(uid) + ':' + encodeURIComponent(event.id);
     const ref = labSdk.doc(labSdk.db, 'labUpdates', progressId);
@@ -1067,7 +1075,7 @@ function renderLabOverviewRow(row) {
     '" data-lab-record="' + esc(event.id) + '"' +
     (tone ? ' style="--deadline-hue:' + hue + '"' : '') + '><span class="lab-overview-text"><b>' + esc(title) +
     '</b><small>' + esc(description) + '</small>' + (eventDate ? '<small>' + esc(eventDate) + '</small>' : '') +
-    (row.submissions || []).map(item => '<span class="lab-submission-line"><span>' + esc(item.type) +
+    dashboardMemberTags(event) + (row.submissions || []).map(item => '<span class="lab-submission-line"><span>' + esc(item.type) +
       ' · ' + fmt(item.date) + '</span><span class="deadline countdown-' + deadlineClass(item) + '">' +
       deadlineLabel(item) + '</span></span>').join('') + '</span></button>';
 }
@@ -1101,7 +1109,7 @@ function labRecordRow(record, kind) {
     ? '<button class="small lab-edit" data-kind="' + kind + '" data-id="' + key + '">Edit</button>' +
       '<button class="small danger lab-delete" data-kind="' + kind + '" data-id="' + key + '">Move to Bin</button>' : '';
   return '<div class="lab-item"><div class="lab-item-content"><b>' + title + '</b>' + (description ? '<p class="muted">' + description + '</p>' : '') +
-    labAuthorBadge(record.authorId, record.authorName) +
+    labAuthorBadge(record.authorId, record.authorName) + (kind === 'event' ? dashboardMemberTags(record) : '') +
     (kind === 'event' ? '<div class="lab-event-dates muted">' + sharedEventDates(record)
       .map(([label,date]) => '<span>' + esc(label + ' · ' + date) + '</span>').join('') + '</div>' : '') +
     '</div>' + (details || edit ? '<div class="actions">' + details + edit + '</div>' : '') + '</div>';
@@ -1526,8 +1534,8 @@ function showSharedDetails(event, {showAuthor = true} = {}) {
     <h3>Important dates</h3>${(event.deadlines || []).map(row => `<p>${esc(row.type)} · ${esc(row.date)} · ${esc(deadlineStatusLabel(row.status))}</p>`).join('') || '<p>No deadlines provided.</p>'}
     ${trackProgress ? `<section class="shared-event-progress" id="sharedEventProgress" data-event-id="${esc(event.id)}" data-event-version="${esc(eventVersion(event))}">
       <h3>Lab member updates</h3><p class="muted" data-progress-summary aria-live="polite"></p>
-      <form class="actions"><label>My application or submission status<select name="status"><option value="">Not recorded</option>
-      <option>Applied</option><option>Submitted</option></select></label><button class="primary" type="submit">Save my status</button></form>
+      <form class="actions"><label>My event status<select name="status"><option value="">Not recorded</option>
+      ${memberEventStatuses.map(status => '<option>' + status + '</option>').join('')}</select></label><button class="primary" type="submit">Save my status</button></form>
       <p class="muted">Your status is visible to the lab.</p><p role="status"></p></section>` : ''}`;
   if (trackProgress) bindSharedProgress(event);
   $('#detailDialog').showModal();

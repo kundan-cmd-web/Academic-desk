@@ -98,6 +98,20 @@ module.exports = async function checkSharedWorkspace(browser,origin) {
     await phone.waitForURL('**/#lab');
     const calendar = owner.locator('#lab-common-calendar');
     const direct = calendar.locator('.lab-item').filter({hasText:'Two-session test'});
+    const memberCalendar = member.locator('#lab-common-calendar .lab-item').filter({hasText:'Two-session test'});
+    for (const [page, row, status] of [[owner,direct,'Targeting'],[member,memberCalendar,'Applied']]) {
+      await row.getByRole('button',{name:'Details'}).click();
+      await page.getByLabel('My event status').selectOption(status);
+      await page.getByRole('button',{name:'Save my status'}).click();
+      await page.getByText('Status saved.',{exact:true}).waitFor();
+      await page.keyboard.press('Escape');
+    }
+    await memberCalendar.getByText('Targeting · Test owner',{exact:true}).waitFor();
+    await direct.getByText('Applied · Test member',{exact:true}).waitFor();
+    await owner.locator('[data-lab-filter="all"]').click();
+    const taggedRow = owner.locator('.lab-overview-row').filter({hasText:'Two-session test'});
+    assert.deepEqual((await taggedRow.locator('.event-member-tag').allTextContents()).sort(),
+      ['Applied · Test member','Targeting · Test owner']);
     const dateLabels = await direct.locator('.lab-event-dates span').allTextContents();
     assert.equal(dateLabels.length,2);
     assert.equal(dateLabels[0].slice('Added · '.length),dateLabels[1].slice('Shared with lab · '.length));
