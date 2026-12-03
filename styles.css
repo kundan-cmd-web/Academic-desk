@@ -294,3 +294,11 @@ body.dark [data-tone="urgent"] { --cal-fill: #48282b; --cal-ink: #ffdcdf; --cal-
   font-weight: 500;
 }
 .lab-submission-line > :first-child { overflow-wrap: anywhere; }
+
+.event-list-tools { align-items: end; }
+.event-list-tools > select, .event-list-tools > label { width: auto; max-width: 100%; }
+body:has(.event-list-tools) #globalSearch { display: block; max-width: 100%; min-width: 0; }
+@media (max-width: 760px) {
+  body:has(.event-list-tools) #globalSearch { flex: 1 1 12rem; }
+  .event-list-tools > select, .event-list-tools > label { flex: 1 1 12rem; }
+}

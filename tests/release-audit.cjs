@@ -60,7 +60,7 @@ async function main() {
     await page.locator('#savePersonalEvent').click();
     await page.waitForSelector('#eventDialog',{state:'hidden'});
     await page.getByRole('button',{name:'Edited audit event',exact:true}).waitFor();
-    await page.locator('#pageSearch').fill('Edited audit');
+    await page.locator('#globalSearch').fill('Edited audit');
     assert.equal(await page.locator('#eventRows tr').count(),1);
     await page.locator('#eventRows .delete').click();
     await page.waitForFunction(() => document.querySelector('#eventCount')?.textContent === '0 events');
@@ -198,7 +198,14 @@ async function main() {
     await page.getByText('Showing 101–125 of 125 events').waitFor();
     assert.equal(await page.locator('#eventRows tr').count(),25);
     await page.locator('#previousEvents').click();
-    await page.locator('#pageSearch').fill('Pagination event 004');
+    await page.locator('#eventListOrder').selectOption('title-desc');
+    await page.getByText('Showing 1–50 of 125 events').waitFor();
+    assert.equal(await page.locator('#eventRows .event-open').first().innerText(),'Pagination event 124');
+    await page.locator('#eventListOrder').selectOption('deadlineDate-desc');
+    assert.equal(await page.locator('#eventRows .event-open').first().innerText(),'Pagination event 000');
+    await page.setViewportSize({width:320,height:680});
+    assert.equal(await page.locator('input[type=search]:visible').count(),1);
+    await page.locator('#globalSearch').fill('Pagination event 004');
     await page.getByText('1 event',{exact:true}).waitFor();
     assert.equal(await page.locator('#eventPages').isVisible(),false);
     console.log('PASS event pagination, final page and search across all pages');

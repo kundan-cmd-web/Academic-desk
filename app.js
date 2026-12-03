@@ -2,7 +2,7 @@ import { all, put, remove, saveMergedEvent, isBinned, changePersonalBin, applyPe
 import { eventSourceUrl, requestGeminiEventDraft, requestGeminiLinkDraft, verifiedScanAdmin } from './image-event-scan.js?v=26.12.01-1';
 import { combineEventDetails, mergePersonalEvents, omitMergedCopies } from './event-merge.js';
 const $=s=>document.querySelector(s),view=$('#view'),today=new Date();today.setHours(0,0,0,0);let events=[],submissions=[],route='lab',month=new Date(today.getFullYear(),today.getMonth(),1),search='',googleClientId=localStorage.getItem('academic-desk-google-client-id')||'',googleTokenClient,deadlineTypeFilter='',deadlineQuickFilter='all',autoDriveSync=localStorage.getItem('academic-desk-auto-drive-sync')==='true',syncTimer;
-const APP_VERSION='Academic Desk v26.12.02';
+const APP_VERSION='Academic Desk v26.12.03';
 const NAV=[['lab','Lab Workspace Dashboard'],['events','All events'],['deadlines','Personal deadlines'],['calendar','Calendar'],['submissions','My submissions'],['notifications','Personal reminders'],['reports','Reports'],['bin','Bin'],['backup','Data backup & sync'],['settings','Settings']];
 const EVENT_CATEGORIES = [
   ['conferences', 'Conferences'],
@@ -106,15 +106,34 @@ function render() {
 }
 function dashboard(){let ds=deadlines(),up=ds.filter(d=>d.status!=='Completed'&&days(d.date)>=0),monthEvents=events.filter(e=>e.startDate&&new Date(e.startDate+'T00:00:00').getMonth()===today.getMonth());let cards=[[events.length,'Total upcoming events','events'],[countType('Conference'),'Conferences','events:Conference'],[up.filter(d=>d.type.includes('paper')||d.type.includes('Journal')).length,'Paper submissions','deadlines:paper'],[up.filter(d=>d.type==='Abstract submission').length,'Abstract deadlines','deadlines:Abstract submission'],[countType('Journal Special Issue'),'Special issues','events:Journal Special Issue'],[up.filter(d=>days(d.date)<=7).length,'Within 7 days','deadlines:week'],[ds.filter(d=>days(d.date)<0&&d.status!=='Completed').length,'Overdue','deadlines:overdue'],[events.filter(e=>!active(e)).length,'Completed events','events:completed']];view.innerHTML=`<div class="toolbar dashboard-tools"><button class="secondary" id="dashboardImportIcs">Import calendar (.ics)</button><button class="secondary" id="dashboardRestore">Restore JSON backup</button><button class="primary" id="dashboardAdd">+ Add event</button></div><div class="cards">${cards.map(([v,l,f])=>`<button class="card stat dashboard-card" data-dashboard-filter="${f}" style="text-align:left"><span>${l}</span><strong>${v}</strong><small>${l==='Conferences'?monthEvents.length+' this month':'Click to view'}</small></button>`).join('')}</div><div class="grid"><section class="panel"><div class="section-head"><div><h2>Upcoming deadline timeline</h2><p class="muted">Click a deadline to open its event details.</p></div><button class="secondary" data-go="deadlines">Open tracker</button></div>${deadlineItems(up.slice(0,7))}</section><section class="panel"><div class="section-head"><h2>Submission progress</h2><button class="secondary" data-go="submissions">My submissions</button></div>${stages.slice(0,6).map(s=>{let v=submissions.filter(x=>x.stage===s).length;return `<div class="bar" title="${s}: ${v}"><i style="width:${Math.min(100,v*25)}%"></i></div>`}).join('')}</section></div>`;$('#dashboardImportIcs').onclick=importIcs;$('#dashboardRestore').onclick=()=>$('#importDialog').showModal();$('#dashboardAdd').onclick=()=>openEvent()}
 function deadlineItems(ds){return ds.length?`<div class="list">${ds.map(d=>{let dt=new Date(d.date+'T00:00:00');return `<button class="item deadline-open" data-event-id="${esc(d.event.id)}" style="text-align:left;background:transparent;width:100%"><div class="date-box">${dt.getDate()}<small>${dt.toLocaleString(undefined,{month:'short'}).toUpperCase()}</small></div><div><b>${esc(d.event.title)}</b><div class="muted">${esc(d.type)} · ${esc(d.event.type)}</div></div><span class="deadline ${urgency(d.date)}">${deadlineLabel(d)}</span></button>`}).join('')}</div>`:'<p class="empty">No matching deadlines.</p>'}
+const eventCollator = new Intl.Collator(undefined, {numeric:true, sensitivity:'base'});
+let eventListOrder = 'eventDate-asc';
+
 function eventListRows(match) {
   const query = search.trim().toLowerCase();
-  return [...events.map(event => ({event, shared:false})), ...labState.events.map(event => ({event, shared:true}))]
-    .filter(({event}) => match(event) && (!query || [event.title, event.type, event.publication, event.organizer, event.country, event.tags, event.authorName].join(' ').toLowerCase().includes(query)))
-    .sort((a, b) => (a.event.startDate || a.event.date || '9999').localeCompare(b.event.startDate || b.event.date || '9999'));
+  const [field, direction] = eventListOrder.split('-');
+  const rows = [...events.map(event => ({event, shared:false})), ...labState.events.map(event => ({event, shared:true}))]
+    .filter(({event}) => match(event))
+    .map(({event, shared}) => {
+      const deadline = (event.deadlines || []).filter(row => validDate(row.date) && days(row.date) >= 0 && !['Completed','Archived'].includes(row.status))
+        .sort((a,b) => a.date.localeCompare(b.date))[0];
+      const eventDate = event.startDate || (shared && !event.sourcePersonalId ? event.date : '');
+      const type = event.type || ({journals:'Article',conferences:'Conference',others:'Other'})[eventCategory(event)];
+      const location = event.city || event.country || attendanceLabel(event.mode) || '';
+      return {event, shared, title:event.title, eventDate, type, location, deadline, deadlineDate:deadline?.date};
+    })
+    .filter(row => !query || [row.title,row.type,row.location,row.event.country,row.event.publication,row.event.organizer,
+      row.event.tags,row.event.authorName,row.eventDate,row.deadlineDate].join(' ').toLowerCase().includes(query));
+  return rows.sort((a,b) => {
+    const left = a[field], right = b[field];
+    if (!left !== !right) return left ? -1 : 1;
+    const comparison = eventCollator.compare(left || '', right || '');
+    return (direction === 'desc' ? -comparison : comparison) || eventCollator.compare(a.title,b.title);
+  });
 }
 let refreshEventList;
 const attendanceLabel = value => value === 'Offline' ? 'In person' : value;
-function eventList(fn=()=>true){view.innerHTML=`<div class="toolbar"><input id="pageSearch" value="${esc(search)}" aria-label="Search this event list" placeholder="Search this list"><select id="modeFilter" aria-label="Filter by mode"><option value="">All modes</option><option>Online</option><option value="Offline">In person</option><option>Hybrid</option></select><select id="scopeFilter" aria-label="Filter by scope"><option value="">National and international</option><option>National</option><option>International</option></select><button class="secondary" id="mergeEvents" ${events.length<2?'disabled':''}>Merge personal events</button><button class="secondary" id="listReset">Clear filters</button></div><p id="eventCount" class="muted" role="status"></p><section class="panel table-wrap"><table class="table event-table" role="table" aria-label="Personal and shared lab events"><thead role="rowgroup"><tr role="row"><th role="columnheader">Event</th><th role="columnheader">Type</th><th role="columnheader">Location</th><th role="columnheader">Next deadline</th><th role="columnheader">Actions</th></tr></thead><tbody id="eventRows" role="rowgroup"></tbody></table></section><div class="toolbar" id="eventPages" role="group" aria-label="Event list pages" hidden><button class="secondary" id="previousEvents">Previous page</button><button class="secondary" id="nextEvents">Next page</button></div>`;
+function eventList(fn=()=>true){view.innerHTML=`<div class="toolbar event-list-tools"><select id="modeFilter" aria-label="Filter by mode"><option value="">All modes</option><option>Online</option><option value="Offline">In person</option><option>Hybrid</option></select><select id="scopeFilter" aria-label="Filter by scope"><option value="">National and international</option><option>National</option><option>International</option></select><label>Sort by<select id="eventListOrder"><option value="eventDate-asc">Event date · earliest first</option><option value="eventDate-desc">Event date · latest first</option><option value="title-asc">Event title · A–Z</option><option value="title-desc">Event title · Z–A</option><option value="type-asc">Type · A–Z</option><option value="type-desc">Type · Z–A</option><option value="location-asc">Location · A–Z</option><option value="location-desc">Location · Z–A</option><option value="deadlineDate-asc">Next deadline · soonest first</option><option value="deadlineDate-desc">Next deadline · latest first</option></select></label><button class="secondary" id="mergeEvents" ${events.length<2?'disabled':''}>Merge personal events</button><button class="secondary" id="listReset">Clear filters</button></div><p id="eventCount" class="muted" role="status"></p><section class="panel table-wrap"><table class="table event-table" role="table" aria-label="Personal and shared lab events"><thead role="rowgroup"><tr role="row"><th role="columnheader">Event</th><th role="columnheader">Type</th><th role="columnheader">Location</th><th role="columnheader">Next deadline</th><th role="columnheader">Actions</th></tr></thead><tbody id="eventRows" role="rowgroup"></tbody></table></section><div class="toolbar" id="eventPages" role="group" aria-label="Event list pages" hidden><button class="secondary" id="previousEvents">Previous page</button><button class="secondary" id="nextEvents">Next page</button></div>`;
   $('#mergeEvents').onclick = openPersonalEventMerge;
   const mode = $('#modeFilter'), scope = $('#scopeFilter');
   const pageSize = 50;
@@ -131,16 +150,13 @@ function eventList(fn=()=>true){view.innerHTML=`<div class="toolbar"><input id="
       ? `Showing ${start + 1}–${Math.min(start + pageSize, list.length)} of ${list.length} events`
       : list.length === 1 ? '1 event' : list.length + ' events';
     $('#listReset').disabled = !search && !mode.value && !scope.value;
-    $('#eventRows').innerHTML = list.slice(start, start + pageSize).map(({event, shared}) => {
+    $('#eventRows').innerHTML = list.slice(start, start + pageSize).map(({event, shared, type, location, deadline, eventDate}) => {
       const key = esc(event.id);
-      const deadline = (event.deadlines || []).filter(date => validDate(date.date) && days(date.date)>=0 && !['Completed','Archived'].includes(date.status))
-        .sort((a,b) => a.date.localeCompare(b.date))[0];
-      const eventDate = event.startDate || (shared && !event.sourcePersonalId ? event.date : '');
       const eventDateLabel = eventDate && !Number.isNaN(new Date(eventDate + 'T00:00:00').getTime()) ? fmt(eventDate) : esc(eventDate);
       return `<tr role="row"><td role="cell"><button class="text-button ${shared ? 'shared-event-open' : 'event-open'}" data-id="${key}"><b>${esc(event.title)}</b></button>${event.demo ? '<span class="badge">DEMO</span>' : ''}${shared ? '<span class="badge">Shared with lab</span>' : ''}
         <div class="muted">${esc(event.organizer || event.publication || 'No organizer')}</div>${eventDateLabel ? `<div class="muted">Event date · ${eventDateLabel}</div>` : ''}</td>
-        <td role="cell" data-label="Type">${esc(event.type || ({journals:'Article',conferences:'Conference',others:'Other'})[eventCategory(event)])}</td>
-        <td role="cell" data-label="Location">${esc(event.city || event.country || attendanceLabel(event.mode) || 'Not set')}</td>
+        <td role="cell" data-label="Type">${esc(type)}</td>
+        <td role="cell" data-label="Location">${esc(location || 'Not set')}</td>
         <td role="cell" data-label="Next date">${deadline ? `<span class="deadline ${urgency(deadline.date)}">${fmt(deadline.date)}</span><div class="muted">${esc(deadline.type)}</div>` : '—'}</td>
         <td role="cell">${shared ? '<span class="muted">Lab workspace</span>' : `<div class="actions"><button class="small edit" data-id="${key}">Edit</button><button class="small duplicate" data-id="${key}">Duplicate</button><button class="small danger delete" data-id="${key}">Move to Bin</button></div>`}</td></tr>`;
     }).join('') || '<tr><td colspan="5" class="empty">No events match this view.</td></tr>';
@@ -149,18 +165,21 @@ function eventList(fn=()=>true){view.innerHTML=`<div class="toolbar"><input id="
       if (record) showSharedDetails(record);
     });
   };
-  const query = $('#pageSearch');
+  const query = $('#globalSearch');
+  query.value = search;
   $('#previousEvents').onclick = () => { page--; draw(); };
   $('#nextEvents').onclick = () => { page++; draw(); };
   const resetPage = () => { page = 0; draw(); };
-  query.oninput = () => { search = query.value; $('#globalSearch').value = search; resetPage(); };
+  const sort = $('#eventListOrder');
+  sort.value = eventListOrder;
+  sort.onchange = () => { eventListOrder = sort.value; resetPage(); };
   mode.onchange = scope.onchange = resetPage;
   $('#listReset').onclick = () => {
-    search = query.value = mode.value = scope.value = $('#globalSearch').value = '';
+    search = query.value = mode.value = scope.value = '';
     resetPage();
     query.focus();
   };
-  refreshEventList = draw;
+  refreshEventList = (reset = false) => reset ? resetPage() : draw();
   draw();
 }
 function openPersonalEventMerge() {
@@ -518,8 +537,7 @@ function bind(){
   window.addEventListener('hashchange',()=>{route=location.hash.slice(1)||'lab';render()});window.addEventListener('online',()=>{updateConnection();scheduleCloudSync()});window.addEventListener('offline',updateConnection);$('#quickAdd').onclick=()=>openEvent();$('#themeToggle').onclick=toggleTheme;$('#menuButton').onclick=()=>$('.sidebar').classList.toggle('open');$('#globalSearch').oninput = event => {
     search = event.target.value;
     if (eventListRoutes.has(route)) {
-      const query = $('#pageSearch');
-      if (query) { query.value = search; query.dispatchEvent(new Event('input')); }
+      refreshEventList?.(true);
     } else {
       location.hash = 'events';
     }
