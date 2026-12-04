@@ -1,6 +1,6 @@
-# Academic Desk
+# TROG Desk
 
-[Open Academic Desk](https://kundan-cmd-web.github.io/Academic-desk/). This installable web app combines a personal deadline manager with a rostered lab workspace. Open **All events** or **Calendar** to use the personal tools without signing in. Records prefixed **DEMO** are fictional. There is no checkout or subscription.
+[Open TROG Desk](https://kundan-cmd-web.github.io/Academic-desk/). This installable web app combines a personal deadline manager with a rostered lab workspace. Open **All events** or **Calendar** to use the personal tools without signing in. Records prefixed **DEMO** are fictional. There is no checkout or subscription.
 
 ## Local use
 
@@ -17,7 +17,7 @@ Install through the browser’s install menu, or Add to Home Screen where suppor
 - Optional Drive sync uses an OAuth web client, the Drive API, and the private app-data scope. Configure your exact app origin in Google Cloud. Automatic sync requires an authorized Google session. Keep a JSON copy before replacing a device’s records.
 - Basic image recognition uses Tesseract on-device and downloads software and language data. Signed-in lab members may send an image or public link to Gemini to draft an event. Verify its output before saving. Each member supplies their own Gemini key once per browser profile and lab account. Restrict that key to the Gemini API and trusted origins. A server-side secret requires a separately operated authenticated backend. Do not put an organization-wide secret into this static site.
 - Browser notifications are opt-in under **Personal reminders**. While the app is open it checks personal dates at 30, 15, 7, 3, 1 and 0 days. Operating systems control delivery and may suspend the app. The in-app lists remain available if permission is denied.
-- Calendar exchange uses dated ICS events. All-day ranges retain their inclusive last day in Academic Desk. Recurrences require confirmation to import the explicitly listed dates. JSON is the full-fidelity personal backup format.
+- Calendar exchange uses dated ICS events. All-day ranges retain their inclusive last day in TROG Desk. Recurrences require confirmation to import the explicitly listed dates. JSON is the full-fidelity personal backup format.
 
 ## Deploy
 

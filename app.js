@@ -2,7 +2,7 @@ import { all, put, remove, saveMergedEvent, isBinned, changePersonalBin, applyPe
 import { eventSourceUrl, requestGeminiEventDraft, requestGeminiLinkDraft, verifiedScanAdmin } from './image-event-scan.js?v=26.12.01-1';
 import { combineEventDetails, mergePersonalEvents, omitMergedCopies } from './event-merge.js';
 const $=s=>document.querySelector(s),view=$('#view'),today=new Date();today.setHours(0,0,0,0);let events=[],submissions=[],route='lab',month=new Date(today.getFullYear(),today.getMonth(),1),search='',googleClientId=localStorage.getItem('academic-desk-google-client-id')||'',googleTokenClient,deadlineTypeFilter='',deadlineQuickFilter='all',autoDriveSync=localStorage.getItem('academic-desk-auto-drive-sync')==='true',syncTimer;
-const APP_VERSION='Academic Desk v26.12.04';
+const APP_VERSION='TROG Desk v26.12.04';
 const NAV=[['lab','Lab Workspace Dashboard'],['members','Lab members'],['events','All events'],['deadlines','Personal deadlines'],['calendar','Calendar'],['submissions','My submissions'],['notifications','Personal reminders'],['reports','Reports'],['bin','Bin'],['backup','Data backup & sync'],['settings','Settings']];
 const EVENT_CATEGORIES = [
   ['conferences', 'Conferences'],
@@ -91,7 +91,7 @@ function deadlines(){return events.flatMap(e=>(e.deadlines||[]).map(d=>({...d,ev
 function render() {
   renderNav();
   const activeRoute = route === 'cfp' ? 'journals' : route;
-  $('#pageTitle').textContent = [...NAV, ...EVENT_CATEGORIES].find(([key]) => key === activeRoute)?.[1] || 'Academic Desk';
+  $('#pageTitle').textContent = [...NAV, ...EVENT_CATEGORIES].find(([key]) => key === activeRoute)?.[1] || 'TROG Desk';
   const pages = {
     dashboard, members:labMemberDirectory, events: eventList,
     conferences: () => eventList(event => eventCategory(event) === 'conferences'),
@@ -332,7 +332,7 @@ async function reloadPersonalRecords() {
 async function loadPersonalBackup(data, replace = false) {
   if (!['events', 'submissions'].every(key => Array.isArray(data?.[key]) &&
       (data.bin?.[key] === undefined || Array.isArray(data.bin[key])))) {
-    throw Error('The backup is not a valid Academic Desk backup.');
+    throw Error('The backup is not a valid TROG Desk backup.');
   }
   await applyPersonalBackup(data, {replace, excludeDemo:Boolean(localStorage.getItem('academic-desk-demo-dismissed'))});
   await reloadPersonalRecords();
@@ -384,7 +384,7 @@ function icsText(value) {
   return String(value || '').replace(/\\/g,'\\\\').replace(/\r\n?|\n/g,'\\n').replace(/[,;]/g,'\\$&');
 }
 function exportIcs() {
-  const lines = ['BEGIN:VCALENDAR','VERSION:2.0','PRODID:-//Academic Desk//Calendar//EN'];
+  const lines = ['BEGIN:VCALENDAR','VERSION:2.0','PRODID:-//TROG Desk//Calendar//EN'];
   const stamp = new Date().toISOString().replace(/[-:]/g,'').replace(/\.\d{3}Z$/,'Z');
   const add = (uid, date, title, details) => {
     lines.push('BEGIN:VEVENT','UID:' + uid,'DTSTAMP:' + stamp,'DTSTART;VALUE=DATE:' + date.replaceAll('-',''),
@@ -569,7 +569,7 @@ async function syncPersonalBackup(mode, silent) {
     const headers = {Authorization:'Bearer ' + token};
     let remoteVersion;
     if (mode === 'restore' && !file) {
-      if (!silent) alert('No Academic Desk backup was found in this Google account.');
+      if (!silent) alert('No TROG Desk backup was found in this Google account.');
       return;
     }
     if (file) {
@@ -881,7 +881,7 @@ function eventVersion(event) {
 }
 
 const memberEventStatuses = ['Targeting','Pending','Want to discuss','Needs review','Drafting','Applied',
-  'Submitted','Under review','Revision required','Accepted','Published','Rejected','Withdrawn'];
+  'Submitted','Under review','Revision required','Accepted','Abstract accepted','Full paper accepted','Poster accepted','Proposal accepted','Other submission accepted','Published','Rejected','Withdrawn'];
 
 function sharedEventProgress(event) {
   return labState.eventProgress.filter(item => item.eventId === event.id &&
@@ -900,10 +900,9 @@ function labMemberDirectory() {
       view.innerHTML = '<section class="panel"><p>This member is unavailable.</p><a href="#members">All lab members</a></section>';
       return;
     }
-    view.innerHTML = '<section class="panel" id="labMemberProfile" aria-labelledby="memberProfileName">' +
-      memberNavigation(members, selected.id) +
-      '<header class="portfolio-header"><h2 id="memberProfileName"></h2><p>Academic portfolio</p></header>' +
-      '<div class="member-achievements"></div><div class="member-profile-events"></div><div class="member-profile-updates"></div></section>';
+    view.innerHTML = '<section class="panel" id="labMemberProfile">' +
+      "<header class='portfolio-header'><h2 id='memberProfileName'>Lab Members' Academic Portfolio</h2></header>" + memberNavigation(members, selected.id) +
+      '<div class="member-achievements"></div><div class="member-profile-events"></div></section>';
     view.firstElementChild.dataset.uid = selected.id;
     refreshMemberProfile();
     return;
@@ -918,7 +917,7 @@ function memberNavigation(members, selectedId) {
     labAuthorBadge(member.id,member.displayName) + '</a>').join('') + '</nav>';
 }
 
-const achievementStages = ['Award','Grant awarded','Presentation delivered','Published','Accepted'];
+const achievementStages = ['Award','Grant awarded','Presentation delivered','Published','Accepted',...memberEventStatuses.filter(status => status.endsWith(' accepted'))];
 
 function refreshMemberProfile() {
   const dialog = $('#labMemberProfile');
@@ -926,8 +925,8 @@ function refreshMemberProfile() {
   const uid = dialog.dataset.uid;
   const member = labState.members.find(item => item.id === uid);
   if (!member) { labMemberDirectory(); return; }
-  dialog.querySelector('h2').textContent = member.displayName;
-  const untracked = 'Shared without a status';
+  dialog.setAttribute('aria-label', member.displayName);
+  const untracked = 'No status';
   const groups = new Map([...memberEventStatuses, untracked].map(label => [label, []]));
   const milestones = [];
   let total = 0;
@@ -938,7 +937,7 @@ function refreshMemberProfile() {
     total++;
     const date = event.startDate || (!event.sourcePersonalId && event.date);
     const labels = [posted ? 'Shared by this member' : '', validDate(date) ? fmt(date) : ''].filter(Boolean);
-    if (progress && ['Accepted','Published'].includes(progress.status)) {
+    if (progress && (progress.status === 'Published' || progress.status === 'Accepted' || progress.status.endsWith(' accepted'))) {
       milestones.push({stage:progress.status,title:event.title,updatedAt:progress.updatedAt,eventId:event.id});
     }
     groups.get(progress?.status || untracked).push('<div class="lab-item"><button type="button" class="text-button" data-profile-event="' +
@@ -956,19 +955,16 @@ function refreshMemberProfile() {
     if (event) showSharedDetails(event);
   });
   const updates = labState.updates.filter(item => item.authorId === uid);
-  milestones.push(...updates.filter(item => achievementStages.includes(item.stage)));
+  milestones.push(...updates);
   milestones.sort((a,b) => (b.updatedAt || 0) - (a.updatedAt || 0));
   const achievements = dialog.querySelector('.member-achievements');
   achievements.innerHTML = '<div class="section-head"><h3>Achievements (' + milestones.length + ')</h3>' +
     (uid === currentMemberId() ? '<button class="secondary" data-add-achievement>Add achievement</button>' : '') + '</div>' +
     (milestones.length ? '<ul>' + milestones.map(item => '<li><strong>' + esc(item.title) +
-      '</strong><small>' + esc(item.stage) + '</small></li>').join('') + '</ul>' : '<p class="muted">No achievements shared yet.</p>');
+      '</strong><small>' + esc([item.stage === 'Accepted' ? 'Accepted (submission type unspecified)' : item.stage || 'Research activity', item.description].filter(Boolean).join(' · ')) + '</small></li>').join('') + '</ul>' : '<p class="muted">No achievements shared yet.</p>');
   const add = achievements.querySelector('button');
   if (add) add.onclick = () => openLabForm(labSections.find(section => section.type === 'update'), null, 'Award');
-  dialog.querySelector('.member-profile-updates').innerHTML = '<h3>Research activity (' + updates.length + ')</h3>' +
-    (updates.map(item => '<div class="lab-item"><b>' + esc(item.title) + '</b><span class="muted">' +
-      esc([item.stage,item.description].filter(Boolean).join(' · ')) + '</span></div>').join('') ||
-      '<p class="muted">No research updates shared yet.</p>');
+
 }
 
 function dashboardMemberTags(event) {
@@ -1519,7 +1515,7 @@ function openEventSourceImport(supplement = false) {
   dialog.innerHTML = `<form class="modal">
     <div class="modal-head"><div>
       <h2 id="eventSourceImportTitle">${supplement ? 'Add from link or image' : 'Import link or image with AI'}</h2>
-      <p class="muted">Use a public link, an image, or both. Academic Desk sends the selected sources to Google Gemini. Use a key from a Google AI Studio project you are permitted to use, even if it belongs to a different Google account than your lab sign-in. Its quota and charges apply.</p>
+      <p class="muted">Use a public link, an image, or both. TROG Desk sends the selected sources to Google Gemini. Use a key from a Google AI Studio project you are permitted to use, even if it belongs to a different Google account than your lab sign-in. Its quota and charges apply.</p>
     </div></div>
     <div class="form-grid">
       <label>Public event or call for papers link
@@ -2492,7 +2488,7 @@ function privacyPage() {
     accountButton.textContent = 'Delete my lab account';
     $('#privacyStatus').before(accountButton);
     accountButton.onclick = async () => {
-      if (!confirm('Delete your lab profile and Academic Desk sign-in? Shared contributions keep their saved attribution. Your Google account and personal calendar remain available.')) return;
+      if (!confirm('Delete your lab profile and TROG Desk sign-in? Shared contributions keep their saved attribution. Your Google account and personal calendar remain available.')) return;
       accountButton.disabled = true;
       const user = labSdk.auth.currentUser;
       let removed = false;
@@ -2559,7 +2555,7 @@ async function checkBrowserReminders() {
     if (!fresh.length) return;
     const registration = await navigator.serviceWorker?.getRegistration();
     if (!registration?.active) return;
-    await registration.showNotification('Academic Desk reminders', {body: fresh.length + ' personal calendar reminder' + (fresh.length === 1 ? '' : 's') + ' today. Open Personal reminders for details.', tag:'academic-desk-' + date, icon:'./logo-192.png'});
+    await registration.showNotification('TROG Desk reminders', {body: fresh.length + ' personal calendar reminder' + (fresh.length === 1 ? '' : 's') + ' today. Open Personal reminders for details.', tag:'academic-desk-' + date, icon:'./logo-192.png'});
     localStorage.setItem(key,JSON.stringify({date,ids:[...seen,...fresh]}));
   } catch { /* Personal reminders remain available in the app. */ }
   finally { deliveringReminders = false; }
@@ -2587,7 +2583,7 @@ function bindReminderPermission() {
 }
 
 init().catch(() => {
-  view.innerHTML = '<section class="panel"><h2>Personal storage is unavailable</h2><p>Allow site storage in this browser and reopen Academic Desk.</p><button id="retryStorage" class="secondary">Retry</button></section>';
+  view.innerHTML = '<section class="panel"><h2>Personal storage is unavailable</h2><p>Allow site storage in this browser and reopen TROG Desk.</p><button id="retryStorage" class="secondary">Retry</button></section>';
   $('#retryStorage').onclick = () => location.reload();
 });
 

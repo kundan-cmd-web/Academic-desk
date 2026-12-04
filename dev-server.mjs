@@ -24,4 +24,4 @@ createServer((request, response) => {
   const stream = createReadStream(fileURLToPath(new URL(file, import.meta.url)));
   stream.on('error', () => response.writeHead(404).end('Not found'));
   stream.pipe(response);
-}).listen(port,'127.0.0.1', () => console.log('Academic Desk on http://127.0.0.1:' + port));
+}).listen(port,'127.0.0.1', () => console.log('TROG Desk on http://127.0.0.1:' + port));

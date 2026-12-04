@@ -196,6 +196,10 @@ module.exports = async function checkSharedWorkspace(browser,origin) {
     await member.getByLabel('My event status').selectOption('Needs review');
     await member.getByRole('button',{name:'Save my status'}).click();
     await profile.getByRole('heading',{name:'Needs review (1)',exact:true}).waitFor();
+    await member.getByLabel('My event status').selectOption('Abstract accepted');
+    await member.getByRole('button',{name:'Save my status'}).click();
+    await profile.locator('.member-achievements').getByText('Abstract accepted',{exact:true}).waitFor();
+    await profile.getByRole('heading',{name:"Lab Members' Academic Portfolio"}).waitFor();
     await member.keyboard.press('Escape');
     assert.equal(await profile.getByRole('heading',{name:'Applied (1)',exact:true}).count(),0);
     await profile.getByRole('button',{name:'Two-session test'}).click();
@@ -203,7 +207,7 @@ module.exports = async function checkSharedWorkspace(browser,origin) {
     await owner.keyboard.press('Escape');
     for (let i=0;i<2;i++) {
       const ratios = await measureContrast('#labMemberProfile h2,#labMemberProfile h3,#labMemberProfile h4,#labMemberProfile .text-button');
-      assert.ok(ratios.length >= 6 && Math.min(...ratios)>=4.5);
+      assert.ok(ratios.length >= 5 && Math.min(...ratios)>=4.5);
       await owner.locator('#themeToggle').click();
     }
     await profile.locator('[data-profile-uid="owner"]').click();
