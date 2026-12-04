@@ -1390,27 +1390,43 @@ let labStyle=document.createElement('style');labStyle.textContent='.lab-hero{dis
 let baseThemeToggle=toggleTheme;toggleTheme=()=>{document.body.classList.toggle('dark');let dark=document.body.classList.contains('dark');document.documentElement.style.colorScheme=dark?'dark':'light';localStorage.setItem('academic-desk-theme',dark?'dark':'light')};let baseBackupView=backup;backup=()=>{baseBackupView();let clearDemo=$('#clearDemo');if(clearDemo)clearDemo.onclick=async()=>{if(!confirm('Remove only demo records?'))return;for(const event of events.filter(event=>event.demo))await remove('events',event.id);events=events.filter(event=>!event.demo);localStorage.setItem('academic-desk-demo-dismissed','true');render()}}
 const geminiKeyStorage = 'academic-desk-gemini-key';
 
-async function scanAdministrator() {
+function memberKeyStorage(uid) {
+  return geminiKeyStorage + ':' + uid;
+}
+
+async function scanMember() {
   if (!navigator.onLine) return null;
-  let timer;
   try {
-    return await Promise.race([
-      loadLabSdk().then(verifiedScanAdmin),
-      new Promise(resolve => { timer = setTimeout(() => resolve(null), 5000); }),
-    ]);
+    const sdk = await loadLabSdk();
+    const user = sdk.auth.currentUser;
+    if (!user || user.isAnonymous) return null;
+    const member = await resolveRosterProfile(sdk, user, true);
+    if (!member.exists() || sdk.auth.currentUser?.uid !== user.uid) return null;
+    const legacy = localStorage.getItem(geminiKeyStorage);
+    if (legacy && await verifiedScanAdmin(sdk) === user.uid) {
+      const slot = memberKeyStorage(user.uid);
+      if (!localStorage.getItem(slot)) localStorage.setItem(slot, legacy);
+      localStorage.removeItem(geminiKeyStorage);
+    }
+    return sdk.auth.currentUser?.uid === user.uid ? user.uid : null;
   } catch {
     return null;
-  } finally {
-    clearTimeout(timer);
   }
 }
 
+function enterGeminiKey(uid) {
+  const key = prompt('Enter your own Gemini API key. This browser remembers it for your lab sign-in. Leave blank to remove it.');
+  if (key === null) return null;
+  const slot = memberKeyStorage(uid);
+  if (key.trim()) localStorage.setItem(slot, key.trim());
+  else localStorage.removeItem(slot);
+  return key.trim();
+}
+
 async function configureGeminiKey() {
-  if (!await scanAdministrator()) return alert('Sign in as the lab administrator while online to manage the Gemini key.');
-  const key = prompt('Enter a Gemini API key to save in this browser. Leave it blank to remove the saved key, or cancel to keep it.');
-  if (key === null) return;
-  if (key.trim()) localStorage.setItem(geminiKeyStorage, key.trim());
-  else localStorage.removeItem(geminiKeyStorage);
+  const uid = await scanMember();
+  if (!uid) return alert('Sign in to the lab while online to manage your Gemini key.');
+  enterGeminiKey(uid);
 }
 
 function setupCalendarScan() {
@@ -1418,7 +1434,7 @@ function setupCalendarScan() {
   const scanButton = $('#scanCalendar');
   scanButton.onclick = scanImage;
   keyButton.onclick = configureGeminiKey;
-  scanAdministrator().then(uid => {
+  scanMember().then(uid => {
     if (uid && keyButton.isConnected) {
       keyButton.hidden = false;
       scanButton.textContent = 'Scan image text';
@@ -1459,7 +1475,7 @@ function setupEventSourceSupplement() {
   const button = $('#supplementEventSources');
   button.hidden = true;
   button.onclick = () => openEventSourceImport(true);
-  scanAdministrator().then(uid => { if (uid && $('#eventDialog').open) button.hidden = false; });
+  scanMember().then(uid => { if (uid && $('#eventDialog').open) button.hidden = false; });
 }
 
 function supplementEventDraft(draft) {
@@ -1485,7 +1501,7 @@ function openEventSourceImport(supplement = false) {
   dialog.innerHTML = `<form class="modal">
     <div class="modal-head"><div>
       <h2 id="eventSourceImportTitle">${supplement ? 'Add from link or image' : 'Import link or image with AI'}</h2>
-      <p class="muted">Use a public link, an image, or both. Academic Desk sends the selected sources to Google Gemini. API charges may apply.</p>
+      <p class="muted">Use a public link, an image, or both. Academic Desk sends the selected sources to Google Gemini. Your own Gemini key is required and API charges may apply.</p>
     </div></div>
     <div class="form-grid">
       <label>Public event or call for papers link
@@ -1514,7 +1530,7 @@ function openEventSourceImport(supplement = false) {
     event.preventDefault();
     if (submit.disabled) return;
     submit.disabled = cancel.disabled = input.disabled = image.disabled = true;
-    status.textContent = 'Checking administrator access…';
+    status.textContent = 'Checking lab membership…';
     try {
       const url = input.value.trim() ? eventSourceUrl(input.value) : '';
       const file = image.files[0];
@@ -1522,8 +1538,9 @@ function openEventSourceImport(supplement = false) {
       if (file && (!['image/png', 'image/jpeg', 'image/webp'].includes(file.type) || file.size > 8 * 1024 * 1024)) {
         throw Error('Choose a PNG, JPEG, or WebP image up to 8 MB.');
       }
-      if (!await scanAdministrator()) throw Error('Sign in as the lab administrator while online to import event details.');
-      const key = localStorage.getItem(geminiKeyStorage)?.trim();
+      const uid = await scanMember();
+      if (!uid) throw Error('Sign in to the lab while online to import event details.');
+      const key = localStorage.getItem(memberKeyStorage(uid)) || enterGeminiKey(uid);
       if (!key) throw Error('Save your API key under Calendar → Gemini key before importing.');
       status.textContent = 'Reading the selected sources and matching deadline dates…';
       const options = eventScanOptions();
@@ -1590,16 +1607,15 @@ async function scanEventImage(file, basicOnly = false) {
   };
 
   try {
-    const admin = basicOnly ? null : await scanAdministrator();
+    const member = basicOnly ? null : await scanMember();
     const supportedImage = ['image/png', 'image/jpeg', 'image/webp'].includes(file.type) && file.size <= 8 * 1024 * 1024;
-    if (admin && supportedImage &&
+    if (member && supportedImage &&
         confirm('Send the selected image to Google Gemini to draft your event? API charges may apply. Cancel uses basic text recognition on this device.')) {
-      const key = localStorage.getItem(geminiKeyStorage) || prompt('Enter your Gemini API key. The app will save it in this browser.');
+      const key = localStorage.getItem(memberKeyStorage(member)) || enterGeminiKey(member);
       if (key?.trim()) {
         try {
-          progress('Checking administrator access…');
-          if (await scanAdministrator() !== admin) throw Error('Administrator access could not be verified.');
-          localStorage.setItem(geminiKeyStorage, key.trim());
+          progress('Checking lab membership…');
+          if (await scanMember() !== member) throw Error('Lab membership could not be verified.');
           progress('Reading the image and matching dates to deadline types…');
           draft = await requestGeminiEventDraft(file, key.trim(), eventScanOptions(), types);
           draft.indexing ||= 'Not specified';
@@ -1608,7 +1624,7 @@ async function scanEventImage(file, basicOnly = false) {
           feedback = error.message + ' Basic text recognition was used instead. Add the dates manually.';
         }
       }
-    } else if (admin && !supportedImage) {
+    } else if (member && !supportedImage) {
       feedback = 'AI scanning accepts JPEG, PNG, and WebP images up to 8 MB. Basic text recognition was used instead.';
     }
     if (!draft) {
@@ -2448,7 +2464,7 @@ function privacyPage() {
     <h3>On this device</h3><p>This browser profile stores your personal events, manuscripts, Bin, and preferences. Anyone using the same browser profile can open the personal calendar. Use a separate browser profile on a shared computer.</p>
     <h3>Shared lab</h3><p>Google sign-in identifies rostered members. Firebase stores your display name, account ID, and the activities you share. Lab members can read shared records. Previously viewed lab data can stay cached on this device after sign-out. Clear this site's browser storage to remove cached lab data. Export your personal records first.</p>
     <p>Use your profile to change your display name. Signed-in members with linked accounts can delete their lab profile and app sign-in below. The administrator can help with older guest profiles. The workspace owner must transfer ownership first. Move shared records to the Bin and permanently delete them there if you want them removed.</p>
-    <h3>Optional services</h3><p>Google Drive sync sends your personal records, including notes and Bin entries, to the connected account’s private app-data folder. Basic image recognition runs on this device and downloads recognition software. Administrator AI imports send the chosen image or public link to Google Gemini. The administrator’s Gemini key is stored in this browser profile. Use the Calendar key control to remove it.</p>
+    <h3>Optional services</h3><p>Google Drive sync sends your personal records, including notes and Bin entries, to the connected account’s private app-data folder. Basic image recognition runs on this device and downloads recognition software. Lab members’ AI imports send the chosen image or public link to Google Gemini. Your Gemini key is saved for your lab sign-in on this browser. Use a trusted browser profile. Use the Calendar key control to remove it.</p>
     <p>Your browser contacts GitHub Pages for app files and Google services for lab sign-in and synchronization. Browser notifications require your permission and an open app. Your profile photo stays on this device.</p>
     <h3>Manage personal records</h3><p>Download your JSON backup before erasing personal data. Erasing clears this device’s personal database, including its Bin, and disconnects automatic Drive sync. Shared lab records and existing cloud backups are separate.</p>
     <div class="actions"><button class="secondary" id="privacyExport">Download personal backup</button><button class="secondary" id="privacyRestore">Restore personal backup</button><button class="secondary danger" id="erasePersonal">Erase personal data on this device</button></div><p role="status" id="privacyStatus"></p></section>`;

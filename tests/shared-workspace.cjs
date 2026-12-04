@@ -66,6 +66,22 @@ module.exports = async function checkSharedWorkspace(browser,origin) {
       }
     }
     const [owner,member]=clients;
+    await member.evaluate(() => localStorage.setItem('academic-desk-gemini-key','legacy-test-key'));
+    await member.locator('#nav a[href="#calendar"]').click();
+    await member.getByText('More actions',{exact:true}).click();
+    await member.getByRole('button',{name:'Import link or image with AI'}).click();
+    await member.locator('[name=image]').setInputFiles({name:'poster.png',mimeType:'image/png',buffer:Buffer.from('test poster')});
+    await member.route('https://generativelanguage.googleapis.com/**', route => {
+      assert.equal(route.request().headers()['x-goog-api-key'],'member-test-key');
+      return route.fulfill({json:{outputs:[{type:'text',text:JSON.stringify({title:'Member poster',deadlines:[]})}]}});
+    });
+    member.once('dialog',dialog => dialog.accept('member-test-key'));
+    await member.getByRole('button',{name:'Create draft'}).click();
+    await member.locator('#eventDialog[open]').waitFor();
+    assert.equal(await member.locator('#eventForm [name=title]').inputValue(),'Member poster');
+    assert.equal(await member.evaluate(()=>localStorage.getItem('academic-desk-gemini-key:new-google-uid')),'member-test-key');
+    await member.keyboard.press('Escape');
+    await member.locator('#nav a[href="#lab"]').click();
     if (!(await owner.locator('body').evaluate(body => body.classList.contains('dark')))) await owner.locator('#themeToggle').click();
     const contrast = await owner.evaluate(() => {
       const luminance = color => {
