@@ -51,8 +51,11 @@ function webLink(value) {
   } catch { return ''; }
 }
 function demo(){let plus=n=>{let d=new Date(today);d.setDate(d.getDate()+n);return dateIso(d)};return[{id:id(),demo:true,title:'DEMO: International AI & Society Conference',type:'Conference',priority:'High',organizer:'Example Academic Network',publication:'Demo proceedings',country:'India',city:'New Delhi',mode:'Hybrid',scope:'International',startDate:plus(32),endDate:plus(34),tags:'Artificial Intelligence, Social Sciences',notes:'Demo record. Verify all information before acting.',deadlines:[{id:id(),type:'Abstract submission',date:plus(5),status:'Pending'},{id:id(),type:'Full paper submission',date:plus(15),status:'Pending'}],createdAt:Date.now(),updatedAt:Date.now()},{id:id(),demo:true,title:'DEMO: Inclusive Education Special Issue',type:'Journal Special Issue',priority:'Medium',organizer:'Example Journal',publication:'Journal of Example Studies',country:'Online',mode:'Online',scope:'International',startDate:'',tags:'Education, Accessibility',notes:'Demo record. No indexing claim is verified.',deadlines:[{id:id(),type:'Journal submission',date:plus(10),status:'Pending'}],createdAt:Date.now(),updatedAt:Date.now()},{id:id(),demo:true,title:'DEMO: Regional Research Methods Workshop',type:'Workshop',priority:'Low',organizer:'Example University',country:'India',city:'Varanasi',mode:'Offline',scope:'National',startDate:plus(21),endDate:plus(21),tags:'Research Methods',notes:'Demo record.',deadlines:[{id:id(),type:'Registration',date:plus(8),status:'Pending'}],createdAt:Date.now(),updatedAt:Date.now()}]}
+function workspaceRoute() {
+  return location.hash.startsWith('#members/') ? 'members' : location.hash.slice(1) || 'lab';
+}
 async function init() {
-  route = location.hash.slice(1) || 'lab';
+  route = workspaceRoute();
   let priorDeletions;
   try { priorDeletions = JSON.parse(localStorage.getItem('academic-desk-deleted-submissions') || '[]'); } catch {}
   if (Array.isArray(priorDeletions) && priorDeletions.length) {
@@ -535,7 +538,7 @@ function toggleTheme() {
 function updateConnectionOnline(){let on=navigator.onLine;$('#connection').textContent=on?'Online · local data saved':'Offline · local data saved';$('#connection').className='connection '+(on?'online':'offline');$('#syncText').textContent=on?'Online. Cloud sync needs a configured server.':'Offline mode. All core tools stay available.'}
 function bind(){
   $('#skipContent').onclick = () => $('#pageTitle').focus();
-  window.addEventListener('hashchange',()=>{route=location.hash.slice(1)||'lab';render()});window.addEventListener('online',()=>{updateConnection();scheduleCloudSync()});window.addEventListener('offline',updateConnection);$('#quickAdd').onclick=()=>openEvent();$('#themeToggle').onclick=toggleTheme;$('#menuButton').onclick=()=>$('.sidebar').classList.toggle('open');$('#globalSearch').oninput = event => {
+  window.addEventListener('hashchange',()=>{route=workspaceRoute();render()});window.addEventListener('online',()=>{updateConnection();scheduleCloudSync()});window.addEventListener('offline',updateConnection);$('#quickAdd').onclick=()=>openEvent();$('#themeToggle').onclick=toggleTheme;$('#menuButton').onclick=()=>$('.sidebar').classList.toggle('open');$('#globalSearch').oninput = event => {
     search = event.target.value;
     if (eventListRoutes.has(route)) {
       refreshEventList?.(true);
@@ -891,39 +894,36 @@ function labMemberDirectory() {
     view.innerHTML = '<section class="panel"><p>Open the lab workspace to connect to your member directory.</p><a href="#lab">Open lab workspace</a></section>';
     return;
   }
+  if (location.hash.startsWith('#members/')) {
+    const selected = members.find(member => '#members/' + encodeURIComponent(member.id) === location.hash);
+    if (!selected) {
+      view.innerHTML = '<section class="panel"><p>This member is unavailable.</p><a href="#members">All lab members</a></section>';
+      return;
+    }
+    view.innerHTML = '<section class="panel" id="labMemberProfile" aria-labelledby="memberProfileName">' +
+      '<a href="#members">All lab members</a><h2 id="memberProfileName"></h2><p class="muted">Academic portfolio</p>' +
+      '<div class="member-achievements"></div><div class="member-profile-events"></div><div class="member-profile-updates"></div></section>';
+    view.firstElementChild.dataset.uid = selected.id;
+    refreshMemberProfile();
+    return;
+  }
   view.innerHTML = '<section class="panel lab-directory" aria-label="Lab member profiles">' +
-    members.map(member => '<button type="button" class="secondary" data-profile-uid="' + esc(member.id) +
-      '">' + labAuthorBadge(member.id,member.displayName) + '</button>').join('') + '</section>';
-  view.querySelectorAll('[data-profile-uid]').forEach(button => button.onclick = () => openMemberProfile(button.dataset.profileUid));
+    members.map(member => '<a class="secondary" data-profile-uid="' + esc(member.id) + '" href="#members/' +
+      encodeURIComponent(member.id) + '">' + labAuthorBadge(member.id,member.displayName) + '</a>').join('') + '</section>';
 }
 
-function openMemberProfile(uid) {
-  const dialog = document.createElement('dialog');
-  dialog.id = 'labMemberProfile';
-  dialog.dataset.uid = uid;
-  dialog.setAttribute('aria-labelledby','memberProfileName');
-  dialog.innerHTML = '<div class="modal"><div class="modal-head"><h2 id="memberProfileName"></h2>' +
-    '<button class="icon" aria-label="Close member profile">×</button></div>' +
-    '<div class="member-profile-events"></div><div class="member-profile-updates"></div></div>';
-  dialog.querySelector('.icon').onclick = () => dialog.close();
-  dialog.addEventListener('close', () => {
-    dialog.remove();
-    view.querySelector('[data-profile-uid="' + CSS.escape(uid) + '"]')?.focus({preventScroll:true});
-  }, {once:true});
-  document.body.append(dialog);
-  refreshMemberProfile();
-  if (dialog.isConnected) dialog.showModal();
-}
+const achievementStages = ['Award','Grant awarded','Presentation delivered','Published','Accepted'];
 
 function refreshMemberProfile() {
   const dialog = $('#labMemberProfile');
   if (!dialog) return;
   const uid = dialog.dataset.uid;
   const member = labState.members.find(item => item.id === uid);
-  if (!member) { dialog.close(); return; }
+  if (!member) { labMemberDirectory(); return; }
   dialog.querySelector('h2').textContent = member.displayName;
   const untracked = 'Shared without a status';
   const groups = new Map([...memberEventStatuses, untracked].map(label => [label, []]));
+  const milestones = [];
   let total = 0;
   for (const event of labState.events) {
     const posted = event.authorId === uid;
@@ -932,6 +932,9 @@ function refreshMemberProfile() {
     total++;
     const date = event.startDate || (!event.sourcePersonalId && event.date);
     const labels = [posted ? 'Shared by this member' : '', validDate(date) ? fmt(date) : ''].filter(Boolean);
+    if (progress && ['Accepted','Published'].includes(progress.status)) {
+      milestones.push({stage:progress.status,title:event.title,updatedAt:progress.updatedAt,eventId:event.id});
+    }
     groups.get(progress?.status || untracked).push('<div class="lab-item"><button type="button" class="text-button" data-profile-event="' +
       esc(event.id) + '">' + esc(event.title || 'Untitled event') + '</button><span class="muted">' +
       esc(labels.join(' · ')) + '</span></div>');
@@ -947,6 +950,15 @@ function refreshMemberProfile() {
     if (event) showSharedDetails(event);
   });
   const updates = labState.updates.filter(item => item.authorId === uid);
+  milestones.push(...updates.filter(item => achievementStages.includes(item.stage)));
+  milestones.sort((a,b) => (b.updatedAt || 0) - (a.updatedAt || 0));
+  const achievements = dialog.querySelector('.member-achievements');
+  achievements.innerHTML = '<div class="section-head"><h3>Achievements (' + milestones.length + ')</h3>' +
+    (uid === currentMemberId() ? '<button class="secondary" data-add-achievement>Add achievement</button>' : '') + '</div>' +
+    (milestones.length ? '<ul>' + milestones.map(item => '<li><strong>' + esc(item.title) +
+      '</strong><small>' + esc(item.stage) + '</small></li>').join('') + '</ul>' : '<p class="muted">No achievements shared yet.</p>');
+  const add = achievements.querySelector('button');
+  if (add) add.onclick = () => openLabForm(labSections.find(section => section.type === 'update'), null, 'Award');
   dialog.querySelector('.member-profile-updates').innerHTML = '<h3>Research activity (' + updates.length + ')</h3>' +
     (updates.map(item => '<div class="lab-item"><b>' + esc(item.title) + '</b><span class="muted">' +
       esc([item.stage,item.description].filter(Boolean).join(' · ')) + '</span></div>').join('') ||
@@ -1292,7 +1304,7 @@ const labFormCopy = {
   update:['Share research activity','Activity title','Share update','Which project or manuscript?'],
 };
 
-function openLabForm(section, record) {
+function openLabForm(section, record, initialStage = '') {
   const kind = section.type;
   const [heading,titleLabel,action,placeholder] = labFormCopy[kind];
   const isEvent = kind === 'event', isReminder = kind === 'reminder';
@@ -1318,8 +1330,8 @@ function openLabForm(section, record) {
   fields.description.value = record?.description || '';
   const select = isEvent ? fields.type : fields.stage;
   if (select) {
-    const options = isEvent ? ['Conference','Workshop','Seminar','Symposium','Webinar','Journal Special Issue','Call for Papers','Meeting','Presentation','Other'] : stages;
-    const value = record?.[select.name] || '';
+    const options = isEvent ? ['Conference','Workshop','Seminar','Symposium','Webinar','Journal Special Issue','Call for Papers','Meeting','Presentation','Other'] : [...stages, ...achievementStages];
+    const value = record?.[select.name] || initialStage;
     for (const text of new Set([...options, ...(value ? [value] : [])])) select.add(new Option(text,text));
     select.value = value;
   }
@@ -1501,7 +1513,7 @@ function openEventSourceImport(supplement = false) {
   dialog.innerHTML = `<form class="modal">
     <div class="modal-head"><div>
       <h2 id="eventSourceImportTitle">${supplement ? 'Add from link or image' : 'Import link or image with AI'}</h2>
-      <p class="muted">Use a public link, an image, or both. Academic Desk sends the selected sources to Google Gemini. Your own Gemini key is required and API charges may apply.</p>
+      <p class="muted">Use a public link, an image, or both. Academic Desk sends the selected sources to Google Gemini. Use a key from a Google AI Studio project you are permitted to use, even if it belongs to a different Google account than your lab sign-in. Its quota and charges apply.</p>
     </div></div>
     <div class="form-grid">
       <label>Public event or call for papers link
