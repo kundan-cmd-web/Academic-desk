@@ -83,7 +83,7 @@ module.exports = async function checkSharedWorkspace(browser,origin) {
     await member.keyboard.press('Escape');
     await member.locator('#nav a[href="#lab"]').click();
     if (!(await owner.locator('body').evaluate(body => body.classList.contains('dark')))) await owner.locator('#themeToggle').click();
-    const contrast = await owner.evaluate(() => {
+    const measureContrast = selector => owner.evaluate(selector => {
       const luminance = color => {
         const [r,g,b] = color.match(/[\d.]+/g).slice(0,3).map(Number).map(value => {
           const channel = value / 255;
@@ -91,13 +91,14 @@ module.exports = async function checkSharedWorkspace(browser,origin) {
         });
         return .2126*r + .7152*g + .0722*b;
       };
-      return Array.from(document.querySelectorAll('.lab-section-jump, .lab-grid .section-head h2'), label => {
+      return Array.from(document.querySelectorAll(selector), label => {
         let background = label;
         while (getComputedStyle(background).backgroundColor === 'rgba(0, 0, 0, 0)') background = background.parentElement;
         const a = luminance(getComputedStyle(label).color), b = luminance(getComputedStyle(background).backgroundColor);
         return (Math.max(a,b)+.05)/(Math.min(a,b)+.05);
       });
-    });
+    },selector);
+    const contrast = await measureContrast('.lab-section-jump, .lab-grid .section-head h2');
     assert.equal(contrast.length,8);
     assert.ok(Math.min(...contrast)>=4.5);
     console.log('PASS dark dashboard label contrast, minimum '+Math.min(...contrast).toFixed(1)+':1');
@@ -200,13 +201,19 @@ module.exports = async function checkSharedWorkspace(browser,origin) {
     await profile.getByRole('button',{name:'Two-session test'}).click();
     await owner.locator('#detailDialog[open]').waitFor();
     await owner.keyboard.press('Escape');
-    await profile.getByRole('link',{name:'All lab members'}).click();
+    for (let i=0;i<2;i++) {
+      const ratios = await measureContrast('#labMemberProfile h2,#labMemberProfile h3,#labMemberProfile h4,#labMemberProfile .text-button');
+      assert.ok(ratios.length >= 6 && Math.min(...ratios)>=4.5);
+      await owner.locator('#themeToggle').click();
+    }
+    await profile.locator('[data-profile-uid="owner"]').click();
+    await owner.locator('#labMemberProfile [data-profile-uid="owner"][aria-current="page"]').waitFor();
     await owner.locator('#nav a[href="#lab"]').click();
     assert.equal(await member.locator('.lab-directory').count(),0);
     await member.locator('#nav a[href="#members"]').click();
     await member.locator('[data-profile-uid="owner"]').click();
     await member.getByRole('region',{name:'Test owner',exact:true}).getByRole('button',{name:'Two-session test'}).waitFor();
-    await member.getByRole('link',{name:'All lab members'}).click();
+    await member.locator('#labMemberProfile [data-profile-uid="member"]').click();
     await member.locator('#nav a[href="#lab"]').click();
     await member.locator('#nav a[href="#members"]').click();
     await member.locator('[data-profile-uid="member"]').click();

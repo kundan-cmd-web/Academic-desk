@@ -348,8 +348,21 @@ body.dark :is(.lab-panel,.lab-section-shortcut) { --tint:var(--dark-tint); color
 #labMemberProfile .text-button { text-align:start; justify-self:start; white-space:normal; }
 
 #labMemberProfile { min-width:0; overflow-wrap:anywhere; }
-#labMemberProfile h2 { margin:1rem 0 .25rem; }
-.member-achievements { background:var(--soft); border-radius:.65rem; padding:1rem; }
+.lab-directory a[aria-current="page"] { outline:2px solid var(--primary); outline-offset:-2px; font-weight:700; }
+.portfolio-header { border-radius:.65rem; padding:.9rem 1rem; background:#1e3a68; color:#fff; }
+#labMemberProfile .portfolio-header h2, .portfolio-header p { color:inherit; margin:0; }
+.portfolio-header p { margin-top:.2rem; font-size:.875rem; }
+#labMemberProfile .member-profile-events h3, #labMemberProfile .member-profile-updates h3,
+.member-achievements .section-head { border-radius:.5rem; padding:.6rem .8rem; }
+.member-achievements .section-head { background:#e0f2ea; color:#164e38; }
+#labMemberProfile .member-achievements h3 { margin:0; color:inherit; }
+#labMemberProfile .member-profile-events h3 { background:#e3edfa; color:#193d68; }
+#labMemberProfile .member-profile-updates h3 { background:#eee8f8; color:#50376d; }
+.dark .member-achievements .section-head { background:#213e33; color:#ccf3e0; }
+.dark #labMemberProfile .member-profile-events h3 { background:#263c57; color:#dbeafe; }
+.dark #labMemberProfile .member-profile-updates h3 { background:#3d304e; color:#f0dcff; }
+#labMemberProfile .text-button { color:var(--primary); text-decoration:underline; text-underline-offset:.15em; }
+.member-achievements { margin-top:1rem; }
 .member-achievements ul { padding:0; list-style:none; display:grid; gap:.6rem; }
 .member-achievements li { display:flex; align-items:baseline; flex-wrap:wrap; gap:.5rem; }
 .member-achievements small { color:var(--muted); }

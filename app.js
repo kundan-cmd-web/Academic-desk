@@ -901,15 +901,21 @@ function labMemberDirectory() {
       return;
     }
     view.innerHTML = '<section class="panel" id="labMemberProfile" aria-labelledby="memberProfileName">' +
-      '<a href="#members">All lab members</a><h2 id="memberProfileName"></h2><p class="muted">Academic portfolio</p>' +
+      memberNavigation(members, selected.id) +
+      '<header class="portfolio-header"><h2 id="memberProfileName"></h2><p>Academic portfolio</p></header>' +
       '<div class="member-achievements"></div><div class="member-profile-events"></div><div class="member-profile-updates"></div></section>';
     view.firstElementChild.dataset.uid = selected.id;
     refreshMemberProfile();
     return;
   }
-  view.innerHTML = '<section class="panel lab-directory" aria-label="Lab member profiles">' +
-    members.map(member => '<a class="secondary" data-profile-uid="' + esc(member.id) + '" href="#members/' +
-      encodeURIComponent(member.id) + '">' + labAuthorBadge(member.id,member.displayName) + '</a>').join('') + '</section>';
+  view.innerHTML = '<section class="panel">' + memberNavigation(members) + '</section>';
+}
+
+function memberNavigation(members, selectedId) {
+  return '<nav class="lab-directory" aria-label="Lab member profiles">' + members.map(member =>
+    '<a class="secondary" data-profile-uid="' + esc(member.id) + '" href="#members/' + encodeURIComponent(member.id) +
+    '"' + (member.id === selectedId ? ' aria-current="page"' : '') + '>' +
+    labAuthorBadge(member.id,member.displayName) + '</a>').join('') + '</nav>';
 }
 
 const achievementStages = ['Award','Grant awarded','Presentation delivered','Published','Accepted'];
