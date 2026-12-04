@@ -2,7 +2,7 @@ const assert = require('node:assert/strict');
 
 // In-memory provider adapter for UI integration tests. No production project receives requests.
 module.exports = async function checkSharedWorkspace(browser,origin) {
-  const records = {labSettings:{admin:{uid:'owner'}},labMembers:{owner:{displayName:'Test owner'},member:{displayName:'Test member'}},labEvents:{
+  const records = {labGoogleAccess:{"member@example.test":{memberId:"member"}},labSettings:{admin:{uid:'owner'}},labMembers:{owner:{displayName:'Test owner'},member:{displayName:'Test member'}},labEvents:{
     legacy:{title:'Old shared copy',sourcePersonalId:'old-personal',authorId:'owner',createdAt:Date.UTC(2026,9,15)},
   },labAnnouncements:{},labReminders:{},labUpdates:{}};
   const clients = [];
@@ -11,7 +11,7 @@ module.exports = async function checkSharedWorkspace(browser,origin) {
   const app = 'export const initializeApp=()=>({});';
   const auth = `const auth={currentUser:null,authStateReady:async()=>{}};
     export const getAuth=()=>auth, onAuthStateChanged=()=>{}, GoogleAuthProvider=class {setCustomParameters(params){this.params=params;}};
-    export async function signInWithPopup(identity,provider){ if(provider.params.prompt!=="select_account")throw Error("Account picker missing"); auth.currentUser={uid:window.testUid};return {user:auth.currentUser}; }
+    export async function signInWithPopup(identity,provider){ if(provider.params.prompt!=="select_account")throw Error("Account picker missing"); auth.currentUser={uid:window.testUid==="member"?"new-google-uid":window.testUid,emailVerified:true,email:window.testUid+"@example.test"};return {user:auth.currentUser}; }
     export const getAdditionalUserInfo=()=>({isNewUser:false}), reauthenticateWithPopup=async()=>{},deleteUser=async()=>{auth.currentUser=null;};
     export async function signOut(){auth.currentUser=null;}`;
   const firestore = `export const persistentLocalCache=()=>({}),persistentMultipleTabManager=()=>({}),initializeFirestore=()=>({});

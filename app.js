@@ -2,7 +2,7 @@ import { all, put, remove, saveMergedEvent, isBinned, changePersonalBin, applyPe
 import { eventSourceUrl, requestGeminiEventDraft, requestGeminiLinkDraft, verifiedScanAdmin } from './image-event-scan.js?v=26.12.01-1';
 import { combineEventDetails, mergePersonalEvents, omitMergedCopies } from './event-merge.js';
 const $=s=>document.querySelector(s),view=$('#view'),today=new Date();today.setHours(0,0,0,0);let events=[],submissions=[],route='lab',month=new Date(today.getFullYear(),today.getMonth(),1),search='',googleClientId=localStorage.getItem('academic-desk-google-client-id')||'',googleTokenClient,deadlineTypeFilter='',deadlineQuickFilter='all',autoDriveSync=localStorage.getItem('academic-desk-auto-drive-sync')==='true',syncTimer;
-const APP_VERSION='Academic Desk v26.12.03';
+const APP_VERSION='Academic Desk v26.12.04';
 const NAV=[['lab','Lab Workspace Dashboard'],['members','Lab members'],['events','All events'],['deadlines','Personal deadlines'],['calendar','Calendar'],['submissions','My submissions'],['notifications','Personal reminders'],['reports','Reports'],['bin','Bin'],['backup','Data backup & sync'],['settings','Settings']];
 const EVENT_CATEGORIES = [
   ['conferences', 'Conferences'],
@@ -657,17 +657,29 @@ function startLab() {
   connectingLab ||= connectLab().finally(() => { connectingLab = null; });
   return connectingLab;
 }
+let labProfileId;
+function currentMemberId() { return labProfileId || labUser?.uid; }
+async function resolveRosterProfile(sdk, user, serverOnly = false) {
+  async function read(collection, id) {
+    const ref = sdk.doc(sdk.db, collection, id);
+    if (serverOnly) return sdk.getDocFromServer(ref);
+    const snapshot = await sdk.getDoc(ref);
+    if (!snapshot.exists() && snapshot.metadata?.fromCache) return sdk.getDocFromServer(ref);
+    return snapshot;
+  }
+  const direct = await read('labMembers', user.uid);
+  if (direct.exists() || !user.emailVerified || !user.email) return direct;
+  const access = await read('labGoogleAccess', user.email.trim().toLowerCase());
+  const memberId = access.exists() && access.data().memberId;
+  return memberId ? read('labMembers', memberId) : direct;
+}
 async function connectLab() {
   const sdk = await loadLabSdk();
   if (!labUser) return;
   const {db, doc, getDoc, onSnapshot, collection} = sdk;
-  const memberRef = doc(db,'labMembers',labUser.uid);
-  let member = await getDoc(memberRef);
-  if (!member.exists() && member.metadata.fromCache) {
-    try { member = await sdk.getDocFromServer(memberRef); }
-    catch { throw Error('Connect to the internet to verify your lab profile on this device.'); }
-  }
+  const member = await resolveRosterProfile(sdk, labUser);
   if (!member.exists()) throw Object.assign(Error(rosterMessage(labUser)), {code:'lab/not-rostered'});
+  labProfileId = member.id || labUser.uid;
   localStorage.setItem('academic-desk-demo-dismissed','true');
   const hadDemoEvents = events.some(event => event.demo);
   events = events.filter(event => !event.demo);
@@ -688,7 +700,7 @@ async function connectLab() {
       if (name !== 'events') return {...data, id:item.id};
       return {...data, id:item.id, deadlines:Array.isArray(data.deadlines) ? data.deadlines.filter(d => validDate(d?.date) && typeof d.type === 'string') : []};
     });
-    if (name === 'members' && !snapshot.metadata.fromCache && !records.some(record => record.id === labUser?.uid)) {
+    if (name === 'members' && !snapshot.metadata.fromCache && !records.some(record => record.id === currentMemberId())) {
       clearLabSession();
       render();
       return;
@@ -721,7 +733,7 @@ async function connectLab() {
   labUnsubscribers.push(onSnapshot(doc(db,'labSettings','admin'), snapshot => {
     labState.adminId = snapshot.data()?.uid || '';
     const changed = labAdmin !== (labState.adminId === labUser?.uid);
-    labAdmin = Boolean(labUser && labState.adminId === labUser.uid);
+    labAdmin = Boolean(labUser && labState.adminId === labUser?.uid);
     if (changed) { renderNav(); if (['backup','settings'].includes(route)) render(); paintLab(); }
   }));
   scheduleCloudSync();
@@ -744,7 +756,7 @@ const labSections = [
 const labBin = {events:[], reminders:[], announcements:[], updates:[]};
 
 function canManageLabRecord(record) {
-  return Boolean(labUser && (labAdmin || record.authorId === labUser.uid));
+  return Boolean(labUser && (labAdmin || record.authorId === currentMemberId()));
 }
 
 async function moveSharedToBin(kind, recordId, button) {
@@ -754,7 +766,7 @@ async function moveSharedToBin(kind, recordId, button) {
   button.disabled = true;
   try {
     await labSdk.updateDoc(labSdk.doc(labSdk.db, section.collection, recordId), {
-      bin:{id:id(), deletedAt:Date.now(), deletedBy:labUser.uid},
+      bin:{id:id(), deletedAt:Date.now(), deletedBy:currentMemberId()},
     });
   } catch (error) {
     alert(error.message || 'Could not move the shared item to the Bin.');
@@ -875,7 +887,7 @@ function sharedEventProgress(event) {
 
 function labMemberDirectory() {
   const members = [...labState.members].sort((a,b) => a.displayName.localeCompare(b.displayName));
-  if (!labUser || !members.some(member => member.id === labUser.uid)) {
+  if (!labUser || !members.some(member => member.id === currentMemberId())) {
     view.innerHTML = '<section class="panel"><p>Open the lab workspace to connect to your member directory.</p><a href="#lab">Open lab workspace</a></section>';
     return;
   }
@@ -1040,7 +1052,7 @@ function refreshSharedProgress() {
     return;
   }
   const progress = sharedEventProgress(event);
-  const mine = progress.find(item => item.authorId === labUser?.uid);
+  const mine = progress.find(item => item.authorId === currentMemberId());
   summary.textContent = progress.map(item => `${sharedMemberName(item.authorId)} · ${item.status}`).join(' · ');
   const status = mine?.status || '';
   if (form.dataset.savedStatus !== status) {
@@ -1061,7 +1073,7 @@ function bindSharedProgress(event) {
     if (button.disabled || !labState.events.some(item => item.id === event.id && eventVersion(item) === eventVersion(event))) return;
     const status = select.value;
     if (status && !memberEventStatuses.includes(status)) return;
-    const uid = labUser.uid;
+    const uid = currentMemberId();
     const progressId = 'event-progress:' + encodeURIComponent(uid) + ':' + encodeURIComponent(event.id);
     const ref = labSdk.doc(labSdk.db, 'labUpdates', progressId);
     button.disabled = true;
@@ -1199,9 +1211,9 @@ function renderLabAdministration() {
     const key = esc(member.id);
     return '<div class="lab-member"><label>Display name<input value="' + esc(member.displayName) +
       '" data-member-name="' + key + '" maxlength="48"></label><small>' +
-      (member.id === labUser.uid ? 'You' : esc(member.id.slice(0, 10))) +
+      (member.id === currentMemberId() ? 'You' : esc(member.id.slice(0, 10))) +
       '</small><button class="small save-member" data-id="' + key + '">Save</button>' +
-      (member.id === labUser.uid ? '' : '<button class="small danger delete-member" data-id="' + key + '">Remove</button>') + '</div>';
+      (member.id === currentMemberId() ? '' : '<button class="small danger delete-member" data-id="' + key + '">Remove</button>') + '</div>';
   }).join('');
   return '<section class="panel lab-administration">' + labDisclosure('administration', 'Administrator controls',
     '<p class="muted">Edit names or remove guest accounts.</p><div class="lab-members">' + members + '</div>') + '</section>';
@@ -1213,11 +1225,11 @@ function paintLab() {
     if (details.open) openLabDisclosures.add(details.dataset.labDisclosure);
     else openLabDisclosures.delete(details.dataset.labDisclosure);
   }
-  const me = labState.members.find(member => member.id === labUser.uid);
+  const me = labState.members.find(member => member.id === currentMemberId());
   const name = me?.displayName || localStorage.getItem('academic-desk-lab-name') || '';
   const hero = '<div class="lab-hero"><div><p class="eyebrow">' + APP_VERSION +
     ' · Shared workspace</p><h2>Welcome, ' + esc(name) + '</h2><p class="muted">Guest ID: ' +
-    esc(labUser.uid.slice(0,10)) + (labAdmin ? ' · Administrator' : '') +
+    esc(currentMemberId().slice(0,10)) + (labAdmin ? ' · Administrator' : '') +
     '</p></div><div class="lab-name"><input id="labName" value="' + esc(name) +
     '" maxlength="48" aria-label="Your display name"><button id="saveLabName" class="secondary">Save name</button></div></div>';
   const shortcuts = '<div class="lab-section-links" role="group" aria-label="Lab sections and notifications">' +
@@ -1264,7 +1276,7 @@ function paintLab() {
     if (record) showSharedDetails(record);
   });
 }
-function bindLabControls(){let {db,doc,deleteDoc,updateDoc}=labSdk;$('#saveLabName').onclick=async()=>{let displayName=$('#labName').value.trim();if(!displayName)return;await updateDoc(doc(db,'labMembers',labUser.uid),{displayName,updatedAt:Date.now()});localStorage.setItem('academic-desk-lab-name',displayName)};for (const section of labSections) {
+function bindLabControls(){let {db,doc,deleteDoc,updateDoc}=labSdk;$('#saveLabName').onclick=async()=>{let displayName=$('#labName').value.trim();if(!displayName)return;await updateDoc(doc(db,'labMembers',currentMemberId()),{displayName,updatedAt:Date.now()});localStorage.setItem('academic-desk-lab-name',displayName)};for (const section of labSections) {
     $('#' + section.actionId).onclick = () => openLabForm(section);
   }
   document.querySelectorAll('.lab-edit').forEach(button => button.onclick = () => {
@@ -1364,7 +1376,7 @@ function openLabForm(section, record) {
       if (record) await labSdk.updateDoc(labSdk.doc(labSdk.db,section.collection,record.id),
         {...data,editRevision:(record.editRevision || 0) + 1});
       else await labSdk.addDoc(labSdk.collection(labSdk.db,section.collection),
-        {...data,authorId:labUser.uid,authorName:sharedMemberName(labUser.uid),createdAt:data.updatedAt});
+        {...data,authorId:currentMemberId(),authorName:sharedMemberName(currentMemberId()),createdAt:data.updatedAt});
       if (dialog.open) dialog.close();
     } catch {
       status.textContent = 'Could not save. Check your connection and lab access. Your draft is still here.';
@@ -1638,8 +1650,8 @@ detail = event => {
     button.disabled = true;
     try {
       const sdk = await loadLabSdk();
-      if (!labUser || !labState.members.some(member => member.id === labUser.uid)) throw Error('Sign in to the shared lab first.');
-      const ref = sdk.doc(sdk.db, 'labEvents', 'personal-' + labUser.uid + '-' + event.id);
+      if (!labUser || !labState.members.some(member => member.id === currentMemberId())) throw Error('Sign in to the shared lab first.');
+      const ref = sdk.doc(sdk.db, 'labEvents', 'personal-' + currentMemberId() + '-' + event.id);
       const existing = (await sdk.getDoc(ref)).data();
       if (existing?.bin) return alert('Restore the shared copy from the Bin before updating it.');
       if (existing && !confirm('A shared copy already exists. Replace it with the current personal event details?')) return;
@@ -1655,8 +1667,8 @@ detail = event => {
         ...(addedAt ? {sourceCreatedAt:addedAt} : {}),
         editRevision:existing ? (existing.editRevision || 0) + 1 : 0,
         date:copy.startDate || deadlineDates[0] || '',
-        authorId:labUser.uid,
-        authorName:labState.members.find(member => member.id === labUser.uid)?.displayName || 'Lab member',
+        authorId:currentMemberId(),
+        authorName:labState.members.find(member => member.id === currentMemberId())?.displayName || 'Lab member',
         sourcePersonalId:event.id,
         updatedAt:now,
       };
@@ -1720,7 +1732,7 @@ let compactHeaderRender=render;
 render=()=>{if(route!=='lab')document.querySelector('.topbar .lab-hero')?.remove();compactHeaderRender()};
 let compactHeaderStyle=document.createElement('style');compactHeaderStyle.textContent=`.topbar .top-actions{align-items:center}.topbar .lab-hero{margin:0;padding:7px 10px;gap:10px;border-radius:9px}.topbar .lab-hero .eyebrow{display:none}.topbar .lab-hero h2{font-size:0.8125rem;white-space:nowrap}.topbar .lab-hero .muted{font-size:0.625rem}.topbar .lab-name{width:auto;gap:5px}.topbar .lab-name input{width:105px;padding:6px;font-size:0.75rem}.topbar .lab-name button{padding:6px 8px;font-size:0.6875rem}@media(max-width:1100px){.topbar{flex-wrap:wrap}.topbar .top-actions{flex-wrap:wrap;justify-content:flex-end}.topbar .lab-hero{display:flex}.topbar .lab-name{width:auto}}@media(max-width:560px){.topbar .top-actions{width:100%;justify-content:flex-start}.topbar .lab-hero{flex:1;min-width:0}.topbar .lab-hero h2{white-space:normal}.topbar .lab-name input{width:75px}.topbar .lab-hero .muted{display:none}}`;document.head.append(compactHeaderStyle);
 // Read state is local to this browser; the notices come from shared records.
-const labNoticeKey = () => 'academic-desk-lab-notices-read-' + (labUser?.uid || 'signed-out');
+const labNoticeKey = () => 'academic-desk-lab-notices-read-' + (currentMemberId() || 'signed-out');
 
 function sharedCalendarReminders() {
   const reminders = new Map();
@@ -1742,7 +1754,7 @@ function sharedCalendarReminders() {
 function noticeRecords() {
   if (!labUser) return [];
   const records = labSections.flatMap(section => labState[section.records]
-    .filter(record => record.authorId !== labUser.uid)
+    .filter(record => record.authorId !== currentMemberId())
     .map(record => ({
       key:section.records + ':' + record.id,
       kind:section.records,
@@ -2265,8 +2277,8 @@ paintLab = () => {
   const profile = document.createElement('details');
   profile.className = 'compact-profile';
   const avatar = document.createElement('summary');
-  const name = labState.members.find(member => member.id === labUser.uid)?.displayName || 'Guest';
-  const photoKey = 'academic-desk-avatar-' + labUser.uid;
+  const name = labState.members.find(member => member.id === currentMemberId())?.displayName || 'Guest';
+  const photoKey = 'academic-desk-avatar-' + currentMemberId();
   avatar.textContent = name.trim().split(/\s+/).slice(0, 2).map(word => word[0]).join('').toUpperCase();
   avatar.setAttribute('aria-label', 'Profile for ' + name);
   const showPhoto = source => {
@@ -2348,12 +2360,12 @@ labWorkspace = async () => {
       try {
         const {signInWithPopup, signOut} = sdk.authApi;
         const result = await signInWithPopup(sdk.auth, labGoogleProvider(sdk));
-        const member = await sdk.getDocFromServer(sdk.doc(sdk.db, 'labMembers', result.user.uid));
+        const member = await resolveRosterProfile(sdk, result.user, true);
         if (!member.exists()) {
-          if (sdk.authApi.getAdditionalUserInfo(result)?.isNewUser) await sdk.authApi.deleteUser(result.user);
-          else await signOut(sdk.auth);
+          await signOut(sdk.auth);
           throw Error(rosterMessage(result.user));
         }
+        labProfileId = member.id || result.user.uid;
         labUser = result.user;
         render();
       } catch (error) {
@@ -2401,6 +2413,7 @@ paintLab = () => {
   };
 };
 function clearLabSession() {
+  labProfileId = null;
   labUnsubscribers.splice(0).forEach(stop => stop());
   for (const key of ['events','members','reminders','announcements','updates','eventProgress']) labState[key] = [];
   for (const key of Object.keys(labBin)) labBin[key] = [];
@@ -2451,7 +2464,7 @@ function privacyPage() {
       let removed = false;
       try {
         if (!navigator.onLine) throw Error('Connect to the internet to delete your lab account.');
-        const member = labSdk.doc(labSdk.db,'labMembers',user.uid);
+        const member = labSdk.doc(labSdk.db,'labMembers',currentMemberId() || user.uid);
         await labSdk.authApi.reauthenticateWithPopup(user,new labSdk.authApi.GoogleAuthProvider());
         if ((await labSdk.getDocFromServer(member)).exists()) {
           const admin = await labSdk.getDocFromServer(labSdk.doc(labSdk.db,'labSettings','admin'));

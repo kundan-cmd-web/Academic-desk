@@ -1,8 +1,22 @@
 rules_version = '2';
 service cloud.firestore {
   match /databases/{database}/documents {
+    function verifiedGoogle() {
+      return request.auth != null && request.auth.token.email_verified == true
+        && request.auth.token.firebase.sign_in_provider == 'google.com';
+    }
+    function profileId() {
+      let uid = request.auth.uid;
+      return exists(/databases/$(database)/documents/labMembers/$(uid)) ? uid : mappedId(uid);
+    }
+    function mappedId(uid) {
+      return verifiedGoogle() ? get(/databases/$(database)/documents/labGoogleAccess/$(request.auth.token.email.lower())).data.memberId : uid;
+    }
     function member() {
-      return request.auth != null && exists(/databases/$(database)/documents/labMembers/$(request.auth.uid));
+      return request.auth != null && exists(/databases/$(database)/documents/labMembers/$(profileId()));
+    }
+    match /labGoogleAccess/{email} {
+      allow get: if verifiedGoogle() && request.auth.token.email.lower() == email;
     }
     function admin() {
       return member() && get(/databases/$(database)/documents/labSettings/admin).data.uid == request.auth.uid;
@@ -15,12 +29,12 @@ service cloud.firestore {
       allow get: if request.auth != null && (request.auth.uid == uid || member());
       allow list: if member();
       allow create: if admin();
-      allow update: if admin() || (member() && request.auth.uid == uid
+      allow update: if admin() || (member() && profileId() == uid
         && request.resource.data.diff(resource.data).affectedKeys().hasOnly(['displayName', 'updatedAt'])
         && request.resource.data.displayName is string
         && request.resource.data.displayName.size() > 0 && request.resource.data.displayName.size() <= 48);
       allow delete: if member() && uid != get(/databases/$(database)/documents/labSettings/admin).data.uid
-        && (request.auth.uid == uid || admin());
+        && (profileId() == uid || admin());
     }
     match /{collection}/{id} {
       function shared() {
@@ -32,10 +46,10 @@ service cloud.firestore {
           || request.resource.data.editRevision == resource.data.get('editRevision', 0) + 1;
       }
       allow read: if shared() && member();
-      allow create: if shared() && member() && request.resource.data.authorId == request.auth.uid;
+      allow create: if shared() && member() && request.resource.data.authorId == profileId();
       allow update: if shared() && member() && currentEdit() && request.resource.data.authorId == resource.data.authorId
-        && (resource.data.authorId == request.auth.uid || admin());
-      allow delete: if shared() && member() && (resource.data.authorId == request.auth.uid || admin());
+        && (resource.data.authorId == profileId() || admin());
+      allow delete: if shared() && member() && (resource.data.authorId == profileId() || admin());
     }
   }
 }
