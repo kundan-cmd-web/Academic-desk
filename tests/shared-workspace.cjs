@@ -66,6 +66,20 @@ module.exports = async function checkSharedWorkspace(browser,origin) {
       }
     }
     const [owner,member]=clients;
+    await member.locator('#nav a[href="#lab"]').click();
+    await member.locator('#addLabEvent').click();
+    const grantForm = member.locator('.lab-compose[open]');
+    await grantForm.locator('[name=title]').fill('Research grant test');
+    await grantForm.locator('[name=type]').selectOption('Call for Proposals (CFP)');
+    await grantForm.locator('[name=date]').fill('2099-06-15');
+    await grantForm.locator('[type=submit]').click();
+    await owner.locator('#nav a[href="#funding"]').click();
+    await owner.getByText('Research grant test',{exact:true}).waitFor();
+    await owner.locator('#nav a[href="#journals"]').click();
+    await owner.locator('#pageTitle').getByText('Articles',{exact:true}).waitFor();
+    assert.equal(await owner.getByText('Research grant test',{exact:true}).count(),0);
+    await owner.locator('#nav a[href="#lab"]').click();
+
     await member.evaluate(() => localStorage.setItem('academic-desk-gemini-key','legacy-test-key'));
     await member.locator('#nav a[href="#calendar"]').click();
     await member.getByText('More actions',{exact:true}).click();
@@ -179,29 +193,29 @@ module.exports = async function checkSharedWorkspace(browser,origin) {
       await page.keyboard.press('Escape');
     }
     await memberCalendar.getByText('Targeting · Test owner',{exact:true}).waitFor();
-    await direct.getByText('Applied · Test member',{exact:true}).waitFor();
+    await direct.getByText('Application Submitted · Test member',{exact:true}).waitFor();
     await owner.locator('[data-lab-filter="all"]').click();
     const taggedRow = direct;
     assert.deepEqual((await taggedRow.locator('.event-member-tag').allTextContents()).sort(),
-      ['Applied · Test member','Targeting · Test owner']);
+      ['Application Submitted · Test member','Targeting · Test owner']);
     assert.equal(await owner.locator('.lab-directory').count(),0);
     await owner.locator('#nav a[href="#members"]').click();
     await owner.locator('[data-profile-uid="member"]').click();
     assert.match(owner.url(), /#members\/member$/);
     assert.equal(await owner.getByRole('button',{name:'Add achievement'}).count(),0);
     const profile = owner.getByRole('region',{name:'Test member',exact:true});
-    await profile.getByRole('heading',{name:'Applied (1)',exact:true}).waitFor();
+    await profile.getByRole('heading',{name:'Application Submitted (1)',exact:true}).waitFor();
     assert.equal(await profile.getByRole('button',{name:'Two-session test'}).count(),1);
     await memberCalendar.getByRole('button',{name:'Details'}).click();
     await member.getByLabel('My event status').selectOption('Needs review');
     await member.getByRole('button',{name:'Save my status'}).click();
     await profile.getByRole('heading',{name:'Needs review (1)',exact:true}).waitFor();
-    await member.getByLabel('My event status').selectOption('Abstract accepted');
+    await member.getByLabel('My event status').selectOption('Abstract Accepted');
     await member.getByRole('button',{name:'Save my status'}).click();
-    await profile.locator('.member-achievements').getByText('Abstract accepted',{exact:true}).waitFor();
+    await profile.locator('.member-achievements').getByText('Abstract Accepted',{exact:true}).waitFor();
     await profile.getByRole('heading',{name:"Lab Members' Academic Portfolio"}).waitFor();
     await member.keyboard.press('Escape');
-    assert.equal(await profile.getByRole('heading',{name:'Applied (1)',exact:true}).count(),0);
+    assert.equal(await profile.getByRole('heading',{name:'Application Submitted (1)',exact:true}).count(),0);
     await profile.getByRole('button',{name:'Two-session test'}).click();
     await owner.locator('#detailDialog[open]').waitFor();
     await owner.keyboard.press('Escape');

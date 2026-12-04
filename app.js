@@ -7,12 +7,14 @@ const NAV=[['lab','Lab Workspace Dashboard'],['members','Lab members'],['events'
 const EVENT_CATEGORIES = [
   ['conferences', 'Conferences'],
   ['journals', 'Articles'],
+  ['funding', 'Grants & funding'],
   ['others', 'Others'],
 ];
 const eventListRoutes = new Set(['events', ...EVENT_CATEGORIES.map(([key]) => key), 'cfp']);
 
 function eventCategory(event) {
   const type = String(event.type || '').trim();
+  if (fundingTypes.includes(type)) return 'funding';
   const article = /\b(?:journals?|special[ -]issues?|calls?[ -]for[ -](?:papers?|manuscripts?)|cfp|articles?)\b/i;
   if (article.test(type)) return 'journals';
   if (/^(?:conference|other|unknown|unspecified)?$/i.test(type)) {
@@ -23,7 +25,18 @@ function eventCategory(event) {
   }
   return 'others';
 }
-const types=['Abstract submission','Full paper submission','Extended abstract','Registration','Camera-ready submission','Revised paper submission','Payment deadline','Conference date','Journal submission','Special issue deadline'];const stages=['Interested','Research in Progress','Abstract Prepared','Paper Drafting','Submitted','Under Review','Revision Required','Accepted','Camera-Ready Submitted','Completed','Rejected','Withdrawn'];
+const fundingTypes = ['Research Grant','Call for Proposals (CFP)','Request for Proposals (RFP)','Funding Opportunity','Call for Applications (CFA)','Fellowship','Scholarship'];
+const submissionStatuses = ['Abstract','Full Paper','Proposal','Poster','Application','Revised Paper','Camera-ready Paper'].flatMap(type =>
+  ['Submitted','Under Review','Revision Required','Accepted','Rejected','Withdrawn'].map(action => type + ' ' + action));
+function submissionLabel(status) {
+  const legacy = {'Submitted':'Submitted (type unspecified)','Accepted':'Accepted (type unspecified)',
+    'Rejected':'Rejected (type unspecified)','Withdrawn':'Withdrawn (type unspecified)',
+    'Under review':'Under Review (type unspecified)','Under Review':'Under Review (type unspecified)',
+    'Revision required':'Revision Required (type unspecified)','Revision Required':'Revision Required (type unspecified)',
+    'Applied':'Application Submitted','Camera-Ready Submitted':'Camera-ready Paper Submitted'};
+  return legacy[status] || String(status || '').replace(/ accepted$/, ' Accepted');
+}
+const types=['Abstract submission','Full paper submission','Extended abstract','Registration','Camera-ready submission','Revised paper submission','Payment deadline','Conference date','Journal submission','Special issue deadline','Proposal submission','Grant application','Funding application','Fellowship application','Scholarship application'];const stages=['Interested','Research in Progress','Abstract Prepared','Paper Drafting','Submitted','Under Review','Revision Required','Accepted','Camera-Ready Submitted','Completed','Rejected','Withdrawn'];
 const id=()=>crypto.randomUUID(),dateIso=d=>`${d.getFullYear()}-${String(d.getMonth()+1).padStart(2,'0')}-${String(d.getDate()).padStart(2,'0')}`,days=v=>{let [y,m,d]=String(v||'').split('-').map(Number),now=new Date();return Math.round((Date.UTC(y,m-1,d)-Date.UTC(now.getFullYear(),now.getMonth(),now.getDate()))/86400000)},esc=s=>String(s??'').replace(/[&<>'"]/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;',"'":'&#39;','"':'&quot;'}[c]));const dateFormatter = new Intl.DateTimeFormat(undefined,{day:'numeric',month:'short',year:'numeric'});
 const fmt = value => validDate(value) ? dateFormatter.format(new Date(value + 'T00:00:00')) : 'Not set';
 function recordedTime(value) {
@@ -96,6 +109,7 @@ function render() {
     dashboard, members:labMemberDirectory, events: eventList,
     conferences: () => eventList(event => eventCategory(event) === 'conferences'),
     journals: () => eventList(event => eventCategory(event) === 'journals'),
+    funding: () => eventList(event => eventCategory(event) === 'funding'),
     others: () => eventList(event => eventCategory(event) === 'others'),
     deadlines: deadlineList, calendar, submissions: submissionList, notifications, reports, bin: renderBin, backup, settings,
   };
@@ -249,7 +263,7 @@ function openPersonalEventMerge() {
   dialog.showModal();
 }
 function deadlineList(){let ds=deadlines(),filter=deadlineQuickFilter;const draw=()=>{let x=ds.filter(d=>{if(deadlineTypeFilter&&deadlineTypeFilter==='paper'&&!(/paper|Journal/i.test(d.type)))return false;if(deadlineTypeFilter&&deadlineTypeFilter!=='paper'&&d.type!==deadlineTypeFilter)return false;if(filter==='all')return d.status!=='Completed';if(filter==='today')return days(d.date)===0;if(filter==='week')return days(d.date)>=0&&days(d.date)<=7;if(filter==='month')return days(d.date)>=0&&new Date(d.date+'T00:00:00').getMonth()===today.getMonth();if(filter==='overdue')return days(d.date)<0&&d.status!=='Completed';return d.status==='Completed'});$('#deadlineResults').innerHTML=deadlineItems(x)};view.innerHTML=`<div class="toolbar">${[['all','All pending deadlines'],['today','Today'],['week','This week'],['month','This month'],['overdue','Deadline passed'],['completed','Marked complete']].map(([v,n])=>`<button class="filter-btn" data-filter="${v}">${n}</button>`).join('')}${deadlineTypeFilter?`<button class="secondary" id="clearDeadlineType">Clear type: ${esc(deadlineTypeFilter)}</button>`:''}</div><section class="panel"><div class="section-head"><div><h2>Personal deadline tracker</h2><p class="muted">Purple for past deadlines, red for today through 3 days ahead, orange ≤7, yellow ≤15, green later.</p></div></div><div id="deadlineResults"></div></section>`;document.querySelectorAll('[data-filter]').forEach(b=>b.onclick=()=>{filter=b.dataset.filter;deadlineQuickFilter=filter;draw()});let clear=$('#clearDeadlineType');if(clear)clear.onclick=()=>{deadlineTypeFilter='';draw()};draw()}
-function submissionList(){view.innerHTML=`<div class="toolbar"><button class="primary" id="addSubmission">+ Add submission</button></div><section class="panel"><div class="section-head"><div><h2>Manuscript tracker</h2><p class="muted">Track your drafts, submissions, and review stages.</p></div></div><div class="pipeline">${submissions.map(s=>`<div class="pipeline-row"><div><b>${esc(s.title)}</b><div class="muted">${esc(s.eventTitle||'Standalone submission')} · updated ${fmt(s.updated)}</div></div><select class="stage-select" data-id="${esc(s.id)}" aria-label="Manuscript stage for ${esc(s.title)}">${stages.map(x=>`<option ${x===s.stage?'selected':''}>${x}</option>`).join('')}</select><button class="small danger submission-delete" data-id="${esc(s.id)}">Delete</button></div>`).join('')||'<p class="empty">No submissions tracked yet.</p>'}</div></section>`;$('#addSubmission').onclick=async()=>{let title=prompt('Manuscript title');if(!title?.trim())return;title=title.trim();let eventTitle=prompt('Related conference or journal (optional)')||'';let s={id:id(),title,eventTitle,stage:'Interested',updated:dateIso(new Date()),updatedAt:Date.now()};await put('submissions',s);submissions.push(s);scheduleCloudSync();render()};document.querySelectorAll('.stage-select').forEach(x=>x.onchange=async()=>{let s=submissions.find(q=>q.id===x.dataset.id);s.stage=x.value;s.updated=dateIso(new Date());s.updatedAt=Date.now();await put('submissions',s);scheduleCloudSync();render()});document.querySelectorAll('.submission-delete').forEach(x=>x.onclick=async()=>{if(confirm('Delete this submission?')){await remove('submissions',x.dataset.id);submissions=submissions.filter(q=>q.id!==x.dataset.id);scheduleCloudSync();render()}})}
+function submissionList(){view.innerHTML=`<div class="toolbar"><button class="primary" id="addSubmission">+ Add submission</button></div><section class="panel"><div class="section-head"><div><h2>Manuscript tracker</h2><p class="muted">Track your drafts, submissions, and review stages.</p></div></div><div class="pipeline">${submissions.map(s=>`<div class="pipeline-row"><div><b>${esc(s.title)}</b><div class="muted">${esc(s.eventTitle||'Standalone submission')} · updated ${fmt(s.updated)}</div></div><select class="stage-select" data-id="${esc(s.id)}" aria-label="Manuscript stage for ${esc(s.title)}">${[...new Set([...stages,...submissionStatuses])].map(x=>`<option value="${esc(x)}" ${x===s.stage?'selected':''}>${esc(submissionLabel(x))}</option>`).join('')}</select><button class="small danger submission-delete" data-id="${esc(s.id)}">Delete</button></div>`).join('')||'<p class="empty">No submissions tracked yet.</p>'}</div></section>`;$('#addSubmission').onclick=async()=>{let title=prompt('Manuscript title');if(!title?.trim())return;title=title.trim();let eventTitle=prompt('Related conference or journal (optional)')||'';let s={id:id(),title,eventTitle,stage:'Interested',updated:dateIso(new Date()),updatedAt:Date.now()};await put('submissions',s);submissions.push(s);scheduleCloudSync();render()};document.querySelectorAll('.stage-select').forEach(x=>x.onchange=async()=>{let s=submissions.find(q=>q.id===x.dataset.id);s.stage=x.value;s.updated=dateIso(new Date());s.updatedAt=Date.now();await put('submissions',s);scheduleCloudSync();render()});document.querySelectorAll('.submission-delete').forEach(x=>x.onclick=async()=>{if(confirm('Delete this submission?')){await remove('submissions',x.dataset.id);submissions=submissions.filter(q=>q.id!==x.dataset.id);scheduleCloudSync();render()}})}
 function notifications(){let ds=deadlines().filter(d=>!['Archived','Completed'].includes(d.status)&&days(d.date)>=0&&days(d.date)<=30);view.innerHTML=`<section class="panel"><div class="section-head"><div><h2>Personal event reminders</h2><p class="muted">Browser notifications use your personal dates and require permission and an open app.</p></div><button class="primary" id="permission">Enable browser notifications</button></div>${deadlineItems(ds)}</section>`;bindReminderPermission()}
 function reports(){let ds=deadlines().filter(d=>!['Completed','Archived'].includes(d.status)&&days(d.date)>=0&&days(d.date)<=7);view.innerHTML=`<section class="panel"><div class="section-head"><div><h2>Weekly personal deadline report</h2></div><button class="primary" id="printReport">Print report</button></div>${deadlineItems(ds)}</section>`;$('#printReport').onclick=()=>window.print()}
 function backupOnline(){view.innerHTML=`<div class="grid"><section class="panel"><h2>Personal backups</h2><p class="muted" style="margin:8px 0 16px">Save a copy of your personal events, manuscripts, and Bin. Restore only backups you trust.</p><div class="actions"><button id="exportJson" class="primary">Export JSON backup</button><button id="openImport" class="secondary">Restore JSON backup</button><button id="clearDemo" class="secondary">Remove demo records</button></div></section><section class="panel"><h2>Google Drive sync</h2><p id="syncInfo" class="muted" style="margin:8px 0 16px">${googleClientId?'Configured. Your backup stays in Drive’s private app-data folder.':'Add a Google OAuth client ID in Settings to enable sync.'}</p><div class="actions"><button id="syncNow" class="primary">Sync with Google Drive</button><button id="restoreDrive" class="secondary">Replace from Google Drive</button></div><p class="muted" style="margin-top:12px">Works only while online. Your local database remains usable offline.</p></section></div>`;$('#exportJson').onclick=exportJson;$('#openImport').onclick=()=>$('#importDialog').showModal();$('#clearDemo').onclick=async()=>{if(confirm('Remove only demo records?')){for(const e of events.filter(e=>e.demo)){await remove('events',e.id)}events=events.filter(e=>!e.demo);render()}};$('#syncNow').onclick=()=>googleSync('upload');$('#restoreDrive').onclick=()=>googleSync('restore')}
@@ -850,11 +864,12 @@ function labPreview(records, key, renderItem, empty) {
 let labOverviewFilter = 'all';
 const labEventTypeLabels = {
   conferences:'Conferences', special:'Special issues', calls:'Calls for papers', articles:'Other articles',
-  workshop:'Workshops', seminar:'Seminars', symposium:'Symposia', webinar:'Webinars', others:'Other events',
+  workshop:'Workshops', seminar:'Seminars', symposium:'Symposia', webinar:'Webinars', funding:'Grants & funding', others:'Other events',
 };
 
 function labOverviewType(event) {
   const category = eventCategory(event);
+  if (category === 'funding') return 'funding';
   if (category === 'conferences') return 'conferences';
   if (category === 'journals') {
     const details = [event.type, event.title].join(' ');
@@ -881,7 +896,7 @@ function eventVersion(event) {
 }
 
 const memberEventStatuses = ['Targeting','Pending','Want to discuss','Needs review','Drafting','Applied',
-  'Submitted','Under review','Revision required','Accepted','Abstract accepted','Full paper accepted','Poster accepted','Proposal accepted','Other submission accepted','Published','Rejected','Withdrawn'];
+  'Submitted','Under review','Revision required','Accepted','Abstract accepted','Full paper accepted','Poster accepted','Proposal accepted','Other submission accepted','Published','Rejected','Withdrawn',...submissionStatuses];
 
 function sharedEventProgress(event) {
   return labState.eventProgress.filter(item => item.eventId === event.id &&
@@ -917,7 +932,7 @@ function memberNavigation(members, selectedId) {
     labAuthorBadge(member.id,member.displayName) + '</a>').join('') + '</nav>';
 }
 
-const achievementStages = ['Award','Grant awarded','Presentation delivered','Published','Accepted',...memberEventStatuses.filter(status => status.endsWith(' accepted'))];
+const achievementStages = ['Award','Grant awarded','Presentation delivered','Published','Accepted',...memberEventStatuses.filter(status => / accepted$/i.test(status))];
 
 function refreshMemberProfile() {
   const dialog = $('#labMemberProfile');
@@ -937,7 +952,7 @@ function refreshMemberProfile() {
     total++;
     const date = event.startDate || (!event.sourcePersonalId && event.date);
     const labels = [posted ? 'Shared by this member' : '', validDate(date) ? fmt(date) : ''].filter(Boolean);
-    if (progress && (progress.status === 'Published' || progress.status === 'Accepted' || progress.status.endsWith(' accepted'))) {
+    if (progress && (progress.status === 'Published' || progress.status === 'Accepted' || / accepted$/i.test(progress.status))) {
       milestones.push({stage:progress.status,title:event.title,updatedAt:progress.updatedAt,eventId:event.id});
     }
     groups.get(progress?.status || untracked).push('<div class="lab-item"><button type="button" class="text-button" data-profile-event="' +
@@ -946,7 +961,7 @@ function refreshMemberProfile() {
   }
   const list = dialog.querySelector('.member-profile-events');
   const cards = [...groups].filter(([,rows]) => rows.length).map(([label,rows]) =>
-    '<section class="member-status-card"><h4>' + esc(label) + ' (' + rows.length + ')</h4>' + rows.join('') + '</section>');
+    '<section class="member-status-card"><h4>' + esc(submissionLabel(label)) + ' (' + rows.length + ')</h4>' + rows.join('') + '</section>');
   list.innerHTML = '<h3>Shared events (' + total + ')</h3>' + (total
     ? '<div class="member-status-grid">' + cards.join('') + '</div>'
     : '<p class="muted">No shared events or event statuses yet.</p>');
@@ -961,7 +976,7 @@ function refreshMemberProfile() {
   achievements.innerHTML = '<div class="section-head"><h3>Achievements (' + milestones.length + ')</h3>' +
     (uid === currentMemberId() ? '<button class="secondary" data-add-achievement>Add achievement</button>' : '') + '</div>' +
     (milestones.length ? '<ul>' + milestones.map(item => '<li><strong>' + esc(item.title) +
-      '</strong><small>' + esc([item.stage === 'Accepted' ? 'Accepted (submission type unspecified)' : item.stage || 'Research activity', item.description].filter(Boolean).join(' · ')) + '</small></li>').join('') + '</ul>' : '<p class="muted">No achievements shared yet.</p>');
+      '</strong><small>' + esc([submissionLabel(item.stage) || 'Research activity', item.description].filter(Boolean).join(' · ')) + '</small></li>').join('') + '</ul>' : '<p class="muted">No achievements shared yet.</p>');
   const add = achievements.querySelector('button');
   if (add) add.onclick = () => openLabForm(labSections.find(section => section.type === 'update'), null, 'Award');
 
@@ -969,7 +984,7 @@ function refreshMemberProfile() {
 
 function dashboardMemberTags(event) {
   return sharedEventProgress(event).map(item =>
-    '<span class="event-member-tag">' + esc(item.status) + ' · ' + esc(sharedMemberName(item.authorId)) + '</span>'
+    '<span class="event-member-tag">' + esc(submissionLabel(item.status)) + ' · ' + esc(sharedMemberName(item.authorId)) + '</span>'
   ).join('');
 }
 
@@ -1006,7 +1021,7 @@ function archivedLabEvents(now = new Date()) {
     if (pastDeadline) reasons.set('deadline', 'Deadline passed · ' + fmt(pastDeadline));
     if (end && end < today) reasons.set('ended', 'Event ended · ' + fmt(end));
     if (statuses.has('Applied')) reasons.set('applied', 'Applied');
-    if (statuses.has('Submitted')) reasons.set('submitted', 'Submitted');
+    if ([...statuses].some(status => /submitted$/i.test(status))) reasons.set('submitted', [...statuses].filter(status => /submitted$/i.test(status)).map(submissionLabel).join(' · '));
     if (statuses.has('Completed') || statuses.has('Archived')) reasons.set('closed', statuses.has('Completed') ? 'Completed' : 'Archived');
     else if (deadlines.length && deadlines.every(row => ['Completed','Archived'].includes(row.status))) reasons.set('closed', 'Deadlines closed');
     return {event, reasons, progress, source:verifiedDeadline?.date < today ? verifiedDeadline : undefined,
@@ -1041,7 +1056,7 @@ function refreshArchive() {
   if (!list) return;
   const filter = $('#labArchiveFilter').value;
   const entries = archivedLabEvents().filter(entry => filter === 'all' || entry.reasons.has(filter));
-  const progressText = entry => entry.progress.map(item => `${sharedMemberName(item.authorId)} · ${item.status}`).join(' · ');
+  const progressText = entry => entry.progress.map(item => `${sharedMemberName(item.authorId)} · ${submissionLabel(item.status)}`).join(' · ');
   list.innerHTML = entries.map((entry, index) => `<div class="lab-item"><div class="lab-item-content"><b>${esc(entry.event.title || 'Untitled event')}</b>
     <p class="muted">${esc([...entry.reasons.values()].join(' · '))}</p>
     ${entry.source ? `<p class="muted"><a href="${esc(entry.source.url)}" target="_blank" rel="noopener">Organizer’s abstract deadline · ${esc(fmt(entry.source.date))}</a></p>` : ''}
@@ -1067,10 +1082,10 @@ function refreshSharedProgress() {
   }
   const progress = sharedEventProgress(event);
   const mine = progress.find(item => item.authorId === currentMemberId());
-  summary.textContent = progress.map(item => `${sharedMemberName(item.authorId)} · ${item.status}`).join(' · ');
+  summary.textContent = progress.map(item => `${sharedMemberName(item.authorId)} · ${submissionLabel(item.status)}`).join(' · ');
   const status = mine?.status || '';
   if (form.dataset.savedStatus !== status) {
-    form.elements.status.value = status;
+    form.elements.status.value = status.endsWith(' accepted') ? submissionLabel(status) : status;
     form.dataset.savedStatus = status;
   }
 }
@@ -1205,7 +1220,7 @@ function labRecordRow(record, kind) {
   const eventDate = labOverviewDate(record.startDate) || (!record.sourcePersonalId ? labOverviewDate(record.date) : '');
   const dateLabel = kind === 'event' && eventDate ? 'Event date · ' + fmt(eventDate)
     : kind === 'reminder' && validDate(record.dueDate) ? 'Remind on ' + fmt(record.dueDate) : '';
-  const description = esc([dateLabel, kind === 'update' ? record.stage : '', record.description || record.note ||
+  const description = esc([dateLabel, kind === 'update' ? submissionLabel(record.stage) : '', record.description || record.note ||
     (!dateLabel ? record.dueDate || record.date : '')].filter(Boolean).join(' · '));
   const key = esc(record.id);
   const details = kind === 'event' ? '<button class="small lab-details" data-id="' + key + '">Details</button>' : '';
@@ -1332,9 +1347,9 @@ function openLabForm(section, record, initialStage = '') {
   fields.description.value = record?.description || '';
   const select = isEvent ? fields.type : fields.stage;
   if (select) {
-    const options = isEvent ? ['Conference','Workshop','Seminar','Symposium','Webinar','Journal Special Issue','Call for Papers','Meeting','Presentation','Other'] : [...stages, ...achievementStages];
+    const options = isEvent ? ['Conference','Workshop','Seminar','Symposium','Webinar','Journal Special Issue','Call for Papers',...fundingTypes,'Meeting','Presentation','Other'] : [...new Set([...stages, ...submissionStatuses, ...achievementStages])];
     const value = record?.[select.name] || initialStage;
-    for (const text of new Set([...options, ...(value ? [value] : [])])) select.add(new Option(text,text));
+    for (const text of new Set([...options, ...(value ? [value] : [])])) select.add(new Option(submissionLabel(text),text));
     select.value = value;
   }
   if (fields.date) {
@@ -1731,7 +1746,7 @@ function showSharedDetails(event, {showAuthor = true} = {}) {
     ${trackProgress ? `<section class="shared-event-progress" id="sharedEventProgress" data-event-id="${esc(event.id)}" data-event-version="${esc(eventVersion(event))}">
       <h3>Lab member updates</h3><p class="muted" data-progress-summary aria-live="polite"></p>
       <form class="actions"><label>My event status<select name="status"><option value="">Not recorded</option>
-      ${memberEventStatuses.map(status => '<option>' + status + '</option>').join('')}</select></label><button class="primary" type="submit">Save my status</button></form>
+      ${memberEventStatuses.filter(status => !status.endsWith(' accepted')).map(status => '<option value="' + esc(status) + '">' + esc(submissionLabel(status)) + '</option>').join('')}</select></label><button class="primary" type="submit">Save my status</button></form>
       <p class="muted">Your status is visible to the lab.</p><p role="status"></p></section>` : ''}`;
   if (trackProgress) bindSharedProgress(event);
   $('#detailDialog').showModal();
