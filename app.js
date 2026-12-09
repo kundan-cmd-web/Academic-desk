@@ -848,6 +848,45 @@ async function resolveSharedBin(entry, action, button) {
   }
 }
 
+let emptyBinRunning = false;
+async function emptyBin(entries, shared) {
+  if (emptyBinRunning || !entries.length) return;
+  if (shared && !navigator.onLine) return alert('Connect to the internet to empty the shared lab Bin.');
+  const label = shared ? 'Shared lab Bin' : 'Personal Bin';
+  if (!confirm('Permanently delete all ' + entries.length + ' items in ' + label + '? This cannot be undone.')) return;
+  emptyBinRunning = true;
+  renderBin();
+  try {
+    if (shared) {
+      const {db, doc, runTransaction} = labSdk;
+      // Keep transactions small and check the Bin revision before deletion.
+      for (let offset = 0; offset < entries.length; offset += 50) {
+        const batch = entries.slice(offset, offset + 50);
+        await runTransaction(db, async transaction => {
+          const current = await Promise.all(batch.map(entry =>
+            transaction.get(doc(db,entry.collection,entry.record.id))));
+          current.forEach((snapshot,index) => {
+            const item = snapshot.data(), entry = batch[index];
+            if (item?.bin?.id === entry.record.bin.id && canManageLabRecord(item)) {
+              transaction.delete(doc(db,entry.collection,entry.record.id));
+            }
+          });
+        });
+      }
+    } else {
+      for (const entry of entries) {
+        await changePersonalBin(entry.name, entry.record.id, 'purge', entry.record.binUpdatedAt);
+      }
+    }
+  } catch (error) {
+    alert((error.message || 'Could not finish emptying the Bin.') + ' Refresh and retry for remaining items.');
+  } finally {
+    if (!shared) { await reloadPersonalRecords(); scheduleCloudSync(); }
+    emptyBinRunning = false;
+    if (route === 'bin') renderBin();
+  }
+}
+
 function renderBin() {
   const personal = [
     ...personalBin.events.filter(record => !record.purged).map(record => ({record, name:'events', label:'Event'})),
@@ -877,6 +916,18 @@ function renderBin() {
       });
     });
   };
+  for (const [selector,entries,isShared] of [['#personalBin',personal,false],['#sharedBin',shared,true]]) {
+    const heading = view.querySelector(selector + ' h2');
+    const button = document.createElement('button');
+    button.type = 'button';
+    button.className = 'secondary danger empty-bin';
+    button.textContent = 'Empty Bin';
+    button.setAttribute('aria-label','Empty ' + (isShared ? 'Shared lab Bin' : 'Personal Bin'));
+    button.disabled = emptyBinRunning || !entries.length || (isShared && !navigator.onLine);
+    button.onclick = () => emptyBin(entries,isShared);
+    heading.after(button);
+    if (emptyBinRunning) view.querySelectorAll(selector + ' [data-bin-action]').forEach(control => control.disabled = true);
+  }
   bindRows(personal, '#personalBin');
   bindRows(shared, '#sharedBin');
 }

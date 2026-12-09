@@ -101,7 +101,7 @@ async function main() {
     page.off('dialog',manuscriptPrompt);
     await go('bin');
     page.once('dialog',dialog => dialog.accept());
-    await page.locator('#personalBin [data-bin-action=purge]').click();
+    await page.getByRole('button',{name:'Empty Personal Bin',exact:true}).click();
     await page.waitForSelector('#personalBin [data-bin-action=purge]',{state:'detached'});
     console.log('PASS manuscript creation, edit, stage change, Bin and permanent deletion');
     await page.setViewportSize({width:390,height:844});

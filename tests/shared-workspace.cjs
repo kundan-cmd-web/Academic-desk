@@ -25,6 +25,9 @@ module.exports = async function checkSharedWorkspace(browser,origin) {
       window.addEventListener(ref.path,refresh);refresh();
       return ()=>{active=false;window.removeEventListener(ref.path,refresh)};
     }
+    export const runTransaction=async(_,callback)=>callback({
+      get:getDoc,delete:ref=>testRemove(ref.path,ref.id),update:()=>{throw Error('Unexpected update');}
+    });
     export const addDoc=async(ref,data)=>testCreate(ref.path,data),
       setDoc=async(ref,data)=>testCreate(ref.path,data,ref.id),
       updateDoc=async(ref,data)=>testCreate(ref.path,data,ref.id),
@@ -259,6 +262,20 @@ module.exports = async function checkSharedWorkspace(browser,origin) {
     await owner.locator('[data-profile-uid="member"]').click();
     await owner.locator('.member-achievements').getByText('Fieldwork fellowship').waitFor();
     await owner.locator('#nav a[href="#lab"]').click();
+    await member.locator('#nav a[href="#lab"]').click();
+    records.labAnnouncements.binOwned = {title:'Own deleted announcement',authorId:'member',bin:{id:'bin-owned',deletedAt:Date.now()}};
+    records.labAnnouncements.binOther = {title:'Other deleted announcement',authorId:'owner',bin:{id:'bin-other',deletedAt:Date.now()}};
+    await member.evaluate(() => dispatchEvent(new Event('labAnnouncements')));
+    await member.locator('#nav a[href="#bin"]').click();
+    await member.locator('#sharedBin').getByText('Own deleted announcement',{exact:true}).waitFor();
+    assert.equal(await member.locator('#sharedBin').getByText('Other deleted announcement',{exact:true}).count(),0);
+    member.once('dialog',dialog=>dialog.accept());
+    await member.getByRole('button',{name:'Empty Shared lab Bin',exact:true}).click();
+    await member.waitForFunction(()=>true);
+    await member.evaluate(() => dispatchEvent(new Event('labAnnouncements')));
+    await member.getByRole('button',{name:'Empty Shared lab Bin',exact:true}).waitFor();
+    assert.equal(records.labAnnouncements.binOwned,undefined);
+    assert.ok(records.labAnnouncements.binOther);
     await member.locator('#nav a[href="#lab"]').click();
     const dateLabels = await direct.locator('.lab-event-dates span').allTextContents();
     assert.equal(dateLabels.length,2);
