@@ -276,10 +276,19 @@ async function main() {
     await page.getByRole('button',{name:'Open TROG Guide',exact:true}).click();
     const guide = page.getByRole('dialog',{name:'TROG Guide',exact:true});
     await guide.getByRole('link',{name:'View my deadlines',exact:true}).waitFor();
-    await guide.getByRole('button',{name:'Hide mascot',exact:true}).click();
-    assert.equal(await page.locator('#trogMascot').isVisible(),false);
+    const firstTip = await guide.locator('[data-guide-tip]').innerText();
+    await guide.getByRole('button',{name:'Another tip',exact:true}).click();
+    assert.notEqual(await guide.locator('[data-guide-tip]').innerText(),firstTip);
+    await guide.getByRole('button',{name:'A little encouragement',exact:true}).click();
+    assert.ok((await guide.locator('[data-encouragement]').innerText()).length);
+
+    await guide.getByRole('button',{name:'Minimize to Help icon',exact:true}).click();
+    assert.equal(await page.getByRole('button',{name:'Show TROG Guide',exact:true}).isVisible(),true);
     await page.reload();
-    assert.equal(await page.locator('#trogMascot').isVisible(),false);
+    assert.equal(await page.getByRole('button',{name:'Show TROG Guide',exact:true}).isVisible(),true);
+    await page.getByRole('button',{name:'Show TROG Guide',exact:true}).click();
+    await page.getByRole('dialog',{name:'TROG Guide',exact:true}).waitFor();
+    await page.getByRole('button',{name:'Close guide',exact:true}).click();
     await go('privacy');
     await page.getByLabel('Show TROG Guide mascot in the header',{exact:true}).check();
     await page.getByRole('button',{name:'Open TROG Guide',exact:true}).click();

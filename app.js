@@ -2988,37 +2988,73 @@ document.addEventListener('click', event => {
   }
 });
 const mascotPreference = 'trog-desk-mascot';
+const owlMarkup = '<span class="owl-character" aria-hidden="true"><span class="owl-wing"></span><span class="owl-eye"></span><span class="owl-eye"></span><span class="owl-beak"></span><span class="owl-book"></span></span>';
 const mascotButton = document.createElement('button');
 mascotButton.id = 'trogMascot';
 mascotButton.type = 'button';
 mascotButton.className = 'trog-mascot';
-mascotButton.setAttribute('aria-label','Open TROG Guide');
 mascotButton.setAttribute('aria-haspopup','dialog');
-mascotButton.title = 'TROG Guide';
-mascotButton.innerHTML = '<span class="owl-character" aria-hidden="true"><span class="owl-eye"></span><span class="owl-eye"></span><span class="owl-beak"></span><span class="owl-book"></span></span>';
-function setMascotEnabled(enabled) {
-  localStorage.setItem(mascotPreference, enabled ? 'shown' : 'hidden');
-  mascotButton.hidden = !enabled;
+mascotButton.innerHTML = owlMarkup + '<span class="mascot-help-mark" aria-hidden="true">?</span>';
+function paintMascotPreference() {
+  const minimized = localStorage.getItem(mascotPreference) === 'hidden';
+  mascotButton.hidden = false;
+  mascotButton.classList.toggle('mascot-minimized',minimized);
+  mascotButton.setAttribute('aria-label',minimized ? 'Show TROG Guide' : 'Open TROG Guide');
+  mascotButton.title = minimized ? 'Show TROG Guide' : 'TROG Guide';
 }
-mascotButton.hidden = localStorage.getItem(mascotPreference) === 'hidden';
+function setMascotEnabled(enabled) {
+  localStorage.setItem(mascotPreference,enabled ? 'shown' : 'hidden');
+  paintMascotPreference();
+}
+paintMascotPreference();
 document.querySelector('.top-actions').insertBefore(mascotButton,$('#quickAdd'));
 mascotButton.onclick = () => {
+  setMascotEnabled(true);
+  const name = labState.members.find(member => member.id === currentMemberId())?.displayName;
+  const tips = [
+    'Open a shared event and set My event status to keep its deadlines in your personal tracker.',
+    'Click a calendar date to see its events, then use Add event to create a record for that day.',
+    'Open Lab members to see each person’s shared work, research progress and achievements.',
+    'If you delete a record by mistake, open Bin and choose Restore.',
+    'Use the theme menu to choose Light, Dark or System. Your browser remembers your choice.',
+  ];
+  const contextual = {calendar:1,members:2,bin:3};
+  let tip = contextual[route] || 0;
+  const next = memberDeadlines().find(deadline => validDate(deadline.date) && days(deadline.date) >= 0 &&
+    !['Completed','Archived'].includes(deadline.status));
   const dialog = document.createElement('dialog');
   dialog.className = 'mascot-dialog';
   dialog.setAttribute('aria-labelledby','mascotGuideTitle');
-  dialog.innerHTML = '<div class="modal"><div class="modal-head"><div><h2 id="mascotGuideTitle">TROG Guide</h2>' +
-    '<p class="muted">Your academic workspace companion</p></div><button type="button" class="icon" aria-label="Close guide">×</button></div>' +
-    '<p>You are viewing ' + esc($('#pageTitle').textContent) + '.</p><nav class="mascot-shortcuts" aria-label="Guide shortcuts">' +
-    '<a class="secondary" href="#calendar">Open calendar</a><a class="secondary" href="#deadlines">View my deadlines</a>' +
-    '<a class="secondary" href="#members">Browse lab portfolios</a></nav>' +
-    '<p class="muted">Track a shared event by opening its details and setting My event status.</p>' +
-    '<div class="modal-footer"><button type="button" class="secondary" data-hide-mascot>Hide mascot</button></div></div>';
+  dialog.innerHTML = '<div class="modal"><div class="modal-head"><h2 id="mascotGuideTitle">TROG Guide</h2>' +
+    '<button type="button" class="icon" aria-label="Close guide">×</button></div>' +
+    '<div class="mascot-welcome"><div class="mascot-character-badge">' + owlMarkup + '</div><div><h3>' +
+    esc(name ? 'Hello, ' + name + '!' : 'Hello!') + '</h3><p>What would you like to work on?</p></div></div>' +
+    '<section class="mascot-tip"><p data-guide-tip role="status"></p><button type="button" class="secondary" data-next-tip>Another tip</button></section>' +
+    '<section class="mascot-next"><h3>Your next deadline</h3>' +
+    (next ? '<p><strong>' + esc(next.event.title) + '</strong></p><p class="muted">' + esc(next.type) + ' · ' + esc(fmt(next.date)) +
+      '</p><button type="button" class="secondary" data-next-deadline>Open deadline</button>' :
+      '<p class="muted">No upcoming deadlines in your tracker. Add an event or target a shared event to get started.</p>') + '</section>' +
+    '<nav class="mascot-shortcuts" aria-label="Guide shortcuts"><a class="secondary" href="#calendar">Open calendar</a>' +
+    '<a class="secondary" href="#deadlines">View my deadlines</a><a class="secondary" href="#members">Browse lab portfolios</a></nav>' +
+    '<div class="mascot-friendly"><button type="button" class="secondary" data-encourage>A little encouragement</button><p role="status" data-encouragement></p></div>' +
+    '<div class="modal-footer"><button type="button" class="secondary" data-hide-mascot>Minimize to Help icon</button></div>' +
+    '<p class="muted">The ? icon stays here in the header. Click it to bring me back.</p></div>';
+  const tipText = dialog.querySelector('[data-guide-tip]');
+  tipText.textContent = tips[tip];
+  dialog.querySelector('[data-next-tip]').onclick = () => { tip = (tip+1) % tips.length; tipText.textContent = tips[tip]; };
+  const encouragement = ['You can work on one task at a time.','Your draft can improve with each revision.','It is okay to pause and return with a clearer plan.'];
+  let encouragementIndex = 0;
+  dialog.querySelector('[data-encourage]').onclick = () => {
+    dialog.querySelector('[data-encouragement]').textContent = encouragement[encouragementIndex++ % encouragement.length];
+  };
+  const nextButton = dialog.querySelector('[data-next-deadline]');
+  if (nextButton) nextButton.onclick = () => { dialog.close(); (next.shared ? showSharedDetails : detail)(next.event); };
   dialog.querySelector('.icon').onclick = () => dialog.close();
   dialog.querySelectorAll('a').forEach(link => link.onclick = () => dialog.close());
   dialog.querySelector('[data-hide-mascot]').onclick = () => {
     setMascotEnabled(false);
     dialog.close();
-    $('#quickAdd').focus();
+    mascotButton.focus();
   };
   dialog.addEventListener('close',()=>dialog.remove(),{once:true});
   document.body.append(dialog);
@@ -3031,7 +3067,7 @@ privacyPage = () => {
   section.className = 'panel mascot-preference';
   section.innerHTML = '<h2>Workspace companion</h2><label><input type="checkbox" id="showMascot">Show TROG Guide mascot in the header</label>';
   const control = section.querySelector('input');
-  control.checked = !mascotButton.hidden;
+  control.checked = !mascotButton.classList.contains('mascot-minimized');
   control.onchange = () => setMascotEnabled(control.checked);
   view.append(section);
 };

@@ -569,3 +569,18 @@ body.dark .calendar-swatch:is([data-tone="urgent"],[data-tone="deadline"],[data-
 @media(min-width:851px) and (pointer:fine) { .trog-mascot { width:36px; height:36px; padding:2px; } .owl-character { transform:scale(.85); } .trog-mascot:hover .owl-character { transform:scale(.85) rotate(-6deg); } }
 @media(prefers-reduced-motion:reduce) { .trog-mascot:hover .owl-character { transform:none; } }
 @media print { .trog-mascot { display:none; } }
+
+.mascot-help-mark { display:none; font-size:1.25rem; font-weight:700; color:var(--text); }
+.mascot-minimized .owl-character { display:none; }
+.mascot-minimized .mascot-help-mark { display:block; }
+.mascot-welcome { display:flex; align-items:center; gap:1rem; margin:1rem 0; }
+.mascot-character-badge { display:grid; place-items:center; width:68px; min-width:68px; height:72px; background:var(--soft); border-radius:20px; }
+.mascot-character-badge .owl-character { transform:scale(1.7); }
+.owl-wing { position:absolute; width:8px; height:17px; top:14px; right:-5px; border-radius:5px; background:#a66b39; border:1px solid #66391d; transform-origin:top center; }
+.trog-mascot:hover .owl-wing,.mascot-character-badge:hover .owl-wing { transform:rotate(-35deg); }
+.mascot-tip,.mascot-next { border:1px solid var(--line); background:var(--soft); padding:.85rem; border-radius:.65rem; margin:.75rem 0; }
+.mascot-tip p,.mascot-next p { margin-bottom:.65rem; }
+.mascot-next h3 { font-size:1rem; margin-bottom:.5rem; }
+.mascot-dialog p,.mascot-dialog strong { overflow-wrap:anywhere; }
+.mascot-friendly p:not(:empty) { margin-top:.6rem; }
+@media(prefers-reduced-motion:reduce) { .trog-mascot:hover .owl-wing,.mascot-character-badge:hover .owl-wing { transform:none; } }

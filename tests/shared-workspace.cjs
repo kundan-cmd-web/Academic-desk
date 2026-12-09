@@ -89,6 +89,13 @@ module.exports = async function checkSharedWorkspace(browser,origin) {
     await owner.locator('#nav a[href="#lab"]').click();
 
     await owner.locator('[data-lab-filter="week"] strong').getByText('1',{exact:true}).waitFor();
+    await member.locator('#trogMascot').click();
+    const mascotGuide = member.getByRole('dialog',{name:'TROG Guide',exact:true});
+    await mascotGuide.getByText('Hello, Test member!',{exact:true}).waitFor();
+    await mascotGuide.locator('.mascot-next').getByText('Research grant test',{exact:true}).waitFor();
+    await mascotGuide.getByRole('button',{name:'Open deadline',exact:true}).click();
+    await member.locator('#detailDialog[open]').waitFor();
+    await member.keyboard.press('Escape');
     await member.evaluate(() => localStorage.setItem('academic-desk-gemini-key','legacy-test-key'));
     await member.locator('#nav a[href="#calendar"]').click();
     await member.getByText('More actions',{exact:true}).click();
