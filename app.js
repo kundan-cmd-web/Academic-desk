@@ -2323,11 +2323,11 @@ function calendarEntriesByDate() {
 }
 
 const calendarLegendItems = [
-  ['event', 'Blue: event dates'],
+  ['event', 'Blue: events'],
   ['past', 'Purple: deadline passed'],
-  ['urgent', 'Red: due today through 3 days ahead'],
-  ['deadline', 'Pink: deadlines more than 3 days away'],
-  ['finished', 'Grey: deadlines marked complete or archived'],
+  ['urgent', 'Red: due in 0–3 days'],
+  ['deadline', 'Pink: due in 4+ days'],
+  ['finished', 'Grey: complete / archived'],
   ['today', 'Outline: today'],
 ];
 
