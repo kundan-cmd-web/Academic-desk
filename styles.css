@@ -382,3 +382,13 @@ body.dark .portfolio-header { background:#174d88; border-inline-start:4px solid 
 body.dark .member-status-card h4 { background:#293f66; color:#f1f6ff; border-bottom:2px solid #75bfff; }
 body.dark .member-achievements .section-head { border-inline-start:4px solid #3de1ad; }
 body.dark #labMemberProfile .member-profile-events h3 { border-inline-start:4px solid #75bfff; }
+
+#personalBin { border-top:3px solid #2563a8; }
+#sharedBin { border-top:3px solid #8b5cb5; }
+.bin-panel > h2 { padding:.7rem .85rem; border-radius:.5rem; }
+#personalBin > h2 { background:#e3edfa; color:#193d68; border-inline-start:4px solid #2563a8; }
+#sharedBin > h2 { background:#eee8f8; color:#50376d; border-inline-start:4px solid #8b5cb5; }
+body.dark #personalBin { border-top-color:#75bfff; }
+body.dark #sharedBin { border-top-color:#d5a1ff; }
+body.dark #personalBin > h2 { background:#123e78; color:#f0f7ff; border-inline-start-color:#75bfff; }
+body.dark #sharedBin > h2 { background:#512977; color:#faf0ff; border-inline-start-color:#d5a1ff; }
