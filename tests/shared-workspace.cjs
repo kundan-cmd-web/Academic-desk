@@ -218,6 +218,13 @@ module.exports = async function checkSharedWorkspace(browser,origin) {
     assert.equal(await profile.getByRole('heading',{name:'Application Submitted (1)',exact:true}).count(),0);
     await profile.getByRole('button',{name:'Two-session test'}).click();
     await owner.locator('#detailDialog[open]').waitFor();
+    await owner.locator('#detailDialog .modal').click({position:{x:10,y:10}});
+    assert.equal(await owner.locator('#detailDialog').evaluate(dialog=>dialog.open),true);
+    await owner.mouse.click(1,1);
+    await owner.locator('#detailDialog[open]').waitFor({state:'hidden'});
+    await profile.getByRole('button',{name:'Two-session test'}).click();
+    await owner.locator('#detailDialog[open]').waitFor();
+
     await owner.keyboard.press('Escape');
     for (let i=0;i<2;i++) {
       const ratios = await measureContrast('#labMemberProfile h2,#labMemberProfile h3,#labMemberProfile h4,#labMemberProfile .text-button');

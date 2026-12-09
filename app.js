@@ -550,6 +550,24 @@ function toggleTheme() {
   localStorage.setItem('academic-desk-theme', theme);
 }
 function updateConnectionOnline(){let on=navigator.onLine;$('#connection').textContent=on?'Online · local data saved':'Offline · local data saved';$('#connection').className='connection '+(on?'online':'offline');$('#syncText').textContent=on?'Online. Cloud sync needs a configured server.':'Offline mode. All core tools stay available.'}
+// Require both ends of a pointer gesture to be on the backdrop.
+let backdropDialog;
+function outsideDialog(event, dialog) {
+  const box = dialog.getBoundingClientRect();
+  return event.target === dialog && (event.clientX < box.left || event.clientX > box.right ||
+    event.clientY < box.top || event.clientY > box.bottom);
+}
+document.addEventListener('pointerdown', event => {
+  backdropDialog = event.target instanceof HTMLDialogElement && outsideDialog(event,event.target) ? event.target : null;
+}, true);
+document.addEventListener('click', event => {
+  const dialog = backdropDialog;
+  backdropDialog = null;
+  if (!dialog?.open || !outsideDialog(event,dialog)) return;
+  // Respect the same cancellation guards used during saving and scanning.
+  if (dialog.dispatchEvent(new Event('cancel',{cancelable:true}))) dialog.close();
+}, true);
+
 function bind(){
   $('#skipContent').onclick = () => $('#pageTitle').focus();
   window.addEventListener('hashchange',()=>{route=workspaceRoute();render()});window.addEventListener('online',()=>{updateConnection();scheduleCloudSync()});window.addEventListener('offline',updateConnection);$('#quickAdd').onclick=()=>openEvent();$('#themeToggle').onclick=toggleTheme;$('#menuButton').onclick=()=>$('.sidebar').classList.toggle('open');$('#globalSearch').oninput = event => {
