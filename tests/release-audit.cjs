@@ -219,19 +219,24 @@ async function main() {
     console.log('PASS event pagination, final page and search across all pages');
     await page.locator('#globalSearch').fill('');
     await page.setViewportSize({width:1440,height:900});
+    assert.equal(await page.locator('#eventListOrder option:not([disabled])').count(),2);
     for (const field of ['title','type','location','deadlineDate','actions']) {
       const header = page.locator('[data-sort-column="'+field+'"]');
       await header.click();
-      assert.equal(await page.locator('#eventListOrder').inputValue(),field+'-asc');
+      assert.equal(await page.locator('#eventListOrder').inputValue(),'');
       assert.equal(await header.locator('..').getAttribute('aria-sort'),'ascending');
       if (field === 'title') {
         const labels = await page.locator('#eventRows .event-open b').allTextContents();
         assert.deepEqual(labels,[...labels].sort(new Intl.Collator(undefined,{numeric:true,sensitivity:'base'}).compare));
       }
       await header.press('Enter');
-      assert.equal(await page.locator('#eventListOrder').inputValue(),field+'-desc');
+      assert.equal(await page.locator('#eventListOrder').inputValue(),'');
       assert.equal(await header.locator('..').getAttribute('aria-sort'),'descending');
     }
+    await page.setViewportSize({width:390,height:900});
+    await page.locator('#eventListOrder option[value="actions-desc"]').waitFor({state:'attached'});
+    assert.equal(await page.locator('#eventListOrder option').count(),12);
+    assert.equal(await page.locator('#eventListOrder').inputValue(),'actions-desc');
     console.log('PASS five sortable column headers, keyboard direction toggle and dropdown synchronization');
 
     await go('deadlines');

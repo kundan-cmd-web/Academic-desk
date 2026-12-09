@@ -163,6 +163,8 @@ function eventListRows(match) {
   });
 }
 let refreshEventList;
+const eventTableMobile = matchMedia('(max-width:850px)');
+eventTableMobile.addEventListener('change',() => { if (eventListRoutes.has(route)) refreshEventList?.(); });
 const attendanceLabel = value => value === 'Offline' ? 'In person' : value;
 function eventList(fn=()=>true){view.innerHTML=`<div class="toolbar event-list-tools"><select id="modeFilter" aria-label="Filter by mode"><option value="">All modes</option><option>Online</option><option value="Offline">In person</option><option>Hybrid</option></select><select id="scopeFilter" aria-label="Filter by scope"><option value="">National and international</option><option>National</option><option>International</option></select><label>Sort by<select id="eventListOrder"><option value="eventDate-asc">Event date · earliest first</option><option value="eventDate-desc">Event date · latest first</option><option value="title-asc">Event title · A–Z</option><option value="title-desc">Event title · Z–A</option><option value="type-asc">Type · A–Z</option><option value="type-desc">Type · Z–A</option><option value="location-asc">Location · A–Z</option><option value="location-desc">Location · Z–A</option><option value="deadlineDate-asc">Next deadline · soonest first</option><option value="deadlineDate-desc">Next deadline · latest first</option><option value="actions-asc">Actions · personal first</option><option value="actions-desc">Actions · shared first</option></select></label><button class="secondary" id="mergeEvents" ${events.length<2?'disabled':''}>Merge personal events</button><button class="secondary" id="listReset">Clear filters</button></div><p id="eventCount" class="muted" role="status"></p><section class="panel table-wrap"><table class="table event-table" role="table" aria-label="Personal and shared lab events"><thead role="rowgroup"><tr role="row"><th role="columnheader" aria-sort="none"><button type="button" class="event-column-sort" data-sort-column="title">Event <span aria-hidden="true">↕</span></button></th><th role="columnheader" aria-sort="none"><button type="button" class="event-column-sort" data-sort-column="type">Type <span aria-hidden="true">↕</span></button></th><th role="columnheader" aria-sort="none"><button type="button" class="event-column-sort" data-sort-column="location">Location <span aria-hidden="true">↕</span></button></th><th role="columnheader" aria-sort="none"><button type="button" class="event-column-sort" data-sort-column="deadlineDate">Next deadline <span aria-hidden="true">↕</span></button></th><th role="columnheader" aria-sort="none"><button type="button" class="event-column-sort" data-sort-column="actions">Actions <span aria-hidden="true">↕</span></button></th></tr></thead><tbody id="eventRows" role="rowgroup"></tbody></table></section><div class="toolbar" id="eventPages" role="group" aria-label="Event list pages" hidden><button class="secondary" id="previousEvents">Previous page</button><button class="secondary" id="nextEvents">Next page</button></div>`;
   view.querySelectorAll('[data-sort-column]').forEach(button => button.onclick = () => {
@@ -172,13 +174,24 @@ function eventList(fn=()=>true){view.innerHTML=`<div class="toolbar event-list-t
   });
   $('#mergeEvents').onclick = openPersonalEventMerge;
   const mode = $('#modeFilter'), scope = $('#scopeFilter');
+  const sortChoices = [...$('#eventListOrder').options].map(option => ({value:option.value,label:option.textContent}));
   const pageSize = 50;
   let page = 0;
   const draw = () => {
     const [activeField,direction] = eventListOrder.split('-');
-    $('#eventListOrder').value = eventListOrder;
+    const mobile = eventTableMobile.matches;
+    const dropdown = $('#eventListOrder');
+    const choices = mobile ? sortChoices : sortChoices.filter(choice => choice.value.startsWith('eventDate-'));
+    const options = choices.map(choice => new Option(choice.label,choice.value));
+    if (!mobile) options.unshift(new Option('Choose event date order','',false,false));
+    dropdown.replaceChildren(...options);
+    if (!mobile) dropdown.options[0].disabled = true;
+    dropdown.value = choices.some(choice => choice.value === eventListOrder) ? eventListOrder : '';
+    dropdown.parentElement.firstChild.textContent = mobile ? 'Sort by' : 'Event date';
+
     view.querySelectorAll('[data-sort-column]').forEach(button => {
       const selected = button.dataset.sortColumn === activeField;
+      button.tabIndex = mobile ? -1 : 0;
       button.closest('th').setAttribute('aria-sort',selected ? direction === 'asc' ? 'ascending' : 'descending' : 'none');
       button.querySelector('span').textContent = selected ? direction === 'asc' ? '↑' : '↓' : '↕';
       button.title = button.dataset.sortColumn === 'actions' ? 'Sort personal and shared actions' : 'Sort by ' + button.textContent.replace(/[↕↑↓]/g,'').trim();
