@@ -2987,6 +2987,54 @@ document.addEventListener('click', event => {
     if (record) showSharedDetails(record);
   }
 });
+const mascotPreference = 'trog-desk-mascot';
+const mascotButton = document.createElement('button');
+mascotButton.id = 'trogMascot';
+mascotButton.type = 'button';
+mascotButton.className = 'trog-mascot';
+mascotButton.setAttribute('aria-label','Open TROG Guide');
+mascotButton.setAttribute('aria-haspopup','dialog');
+mascotButton.title = 'TROG Guide';
+mascotButton.innerHTML = '<span class="owl-character" aria-hidden="true"><span class="owl-eye"></span><span class="owl-eye"></span><span class="owl-beak"></span><span class="owl-book"></span></span>';
+function setMascotEnabled(enabled) {
+  localStorage.setItem(mascotPreference, enabled ? 'shown' : 'hidden');
+  mascotButton.hidden = !enabled;
+}
+mascotButton.hidden = localStorage.getItem(mascotPreference) === 'hidden';
+document.querySelector('.top-actions').insertBefore(mascotButton,$('#quickAdd'));
+mascotButton.onclick = () => {
+  const dialog = document.createElement('dialog');
+  dialog.className = 'mascot-dialog';
+  dialog.setAttribute('aria-labelledby','mascotGuideTitle');
+  dialog.innerHTML = '<div class="modal"><div class="modal-head"><div><h2 id="mascotGuideTitle">TROG Guide</h2>' +
+    '<p class="muted">Your academic workspace companion</p></div><button type="button" class="icon" aria-label="Close guide">×</button></div>' +
+    '<p>You are viewing ' + esc($('#pageTitle').textContent) + '.</p><nav class="mascot-shortcuts" aria-label="Guide shortcuts">' +
+    '<a class="secondary" href="#calendar">Open calendar</a><a class="secondary" href="#deadlines">View my deadlines</a>' +
+    '<a class="secondary" href="#members">Browse lab portfolios</a></nav>' +
+    '<p class="muted">Track a shared event by opening its details and setting My event status.</p>' +
+    '<div class="modal-footer"><button type="button" class="secondary" data-hide-mascot>Hide mascot</button></div></div>';
+  dialog.querySelector('.icon').onclick = () => dialog.close();
+  dialog.querySelectorAll('a').forEach(link => link.onclick = () => dialog.close());
+  dialog.querySelector('[data-hide-mascot]').onclick = () => {
+    setMascotEnabled(false);
+    dialog.close();
+    $('#quickAdd').focus();
+  };
+  dialog.addEventListener('close',()=>dialog.remove(),{once:true});
+  document.body.append(dialog);
+  dialog.showModal();
+};
+const privacyWithMascot = privacyPage;
+privacyPage = () => {
+  privacyWithMascot();
+  const section = document.createElement('section');
+  section.className = 'panel mascot-preference';
+  section.innerHTML = '<h2>Workspace companion</h2><label><input type="checkbox" id="showMascot">Show TROG Guide mascot in the header</label>';
+  const control = section.querySelector('input');
+  control.checked = !mascotButton.hidden;
+  control.onchange = () => setMascotEnabled(control.checked);
+  view.append(section);
+};
 init().catch(() => {
   view.innerHTML = '<section class="panel"><h2>Personal storage is unavailable</h2><p>Allow site storage in this browser and reopen TROG Desk.</p><button id="retryStorage" class="secondary">Retry</button></section>';
   $('#retryStorage').onclick = () => location.reload();

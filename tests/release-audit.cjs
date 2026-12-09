@@ -273,6 +273,18 @@ async function main() {
     assert.equal(await page.locator('#calendarDayDetails h2').evaluate(e=>e===document.activeElement),true);
     assert.equal(await page.locator('#eventDialog').evaluate(e=>e.open),false);
     console.log('PASS draft recovery after reload, discard, year keyboard navigation and date selection focus');
+    await page.getByRole('button',{name:'Open TROG Guide',exact:true}).click();
+    const guide = page.getByRole('dialog',{name:'TROG Guide',exact:true});
+    await guide.getByRole('link',{name:'View my deadlines',exact:true}).waitFor();
+    await guide.getByRole('button',{name:'Hide mascot',exact:true}).click();
+    assert.equal(await page.locator('#trogMascot').isVisible(),false);
+    await page.reload();
+    assert.equal(await page.locator('#trogMascot').isVisible(),false);
+    await go('privacy');
+    await page.getByLabel('Show TROG Guide mascot in the header',{exact:true}).check();
+    await page.getByRole('button',{name:'Open TROG Guide',exact:true}).click();
+    await page.getByRole('button',{name:'Close guide',exact:true}).click();
+    console.log('PASS mascot guide, persisted hide preference and re-enable control');
     await require('./shared-workspace.cjs')(browser,origin);
     console.log('PASS atomic JSON validation, backup round trip, local erase, reconnect and provider failure recovery');
   } finally { try { if (browser) await browser.close(); } finally { server.kill(); } }
