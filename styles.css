@@ -534,3 +534,13 @@ body.dark .member-achievements li { border-color:#33785d; border-inline-start-co
   .calendar-legend li { white-space:nowrap; align-items:center; }
 }
 .calendar-legend > li > .calendar-swatch { margin-top:0; }
+
+/* Distinct deadline hues shared by dark calendar entries and their legend. */
+body.dark [data-tone="urgent"] { --cal-fill:#482323; --cal-ink:#ffe1e1; --cal-mark:#ff6b6b; }
+body.dark [data-tone="deadline"] { --cal-fill:#402139; --cal-ink:#ffe0f4; --cal-mark:#f472d0; }
+body.dark [data-tone="past"] { --cal-fill:#35234b; --cal-ink:#eedfff; --cal-mark:#b785ff; }
+body.dark [data-tone="finished"] { --cal-fill:#30343a; --cal-ink:#eeeeee; --cal-mark:#b3b3b3; }
+body.dark .calendar-swatch:is([data-tone="urgent"],[data-tone="deadline"],[data-tone="past"],[data-tone="finished"]) {
+  background:var(--cal-mark);
+  border-color:var(--cal-mark);
+}
