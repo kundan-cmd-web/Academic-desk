@@ -1353,14 +1353,14 @@ function paintLab() {
   const setup = labState.syncError ? '<p role="status">' + esc(labState.syncError) + '</p>' : '';
   const utilities = '<div class="archive-toolbar" role="group" aria-label="Event collections"><button class="secondary" data-lab-filter="all">All shared events</button><button id="openLabArchive" class="secondary" aria-haspopup="dialog">Archived</button></div>';
   const overview = labDashboardOverview();
-  const [calendarPanel, ...sidePanels] = labSections.map(section => labCard(
+  const [calendarPanel, reminderPanel, announcementPanel, activityPanel] = labSections.map(section => labCard(
     section.title,
     section.type === 'event' ? overview.calendar : labPreview(labState[section.records], section.id, record => labRecordRow(record, section.type), section.empty),
     '<button id="' + section.actionId + '" class="secondary">' + section.action + '</button>',
     section.id
   ));
-  const panels = calendarPanel + '<div class="lab-side-panels">' + sidePanels.join('') + '</div>';
-  view.innerHTML = hero + '<div class="lab-dashboard-tools">' + shortcuts + utilities + '</div>' + overview.cards + setup + '<div class="lab-grid">' + panels + '</div>' + renderLabAdministration();
+  const panels = calendarPanel + '<div class="lab-side-panels">' + reminderPanel + activityPanel + '</div>';
+  view.innerHTML = hero + '<div class="lab-grid lab-announcement-banner">' + announcementPanel + '</div><div class="lab-dashboard-tools">' + shortcuts + utilities + '</div>' + overview.cards + setup + '<div class="lab-grid">' + panels + '</div>' + renderLabAdministration();
   for (const details of view.querySelectorAll('[data-lab-disclosure]')) {
     details.ontoggle = () => {
       if (!details.isConnected || !details.open || details.children.length > 1) return;

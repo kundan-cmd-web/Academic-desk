@@ -134,7 +134,7 @@ module.exports = async function checkSharedWorkspace(browser,origin) {
         return {id:panel.id,x,top,bottom,height};
       }));
     const before = await panelRects();
-    assert.deepEqual(before.map(p => p.id),['lab-upcoming-reminders','lab-announcements','lab-research-activity']);
+    assert.deepEqual(before.map(p => p.id),['lab-upcoming-reminders','lab-research-activity']);
     const calendarRect = await owner.locator('#lab-common-calendar').boundingBox();
     assert.ok(before[0].x > calendarRect.x + calendarRect.width);
     assert.equal(before[0].top,calendarRect.y);
@@ -145,8 +145,8 @@ module.exports = async function checkSharedWorkspace(browser,origin) {
     assert.equal(await notices.locator('.lab-item').count(),6);
     assert.equal(await expand.evaluate(el => document.activeElement === el),true);
     const after = await panelRects();
-    assert.ok(after[1].height > before[1].height);
-    assert.equal(after[2].top - after[1].bottom,16);
+    assert.equal(after[1].top - after[0].bottom,16);
+    assert.equal(await owner.locator('.lab-announcement-banner > #lab-announcements').count(),1);
     assert.equal(after[0].height,before[0].height);
     await member.locator('#addLabEvent').click();
     const form = member.getByRole('dialog',{name:'Add shared event'});

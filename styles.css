@@ -417,3 +417,9 @@ body.dark .event-nav-categories { background:#17263f; border-color:#7896bc; bord
 .member-achievements > .muted { padding:.75rem 1rem; }
 body.dark .member-achievements { background:#162d25; border-color:#33785d; }
 body.dark .member-achievements li { border-color:#33785d; border-inline-start-color:#3de1ad; }
+
+.lab-grid.lab-announcement-banner { grid-template-columns:minmax(0,1fr); margin-bottom:1rem; }
+.lab-announcement-banner .lab-panel { padding:1rem; }
+.lab-announcement-banner .lab-panel > .section-head { margin-bottom:.5rem; }
+.lab-announcement-banner .lab-item { padding-block:.65rem; }
+.lab-announcement-banner .lab-item-content { min-width:0; overflow-wrap:anywhere; }
