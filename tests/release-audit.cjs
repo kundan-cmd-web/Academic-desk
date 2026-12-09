@@ -219,6 +219,7 @@ async function main() {
     console.log('PASS event pagination, final page and search across all pages');
     await page.locator('#globalSearch').fill('');
     await page.setViewportSize({width:1440,height:900});
+    await page.waitForFunction(()=>document.querySelectorAll('#eventListOrder option:not([disabled])').length===2);
     assert.equal(await page.locator('#eventListOrder option:not([disabled])').count(),2);
     for (const field of ['title','type','location','deadlineDate','actions']) {
       const header = page.locator('[data-sort-column="'+field+'"]');
@@ -276,6 +277,9 @@ async function main() {
     await page.getByRole('button',{name:'Open TROG Guide',exact:true}).click();
     const guide = page.getByRole('dialog',{name:'TROG Guide',exact:true});
     await guide.getByRole('link',{name:'View my deadlines',exact:true}).waitFor();
+    assert.equal(await guide.locator('.trog-character').getAttribute('viewBox'),'0 0 80 88');
+    assert.equal(await guide.locator('.owl-character').count(),0);
+
     const firstTip = await guide.locator('[data-guide-tip]').innerText();
     await guide.getByRole('button',{name:'Another tip',exact:true}).click();
     assert.notEqual(await guide.locator('[data-guide-tip]').innerText(),firstTip);
@@ -293,6 +297,15 @@ async function main() {
     await page.getByLabel('Show TROG Guide mascot in the header',{exact:true}).check();
     await page.getByRole('button',{name:'Open TROG Guide',exact:true}).click();
     await page.getByRole('button',{name:'Close guide',exact:true}).click();
+    await page.setViewportSize({width:1440,height:900});
+    await context.setOffline(true);
+    await page.locator('#connection .trog-offline').waitFor();
+    assert.match(await page.locator('#connection').innerText(),/Offline/);
+    await context.setOffline(false);
+    await page.locator('#connection .trog-ready').waitFor();
+    await page.getByRole('button',{name:'Restore personal backup',exact:true}).click();
+    await page.locator('#importDialog .trog-backup-hint .trog-offline').waitFor();
+    await page.keyboard.press('Escape');
     console.log('PASS mascot guide, persisted hide preference and re-enable control');
     await require('./shared-workspace.cjs')(browser,origin);
     console.log('PASS atomic JSON validation, backup round trip, local erase, reconnect and provider failure recovery');

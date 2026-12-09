@@ -725,7 +725,7 @@ async function syncPersonalBackup(mode, silent) {
 }
 function backup(){return backupOnline()}
 function settings(){settingsOnline();let connect=$('#connectDrive');if(connect)connect.onclick=()=>mergedGoogleSync('sync')}
-function updateConnection(){let online=navigator.onLine;$('#connection').textContent=online?'Online':'Offline';$('#connection').className='connection '+(online?'online':'offline');$('#syncText').textContent=online?'Personal events stay on this device unless shared or synced.':'Offline mode. All core tools stay available locally.'}
+function updateConnection(){let online=navigator.onLine;$('#connection').innerHTML='<span class="trog-connection-mark">'+trogMarkup(online?'ready':'offline')+'</span><span>'+(online?'Online':'Offline · local workspace')+'</span>';$('#connection').className='connection '+(online?'online':'offline');$('#syncText').textContent=online?'Personal events stay on this device unless shared or synced.':'Offline mode. All core tools stay available locally.'}
 let baseSubmissionList = submissionList;
 submissionList = () => {
   baseSubmissionList();
@@ -1378,7 +1378,9 @@ function renderLabOverviewRow(row) {
   return '<button type="button" class="lab-overview-row' + (tone ? ' deadline-gradient-row' : '') +
     '" data-lab-record="' + esc(event.id) + '"' +
     (tone ? ' style="--deadline-hue:' + hue + '"' : '') + '><span class="lab-overview-text"><b>' + esc(title) +
-    '</b><small>' + esc(description) + '</small>' + (eventDate ? '<small>' + esc(eventDate) + '</small>' : '') +
+    '</b>' + (event.priority === 'High' && row.submissions?.some(item => days(item.date) >= 0 && days(item.date) <= 2 && !['Completed','Archived'].includes(item.status)) ?
+      '<span class="trog-urgent-mark" role="img" aria-label="High priority deadline within 2 days">' + trogMarkup('focused') + '</span>' : '') +
+    '<small>' + esc(description) + '</small>' + (eventDate ? '<small>' + esc(eventDate) + '</small>' : '') +
     dashboardMemberTags(event) + (row.submissions || []).map(item => '<span class="lab-submission-line"><span>' + esc(item.type) +
       ' · ' + fmt(item.date) + '</span><span class="deadline countdown-' + deadlineClass(item) + '">' +
       deadlineLabel(item) + '</span></span>').join('') + '</span></button>';
@@ -1460,6 +1462,9 @@ function paintLab() {
   const setup = labState.syncError ? '<p role="status">' + esc(labState.syncError) + '</p>' : '';
   const utilities = '<div class="archive-toolbar" role="group" aria-label="Event collections"><button class="secondary" data-lab-filter="all">All shared events</button><button id="openLabArchive" class="secondary" aria-haspopup="dialog">Archived</button></div>';
   const overview = labDashboardOverview();
+  const welcome = !labState.events.length ? '<section class="panel trog-empty-workspace"><span class="trog-empty-mark">' + trogMarkup() +
+    '</span><div><h2>Start your lab calendar</h2><p class="muted">Add your first CFP, conference or funding opportunity.</p>' +
+    '<button type="button" class="secondary" data-first-lab-event>+ Add shared event</button></div></section>' : '';
   const [calendarPanel, reminderPanel, announcementPanel, activityPanel] = labSections.map(section => labCard(
     section.title,
     section.type === 'event' ? overview.calendar : labPreview(labState[section.records], section.id, record => labRecordRow(record, section.type), section.empty),
@@ -1467,7 +1472,7 @@ function paintLab() {
     section.id
   ));
   const panels = calendarPanel + '<div class="lab-side-panels">' + reminderPanel + activityPanel + '</div>';
-  view.innerHTML = hero + '<div class="lab-dashboard-tools">' + shortcuts + utilities + '</div>' + overview.cards + setup + '<div class="lab-grid">' + panels + '</div>' + renderLabAdministration();
+  view.innerHTML = hero + welcome + '<div class="lab-dashboard-tools">' + shortcuts + utilities + '</div>' + overview.cards + setup + '<div class="lab-grid">' + panels + '</div>' + renderLabAdministration();
   for (const details of view.querySelectorAll('[data-lab-disclosure]')) {
     details.ontoggle = () => {
       if (!details.isConnected || !details.open || details.children.length > 1) return;
@@ -1477,6 +1482,8 @@ function paintLab() {
     };
   }
   bindLabControls();
+  const firstEvent = view.querySelector('[data-first-lab-event]');
+  if (firstEvent) firstEvent.onclick = () => openLabForm(labSections[0]);
   for (const button of view.querySelectorAll('#saveLabName,.save-member,.delete-member,.lab-edit,#addLabEvent,#addLabReminder,#addLabAnnouncement,#addLabUpdate')) {
     const action = button.onclick;
     if (action) button.onclick = async event => {
@@ -1739,6 +1746,10 @@ function openEventSourceImport(supplement = false) {
       <button class="primary" type="submit">${supplement ? 'Add to draft' : 'Create draft'}</button>
     </div>
   </form>`;
+  const readingMark = document.createElement('div');
+  readingMark.className = 'trog-reading-mark'; readingMark.hidden = true;
+  readingMark.innerHTML = trogMarkup('reading');
+  dialog.querySelector('[role=status]').before(readingMark);
   const form = dialog.querySelector('form');
   const input = form.elements.namedItem('source');
   const image = form.elements.namedItem('image');
@@ -1764,6 +1775,7 @@ function openEventSourceImport(supplement = false) {
       if (!uid) throw Error('Sign in to the lab while online to import event details.');
       const key = localStorage.getItem(memberKeyStorage(uid)) || enterGeminiKey(uid);
       if (!key) throw Error('Save your API key under Calendar → Gemini key before importing.');
+      readingMark.hidden = false;
       status.textContent = 'Reading the selected sources and matching deadline dates…';
       const options = eventScanOptions();
       const jobs = [];
@@ -1791,6 +1803,7 @@ function openEventSourceImport(supplement = false) {
       status.textContent = error.message;
     } finally {
       submit.disabled = cancel.disabled = input.disabled = image.disabled = false;
+      readingMark.hidden = true;
     }
   };
   document.body.append(dialog);
@@ -1820,7 +1833,7 @@ async function scanEventImage(file, basicOnly = false) {
     if (!notice) {
       notice = document.createElement('dialog');
       notice.setAttribute('aria-labelledby','scanProgressTitle');
-      notice.innerHTML = '<div class="modal"><h2 id="scanProgressTitle">Scan image</h2><p role="status"></p></div>';
+      notice.innerHTML = '<div class="modal"><div class="trog-reading-mark">' + trogMarkup('reading') + '</div><h2 id="scanProgressTitle">Scan image</h2><p role="status"></p></div>';
       notice.addEventListener('cancel', event => event.preventDefault());
       document.body.append(notice);
       notice.showModal();
@@ -2988,13 +3001,25 @@ document.addEventListener('click', event => {
   }
 });
 const mascotPreference = 'trog-desk-mascot';
-const owlMarkup = '<span class="owl-character" aria-hidden="true"><span class="owl-wing"></span><span class="owl-eye"></span><span class="owl-eye"></span><span class="owl-beak"></span><span class="owl-book"></span></span>';
+function trogMarkup(state = 'ready') {
+  return '<svg class="trog-character trog-' + state + '" viewBox="0 0 80 88" fill="none" aria-hidden="true" focusable="false">' +
+    '<path d="M19 43v20a21 21 0 0 0 42 0V43" stroke="var(--trog-green)" stroke-width="7" stroke-linecap="round"/>' +
+    '<circle cx="40" cy="48" r="23" fill="var(--panel)" stroke="var(--trog-terracotta)" stroke-width="7"/>' +
+    '<path d="m29 48 8 8 15-17" stroke="var(--trog-gold)" stroke-width="6" stroke-linecap="square" stroke-linejoin="miter"/>' +
+    '<path d="m5 17 35-14 35 14-35 14L5 17Z" fill="var(--trog-navy)"/>' +
+    '<path d="M23 24v10c10-5 24-5 34 0V24" fill="var(--trog-navy)" stroke="var(--trog-navy)" stroke-width="3"/>' +
+    '<path d="M67 21v16" stroke="var(--trog-gold)" stroke-width="3"/><path d="m67 33-4 9h8l-4-9Z" fill="var(--trog-gold)"/>' +
+    '<g class="trog-reading-tool" stroke="var(--trog-navy)" stroke-width="3"><circle cx="59" cy="63" r="10" fill="var(--panel)"/><path d="m66 70 9 10"/></g>' +
+    '<g class="trog-offline-tool"><path d="m58 57 13 5v10c0 6-8 11-13 13-5-2-13-7-13-13V62l13-5Z" fill="var(--panel)" stroke="var(--trog-green)" stroke-width="3"/><path d="m51 70 5 5 9-11" stroke="var(--trog-green)" stroke-width="3"/></g>' +
+    '<g class="trog-focused-tool" stroke="var(--trog-terracotta)" stroke-width="3"><circle cx="61" cy="67" r="12" fill="var(--panel)"/><path d="M61 58v9l5 3M56 51h10M61 51v4"/></g></svg>';
+}
+
 const mascotButton = document.createElement('button');
 mascotButton.id = 'trogMascot';
 mascotButton.type = 'button';
 mascotButton.className = 'trog-mascot';
 mascotButton.setAttribute('aria-haspopup','dialog');
-mascotButton.innerHTML = owlMarkup + '<span class="mascot-help-mark" aria-hidden="true">?</span>';
+mascotButton.innerHTML = trogMarkup() + '<span class="mascot-help-mark" aria-hidden="true">?</span>';
 function paintMascotPreference() {
   const minimized = localStorage.getItem(mascotPreference) === 'hidden';
   mascotButton.hidden = false;
@@ -3027,7 +3052,7 @@ mascotButton.onclick = () => {
   dialog.setAttribute('aria-labelledby','mascotGuideTitle');
   dialog.innerHTML = '<div class="modal"><div class="modal-head"><h2 id="mascotGuideTitle">TROG Guide</h2>' +
     '<button type="button" class="icon" aria-label="Close guide">×</button></div>' +
-    '<div class="mascot-welcome"><div class="mascot-character-badge">' + owlMarkup + '</div><div><h3>' +
+    '<div class="mascot-welcome"><div class="mascot-character-badge">' + trogMarkup(next && days(next.date) <= 2 ? 'focused' : 'ready') + '</div><div><h3>' +
     esc(name ? 'Hello, ' + name + '!' : 'Hello!') + '</h3><p>What would you like to work on?</p></div></div>' +
     '<section class="mascot-tip"><p data-guide-tip role="status"></p><button type="button" class="secondary" data-next-tip>Another tip</button></section>' +
     '<section class="mascot-next"><h3>Your next deadline</h3>' +
@@ -3060,6 +3085,10 @@ mascotButton.onclick = () => {
   document.body.append(dialog);
   dialog.showModal();
 };
+const backupCompanion = document.createElement('div');
+backupCompanion.className = 'trog-backup-hint';
+backupCompanion.innerHTML = '<span>' + trogMarkup('offline') + '</span><p class="muted">Use a TROG Desk JSON backup from a source you trust. Review the restore result before continuing.</p>';
+$('#importDialog .modal-head').after(backupCompanion);
 const privacyWithMascot = privacyPage;
 privacyPage = () => {
   privacyWithMascot();
@@ -3072,7 +3101,7 @@ privacyPage = () => {
   view.append(section);
 };
 init().catch(() => {
-  view.innerHTML = '<section class="panel"><h2>Personal storage is unavailable</h2><p>Allow site storage in this browser and reopen TROG Desk.</p><button id="retryStorage" class="secondary">Retry</button></section>';
+  view.innerHTML = '<section class="panel"><span class="trog-empty-mark">' + trogMarkup('offline') + '</span><h2>Personal storage is unavailable</h2><p>Allow site storage in this browser and reopen TROG Desk.</p><button id="retryStorage" class="secondary">Retry</button></section>';
   $('#retryStorage').onclick = () => location.reload();
 });
 
