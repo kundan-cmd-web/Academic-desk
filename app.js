@@ -2202,6 +2202,25 @@ function calendarPeriodMarkup(cursor, first, count, currentDate, dates) {
   return '<section class="panel calendar-panel"><div class="' + (grid ? 'calendar' : 'calendar-single') + '">' + headings + cells + '</div></section>';
 }
 
+let calendarSelectedDate = '';
+function showCalendarDay(iso) {
+  calendarSelectedDate = iso;
+  const panel = $('#calendarDayDetails');
+  if (!panel) return;
+  const entries = calendarEntriesByDate().get(iso) || [];
+  panel.innerHTML = '<div class="section-head"><div><h2>' + esc(fmt(iso)) +
+    '</h2><p class="muted">' + entries.length + ' events and deadlines</p></div>' +
+    '<button class="primary" id="addSelectedCalendarDate">+ Add event</button></div>' +
+    (entries.map(entry => calendarEntryMarkup(entry,true)).join('') || '<p class="muted">No events on this date.</p>');
+  $('#addSelectedCalendarDate').onclick = () => openEvent({startDate:iso});
+  panel.querySelectorAll('[data-calendar-event]').forEach(button => button.onclick = () => {
+    const shared = button.dataset.shared === 'true';
+    const record = (shared ? labState.events : events).find(item => item.id === button.dataset.calendarEvent);
+    if (record) (shared ? showSharedDetails : detail)(record);
+  });
+  view.querySelectorAll('.cal-day[data-date]').forEach(cell => cell.classList.toggle('calendar-selected-date',cell.dataset.date === iso));
+}
+
 function calendar(keepSortOpen = false) {
   const cursor = new Date(calendarCursor);
   const currentDate = dateIso(new Date());
@@ -2248,7 +2267,7 @@ function calendar(keepSortOpen = false) {
     '<button class="secondary" id="exportIcs">Export calendar (.ics)</button>' +
     '<button class="secondary" id="scanCalendar">Scan image</button>' +
     '<button class="secondary" id="calendarGemini" hidden>Gemini key</button>' +
-    '</div></details></div></div>' + calendarLegend() + '<div id="calendarContent"></div>';
+    '</div></details></div></div><label class="calendar-jump">Go to date<input id="calendarJumpDate" type="date" value="' + dateIso(cursor) + '"></label>' + calendarLegend() + '<div id="calendarContent"></div><section class="panel calendar-day-details" id="calendarDayDetails" aria-live="polite"></section>';
 
   const redraw = focusId => { render(); if (focusId) $(focusId)?.focus(); };
   const shift = (offset, focusId) => {
@@ -2256,6 +2275,12 @@ function calendar(keepSortOpen = false) {
     else if (calendarMode === 'month') calendarCursor = new Date(year, monthIndex + offset, 1);
     else calendarCursor = calendarDateAt(cursor, offset * (calendarMode === 'week' ? 7 : calendarMode === 'agenda' ? 30 : 1));
     redraw(focusId);
+  };
+  $('#calendarJumpDate').onchange = event => {
+    if (!validDate(event.target.value)) return;
+    calendarSelectedDate = event.target.value;
+    calendarCursor = new Date(calendarSelectedDate + 'T00:00:00');
+    redraw('#calendarJumpDate');
   };
   $('#calPrev').onclick = () => shift(-1, '#calPrev');
   $('#calNext').onclick = () => shift(1, '#calNext');
@@ -2303,6 +2328,7 @@ function calendar(keepSortOpen = false) {
         redraw('#calendarView');
       });
     } else bindCalendarEntries();
+    showCalendarDay(calendarSelectedDate || dateIso(cursor));
   };
   refreshCalendarEntries();
 }
@@ -2325,7 +2351,9 @@ function bindCalendarEntries() {
   });
   view.querySelectorAll('.cal-day[data-date]').forEach(cell => {
     cell.onclick = event => {
-      if (!event.target.closest('[data-calendar-event]')) openEvent({startDate: cell.dataset.date});
+      if (event.target.closest('[data-calendar-event]')) return;
+      if (event.target.closest('.calendar-date-button')) openEvent({startDate:cell.dataset.date});
+      else showCalendarDay(cell.dataset.date);
     };
     cell.ondragover = event => { event.preventDefault(); event.dataTransfer.dropEffect = 'move'; };
     cell.ondrop = event => {
