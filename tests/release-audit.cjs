@@ -109,9 +109,17 @@ async function main() {
     assert.equal(await page.locator('#menuButton').getAttribute('aria-expanded'),'true');
     await page.keyboard.press('Escape');
     assert.equal(await page.locator('#menuButton').getAttribute('aria-expanded'),'false');
-    await page.locator('#menuButton').click();
     await page.locator('#themeToggle').click();
     assert.equal(await page.locator('body.dark').count(),0);
+    await page.getByLabel('Theme options',{exact:true}).click();
+    await page.locator('[data-theme="system"]').click();
+    assert.equal(await page.evaluate(()=>localStorage.getItem('academic-desk-theme')),null);
+    await page.emulateMedia({colorScheme:'dark'});
+    await page.locator('body.dark').waitFor();
+    await page.getByLabel('Theme options',{exact:true}).click();
+    await page.locator('[data-theme="light"]').click();
+    assert.equal(await page.locator('body.dark').count(),0);
+
     await page.keyboard.press('Escape');
     await page.emulateMedia({reducedMotion:'reduce'});
     await page.evaluate(()=>document.documentElement.style.fontSize='200%');

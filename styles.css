@@ -437,3 +437,12 @@ body.dark .member-achievements li { border-color:#33785d; border-inline-start-co
 #themeToggle { display:grid; place-items:center; width:44px; height:44px; border-radius:50%; background:var(--soft); color:var(--text); border:1px solid var(--line); font-size:1.5rem; }
 #themeToggle:hover { outline:2px solid var(--primary); }
 .announcement-icon { display:grid; place-items:center; min-width:44px; min-height:44px; }
+
+.theme-control { position:relative; display:flex; align-items:center; border:1px solid var(--line); border-radius:999px; background:var(--soft); flex:none; }
+.theme-control #themeToggle { border:0; background:transparent; margin:0; }
+.theme-options > summary { display:grid; place-items:center; min-width:32px; min-height:44px; cursor:pointer; list-style:none; color:var(--text); border-radius:0 999px 999px 0; }
+.theme-options > summary::-webkit-details-marker { display:none; }
+.theme-options-menu { position:absolute; z-index:20; right:0; top:calc(100% + .5rem); padding:.5rem; min-width:160px; background:var(--panel); border:1px solid var(--line); border-radius:.75rem; box-shadow:0 8px 24px #0003; display:grid; gap:.3rem; }
+.theme-options-menu button { color:var(--text); background:var(--soft); min-height:44px; text-align:start; }
+.theme-options-menu button[aria-pressed="true"] { outline:2px solid var(--primary); outline-offset:-2px; font-weight:700; }
+.theme-options > summary:focus-visible { outline:2px solid var(--primary); }

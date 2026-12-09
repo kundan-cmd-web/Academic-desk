@@ -2021,12 +2021,42 @@ announcementIcon.title = 'Lab announcements';
 announcementIcon.innerHTML = '<svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" aria-hidden="true"><path d="M3 10v4h4l12 5V5L7 10H3zM7 14l2 6h3l-2-5M22 9v6"/></svg>';
 announcementIcon.onclick = openAnnouncements;
 document.querySelector('.top-actions').insertBefore(announcementIcon,$('#quickAdd'));
+function chooseTheme(mode) {
+  if (mode === 'system') localStorage.removeItem('academic-desk-theme');
+  else localStorage.setItem('academic-desk-theme',mode);
+  const dark = mode === 'dark' || (mode === 'system' && matchMedia('(prefers-color-scheme: dark)').matches);
+  document.body.classList.toggle('dark',dark);
+  document.documentElement.style.colorScheme = dark ? 'dark' : 'light';
+  updateThemeControl();
+}
+const themeControl = document.createElement('div');
+themeControl.className = 'theme-control';
+themeControl.append($('#themeToggle'));
+themeControl.insertAdjacentHTML('beforeend','<details class="theme-options"><summary aria-label="Theme options" title="Theme options">▾</summary><div class="theme-options-menu" role="group" aria-label="Choose theme"><button type="button" data-theme="light">Light</button><button type="button" data-theme="dark">Dark</button><button type="button" data-theme="system">System</button></div></details>');
+document.querySelector('.top-actions').insertBefore(themeControl,$('#quickAdd'));
+themeControl.querySelectorAll('[data-theme]').forEach(button => button.onclick = () => {
+  chooseTheme(button.dataset.theme);
+  themeControl.querySelector('details').open = false;
+  $('#themeToggle').focus();
+});
+document.addEventListener('click',event => {
+  if (!themeControl.contains(event.target)) themeControl.querySelector('details').open = false;
+});
+themeControl.addEventListener('keydown',event => {
+  if (event.key === 'Escape') {
+    themeControl.querySelector('details').open = false;
+    $('#themeToggle').focus();
+  }
+});
 function updateThemeControl() {
   const control = $('#themeToggle'), dark = document.body.classList.contains('dark');
   control.innerHTML = dark ? '<span aria-hidden="true">☀</span>' : '<span aria-hidden="true">☾</span>';
   control.setAttribute('aria-label',dark ? 'Switch to light theme' : 'Switch to dark theme');
   control.title = control.getAttribute('aria-label');
   control.setAttribute('aria-pressed',String(dark));
+  const mode = localStorage.getItem('academic-desk-theme') || 'system';
+  themeControl.querySelectorAll('[data-theme]').forEach(button =>
+    button.setAttribute('aria-pressed',String(button.dataset.theme === mode)));
 }
 new MutationObserver(updateThemeControl).observe(document.body,{attributes:true,attributeFilter:['class']});
 updateThemeControl();
