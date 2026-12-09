@@ -117,37 +117,18 @@ module.exports = async function checkSharedWorkspace(browser,origin) {
       });
     },selector);
     const contrast = await measureContrast('.lab-section-jump, .lab-grid .section-head h2');
-    assert.equal(contrast.length,8);
+    assert.equal(contrast.length,6);
     assert.ok(Math.min(...contrast)>=4.5);
     console.log('PASS dark dashboard label contrast, minimum '+Math.min(...contrast).toFixed(1)+':1');
 
 
     for (let n = 0; n < 6; n++) records.labAnnouncements[n] = {title:'Lab notice ' + n,authorId:'owner',createdAt:n+1};
     await owner.evaluate(() => dispatchEvent(new Event('labAnnouncements')));
-    const notices = owner.locator('#lab-announcements');
-    const expand = notices.locator('details summary');
-    await expand.waitFor();
-    assert.equal(await notices.locator('.lab-item').count(),3);
-    const panelRects = () => owner.locator('.lab-side-panels > section').evaluateAll(panels =>
-      panels.map(panel => {
-        const {x,top,bottom,height} = panel.getBoundingClientRect();
-        return {id:panel.id,x,top,bottom,height};
-      }));
-    const before = await panelRects();
-    assert.deepEqual(before.map(p => p.id),['lab-upcoming-reminders','lab-research-activity']);
-    const calendarRect = await owner.locator('#lab-common-calendar').boundingBox();
-    assert.ok(before[0].x > calendarRect.x + calendarRect.width);
-    assert.equal(before[0].top,calendarRect.y);
-    assert.equal(before[1].top - before[0].bottom,16);
-    await expand.focus();
-    await expand.press('Enter');
-    await notices.locator('details .lab-item').first().waitFor();
-    assert.equal(await notices.locator('.lab-item').count(),6);
-    assert.equal(await expand.evaluate(el => document.activeElement === el),true);
-    const after = await panelRects();
-    assert.equal(after[1].top - after[0].bottom,16);
-    assert.equal(await owner.locator('.lab-announcement-banner > #lab-announcements').count(),1);
-    assert.equal(after[0].height,before[0].height);
+    assert.equal(await owner.locator('#lab-announcements').count(),0);
+    await owner.locator('#announcementIcon').click();
+    await owner.getByRole('dialog',{name:'Lab announcements',exact:true}).waitFor();
+    assert.equal(await owner.locator('#lab-announcements .lab-item').count(),6);
+    await owner.getByRole('button',{name:'Close announcements'}).click();
     await member.locator('#addLabEvent').click();
     const form = member.getByRole('dialog',{name:'Add shared event'});
     await form.getByLabel('Event title').fill('Two-session test');
@@ -171,12 +152,14 @@ module.exports = async function checkSharedWorkspace(browser,origin) {
       ['addLabAnnouncement','Post announcement','Headline','Post announcement'],
       ['addLabUpdate','Share research activity','Activity title','Share update']
     ]) {
+      if (id === 'addLabAnnouncement') await member.locator('#announcementIcon').click();
       await member.locator('#'+id).click();
       const editor = member.getByRole('dialog',{name:heading});
       await editor.getByLabel(label).fill('New ' + heading);
       if (id === 'addLabUpdate') await editor.getByLabel('Research stage').selectOption('Paper Drafting');
       await editor.getByRole('button',{name:action}).click();
       await editor.waitFor({state:'detached'});
+      if (id === 'addLabAnnouncement') await member.getByRole('button',{name:'Close announcements'}).click();
     }
     await owner.locator('#lab-research-activity').getByText('Paper Drafting',{exact:true}).waitFor();
     const phone = clients[2];

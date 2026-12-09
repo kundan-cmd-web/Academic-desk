@@ -433,3 +433,7 @@ body.dark .member-achievements li { border-color:#33785d; border-inline-start-co
 .cal-day.calendar-selected-date { box-shadow:inset 0 0 0 3px var(--primary); background:var(--soft); }
 .calendar-date-button { min-height:32px; min-width:32px; }
 @media(prefers-reduced-motion:reduce) { .cal-day { transition:none; } }
+
+#themeToggle { display:grid; place-items:center; width:44px; height:44px; border-radius:50%; background:var(--soft); color:var(--text); border:1px solid var(--line); font-size:1.5rem; }
+#themeToggle:hover { outline:2px solid var(--primary); }
+.announcement-icon { display:grid; place-items:center; min-width:44px; min-height:44px; }

@@ -768,6 +768,7 @@ async function connectLab() {
       refreshMemberProfile();
     }
     if (['events','updates','members'].includes(name) && ['deadlines','submissions'].includes(route)) render();
+    if (name === 'announcements') refreshAnnouncements?.();
     renderNav();
     scheduleLabPaint();
   }, error => {
@@ -1347,7 +1348,7 @@ function paintLab() {
     '</p></div><div class="lab-name"><input id="labName" value="' + esc(name) +
     '" maxlength="48" aria-label="Your display name"><button id="saveLabName" class="secondary">Save name</button></div></div>';
   const shortcuts = '<div class="lab-section-links" role="group" aria-label="Lab sections and notifications">' +
-    labSections.map(section => `<div class="lab-section-shortcut" data-section="${section.id}"><button type="button" class="lab-section-jump" data-lab-jump="${section.id}">
+    labSections.filter(section => section.type !== 'announcement').map(section => `<div class="lab-section-shortcut" data-section="${section.id}"><button type="button" class="lab-section-jump" data-lab-jump="${section.id}">
       ${section.title}<small class="lab-section-author" hidden></small></button>
       <button type="button" class="lab-section-count" data-lab-notices="${section.records}" hidden></button></div>`).join('') + '</div>';
   const setup = labState.syncError ? '<p role="status">' + esc(labState.syncError) + '</p>' : '';
@@ -1360,7 +1361,7 @@ function paintLab() {
     section.id
   ));
   const panels = calendarPanel + '<div class="lab-side-panels">' + reminderPanel + activityPanel + '</div>';
-  view.innerHTML = hero + '<div class="lab-grid lab-announcement-banner">' + announcementPanel + '</div><div class="lab-dashboard-tools">' + shortcuts + utilities + '</div>' + overview.cards + setup + '<div class="lab-grid">' + panels + '</div>' + renderLabAdministration();
+  view.innerHTML = hero + '<div class="lab-dashboard-tools">' + shortcuts + utilities + '</div>' + overview.cards + setup + '<div class="lab-grid">' + panels + '</div>' + renderLabAdministration();
   for (const details of view.querySelectorAll('[data-lab-disclosure]')) {
     details.ontoggle = () => {
       if (!details.isConnected || !details.open || details.children.length > 1) return;
@@ -1391,7 +1392,8 @@ function paintLab() {
   });
 }
 function bindLabControls(){let {db,doc,deleteDoc,updateDoc}=labSdk;$('#saveLabName').onclick=async()=>{let displayName=$('#labName').value.trim();if(!displayName)return;await updateDoc(doc(db,'labMembers',currentMemberId()),{displayName,updatedAt:Date.now()});localStorage.setItem('academic-desk-lab-name',displayName)};for (const section of labSections) {
-    $('#' + section.actionId).onclick = () => openLabForm(section);
+    const action = $('#' + section.actionId);
+    if (action) action.onclick = () => openLabForm(section);
   }
   document.querySelectorAll('.lab-edit').forEach(button => button.onclick = () => {
     const section = labSections.find(item => item.type === button.dataset.kind);
@@ -1990,6 +1992,44 @@ function openLabNotices(kind) {
 
 let bellPaint = paintLab;
 paintLab = () => { bellPaint(); updateLabNotices(); };
+let refreshAnnouncements;
+function openAnnouncements() {
+  const section = labSections.find(item => item.type === 'announcement');
+  const dialog = document.createElement('dialog');
+  dialog.setAttribute('aria-label','Lab announcements');
+  const paint = () => {
+    dialog.innerHTML = '<div class="modal"><div class="modal-head"><h2>Lab announcements</h2>' +
+      '<button class="icon" aria-label="Close announcements">×</button></div>' +
+      '<button id="addLabAnnouncement" class="primary">+ Announce</button><div id="lab-announcements">' +
+      (labState.announcements.map(record => labRecordRow(record,'announcement')).join('') || '<p class="empty">No announcements yet.</p>') + '</div></div>';
+    dialog.querySelector('.icon').onclick = () => dialog.close();
+    dialog.querySelector('#addLabAnnouncement').onclick = () => openLabForm(section);
+    dialog.querySelectorAll('.lab-edit').forEach(button => button.onclick = () =>
+      openLabForm(section,labState.announcements.find(item => item.id === button.dataset.id)));
+    dialog.querySelectorAll('.lab-delete').forEach(button => button.onclick = () =>
+      moveSharedToBin('announcement',button.dataset.id,button));
+  };
+  refreshAnnouncements = paint;
+  dialog.addEventListener('close',()=>{if (refreshAnnouncements === paint) refreshAnnouncements = null;dialog.remove();},{once:true});
+  paint(); document.body.append(dialog);dialog.showModal();
+}
+const announcementIcon = document.createElement('button');
+announcementIcon.className = 'secondary announcement-icon';
+announcementIcon.id = 'announcementIcon';
+announcementIcon.setAttribute('aria-label','Lab announcements');
+announcementIcon.title = 'Lab announcements';
+announcementIcon.innerHTML = '<svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" aria-hidden="true"><path d="M3 10v4h4l12 5V5L7 10H3zM7 14l2 6h3l-2-5M22 9v6"/></svg>';
+announcementIcon.onclick = openAnnouncements;
+document.querySelector('.top-actions').insertBefore(announcementIcon,$('#quickAdd'));
+function updateThemeControl() {
+  const control = $('#themeToggle'), dark = document.body.classList.contains('dark');
+  control.innerHTML = dark ? '<span aria-hidden="true">☀</span>' : '<span aria-hidden="true">☾</span>';
+  control.setAttribute('aria-label',dark ? 'Switch to light theme' : 'Switch to dark theme');
+  control.title = control.getAttribute('aria-label');
+  control.setAttribute('aria-pressed',String(dark));
+}
+new MutationObserver(updateThemeControl).observe(document.body,{attributes:true,attributeFilter:['class']});
+updateThemeControl();
 const bell = document.createElement('button');
 bell.id = 'labNotificationBell';
 bell.className = 'lab-bell secondary';
