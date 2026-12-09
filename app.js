@@ -105,7 +105,7 @@ function deadlines(){return events.flatMap(e=>(e.deadlines||[]).map(d=>({...d,ev
 function render() {
   renderNav();
   const activeRoute = route === 'cfp' ? 'journals' : route;
-  $('#pageTitle').textContent = [...NAV, ...EVENT_CATEGORIES].find(([key]) => key === activeRoute)?.[1] || 'TROG Desk';
+  $('#pageTitle').textContent = activeRoute === 'members' ? "Lab Members' Academic Portfolio" : [...NAV, ...EVENT_CATEGORIES].find(([key]) => key === activeRoute)?.[1] || 'TROG Desk';
   const pages = {
     dashboard, members:labMemberDirectory, events: eventList,
     conferences: () => eventList(event => eventCategory(event) === 'conferences'),
@@ -1001,7 +1001,7 @@ function labMemberDirectory() {
       return;
     }
     view.innerHTML = '<section class="panel" id="labMemberProfile">' +
-      "<header class='portfolio-header'><h2 id='memberProfileName'>Lab Members' Academic Portfolio</h2></header>" + memberNavigation(members, selected.id) +
+      memberNavigation(members, selected.id) +
       '<div class="member-achievements"></div><div class="member-profile-events"></div></section>';
     view.firstElementChild.dataset.uid = selected.id;
     refreshMemberProfile();

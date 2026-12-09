@@ -224,7 +224,8 @@ module.exports = async function checkSharedWorkspace(browser,origin) {
     await member.getByLabel('My event status').selectOption('Abstract Accepted');
     await member.getByRole('button',{name:'Save my status'}).click();
     await profile.locator('.member-achievements').getByText('Abstract Accepted',{exact:true}).waitFor();
-    await profile.getByRole('heading',{name:"Lab Members' Academic Portfolio"}).waitFor();
+    await owner.locator('#pageTitle').getByText("Lab Members' Academic Portfolio",{exact:true}).waitFor();
+    assert.equal(await profile.locator('.portfolio-header').count(),0);
     await member.keyboard.press('Escape');
     assert.equal(await profile.getByRole('heading',{name:'Application Submitted (1)',exact:true}).count(),0);
     await profile.getByRole('button',{name:'Two-session test'}).click();
