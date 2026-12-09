@@ -508,3 +508,19 @@ body.dark .member-achievements li { border-color:#33785d; border-inline-start-co
 @media(max-width:400px) {
   .calendar-legend { grid-template-columns:minmax(0,1fr); }
 }
+
+#calendarDayDetails .cal-event {
+  display:block;
+  -webkit-line-clamp:unset;
+  -webkit-box-orient:initial;
+  max-height:none;
+  height:auto;
+  white-space:normal;
+  overflow:visible;
+  overflow-wrap:anywhere;
+  line-height:1.5;
+}
+#calendarDayDetails .cal-event small { display:block; margin-top:.5rem; white-space:normal; line-height:1.4; }
+#calendarDayDetails .section-head { flex-wrap:wrap; align-items:flex-start; }
+#calendarDayDetails .section-head > div { min-width:0; flex:1 1 130px; }
+#calendarDayDetails .section-head > button { flex:0 0 auto; }

@@ -284,6 +284,26 @@ module.exports = async function checkSharedWorkspace(browser,origin) {
     await owner.locator('#deadlineResults').getByRole('button').filter({hasText:'Two-session test'}).waitFor();
     await owner.locator('#nav a[href="#lab"]').click();
     await direct.waitFor();
+    records.labEvents.wrap = {title:'20th International Conference on Human Development, Communication and Emerging Research Opportunities with a Very Long Event Title',date:'2099-06-15',authorId:'member',createdAt:10};
+    await owner.evaluate(()=>dispatchEvent(new Event('labEvents')));
+    await owner.locator('#nav a[href="#calendar"]').click();
+    await owner.locator('#calendarJumpDate').fill('2099-06-15');
+    const inspector = owner.locator('#calendarDayDetails');
+    await inspector.getByRole('button').filter({hasText:'20th International'}).waitFor();
+    for (const width of [1100,1440,390]) {
+      await owner.setViewportSize({width,height:900});
+      const box = inspector.locator('[data-calendar-event="wrap"]');
+      const fits = await box.evaluate(button => {
+        const bounds = button.getBoundingClientRect(), author = button.querySelector('small').getBoundingClientRect();
+        return getComputedStyle(button).display === 'block' && author.bottom <= bounds.bottom && button.scrollHeight <= button.clientHeight+1;
+      });
+      assert.ok(fits,'Calendar detail title and author must fit without clipping');
+    }
+    delete records.labEvents.wrap;
+    await owner.evaluate(()=>dispatchEvent(new Event('labEvents')));
+    await owner.setViewportSize({width:1440,height:900});
+    await owner.locator('#nav a[href="#lab"]').click();
+    await direct.waitFor();
     const dateLabels = await direct.locator('.lab-event-dates span').allTextContents();
     assert.equal(dateLabels.length,2);
     assert.equal(dateLabels[0].slice('Added · '.length),dateLabels[1].slice('Shared with lab · '.length));
