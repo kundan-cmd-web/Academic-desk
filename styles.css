@@ -528,3 +528,9 @@ body.dark .member-achievements li { border-color:#33785d; border-inline-start-co
 .calendar-navigation .calendar-jump { margin:0; gap:.4rem; font-size:.8125rem; }
 .calendar-navigation .calendar-jump input { min-width:0; width:145px; }
 .calendar-navigation { flex-wrap:wrap; }
+
+@media(min-width:1100px) {
+  #view:has(#calendarDayDetails) { grid-template-columns:240px minmax(0,1fr) minmax(220px,250px); }
+  .calendar-legend li { white-space:nowrap; align-items:center; }
+}
+.calendar-legend > li > .calendar-swatch { margin-top:0; }
