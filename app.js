@@ -2,7 +2,7 @@ import { all, put, remove, saveMergedEvent, isBinned, changePersonalBin, applyPe
 import { eventSourceUrl, requestGeminiEventDraft, requestGeminiLinkDraft, verifiedScanAdmin } from './image-event-scan.js?v=26.12.01-1';
 import { combineEventDetails, mergePersonalEvents, omitMergedCopies } from './event-merge.js';
 const $=s=>document.querySelector(s),view=$('#view'),today=new Date();today.setHours(0,0,0,0);let events=[],submissions=[],route='lab',month=new Date(today.getFullYear(),today.getMonth(),1),search='',googleClientId=localStorage.getItem('academic-desk-google-client-id')||'',googleTokenClient,deadlineTypeFilter='',deadlineQuickFilter='all',autoDriveSync=localStorage.getItem('academic-desk-auto-drive-sync')==='true',syncTimer;
-const APP_VERSION='TROG Desk v26.12.04';
+const APP_VERSION='TROG Desk v26.12.09';
 const NAV=[['lab','Lab Workspace Dashboard'],['members','Lab members'],['events','All events'],['deadlines','Personal deadlines'],['calendar','Calendar'],['submissions','My submissions'],['notifications','Personal reminders'],['reports','Reports'],['bin','Bin'],['backup','Data backup & sync'],['settings','Settings']];
 const EVENT_CATEGORIES = [
   ['conferences', 'Conferences'],
