@@ -402,3 +402,9 @@ body.dark #nav .nav-link.active { background:#284f87; color:#fff; border-inline-
 .event-nav-categories { margin-block:3px 9px; }
 body:not(.dark) .event-nav-categories { background:#f1f5f9; border-color:#94a3b8; border-radius:0 .5rem .5rem 0; }
 body.dark .event-nav-categories { background:#17263f; border-color:#7896bc; border-radius:0 .5rem .5rem 0; }
+
+.event-nav-group > summary { display:flex; align-items:center; cursor:pointer; list-style:none; }
+.event-nav-group > summary::-webkit-details-marker { display:none; }
+.event-nav-group > summary::after { content:'▸'; padding:.5rem; color:var(--muted); }
+.event-nav-group[open] > summary::after { content:'▾'; }
+.event-nav-group > summary .nav-link { flex:1; }

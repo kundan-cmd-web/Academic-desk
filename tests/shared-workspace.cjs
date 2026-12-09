@@ -73,6 +73,7 @@ module.exports = async function checkSharedWorkspace(browser,origin) {
     await grantForm.locator('[name=type]').selectOption('Call for Proposals (CFP)');
     await grantForm.locator('[name=date]').fill('2099-06-15');
     await grantForm.locator('[type=submit]').click();
+    await owner.locator('#nav a[href="#events"]').click();
     await owner.locator('#nav a[href="#funding"]').click();
     await owner.getByText('Research grant test',{exact:true}).waitFor();
     await owner.locator('#nav a[href="#journals"]').click();
@@ -193,6 +194,13 @@ module.exports = async function checkSharedWorkspace(browser,origin) {
       await page.keyboard.press('Escape');
     }
     await memberCalendar.getByText('Targeting · Test owner',{exact:true}).waitFor();
+    await owner.locator('#nav a[href="#deadlines"]').click();
+    await owner.getByRole('button').filter({hasText:'Two-session test'}).waitFor();
+    await owner.locator('#nav a[href="#lab"]').click();
+    await member.locator('#nav a[href="#submissions"]').click();
+    await member.locator('.panel').filter({has:member.getByRole('heading',{name:'My shared lab submissions'})}).getByText('Two-session test',{exact:true}).waitFor();
+    await member.locator('#nav a[href="#lab"]').click();
+
     await direct.getByText('Application Submitted · Test member',{exact:true}).waitFor();
     await owner.locator('[data-lab-filter="all"]').click();
     const taggedRow = direct;

@@ -91,13 +91,14 @@ async function init() {
 }
 function renderNav() {
   const activeRoute = route === 'cfp' ? 'journals' : route;
+  const expanded = eventListRoutes.has(activeRoute);
   const link = ([key, label]) => {
     const current = key === activeRoute;
     return `<a href="#${key}" data-route="${key}" class="nav-link${current ? ' active' : ''}"${current ? ' aria-current="page"' : ''}>${label}</a>`;
   };
-  $('#nav').innerHTML = NAV.filter(([key]) => !['backup', 'settings'].includes(key) || labAdmin)
+  $('#nav').innerHTML = NAV.filter(([key]) => (!['backup', 'settings'].includes(key) || labAdmin) && (key !== 'notifications' || events.length > 0))
     .map(entry => entry[0] === 'events'
-      ? `<div class="event-nav-group">${link(entry)}<div class="event-nav-categories" role="group" aria-label="Event categories">${EVENT_CATEGORIES.map(link).join('')}</div></div>`
+      ? `<details class="event-nav-group" ${expanded ? 'open' : ''}><summary>${link(entry)}</summary><div class="event-nav-categories" role="group" aria-label="Event categories">${EVENT_CATEGORIES.map(link).join('')}</div></details>`
       : link(entry)).join('');
 }
 function deadlines(){return events.flatMap(e=>(e.deadlines||[]).map(d=>({...d,event:e}))).sort((a,b)=>a.date.localeCompare(b.date))}function countType(t){return events.filter(e=>e.type===t).length}function urgency(d){let x=days(d);return x<0?'past':x<=3?'red':x<=7?'orange':x<=15?'yellow':''}function active(e){return(e.deadlines||[]).some(d=>d.status!=='Completed')}
@@ -122,7 +123,20 @@ function render() {
   pages[activeRoute]();
 }
 function dashboard(){let ds=deadlines(),up=ds.filter(d=>d.status!=='Completed'&&days(d.date)>=0),monthEvents=events.filter(e=>e.startDate&&new Date(e.startDate+'T00:00:00').getMonth()===today.getMonth());let cards=[[events.length,'Total upcoming events','events'],[countType('Conference'),'Conferences','events:Conference'],[up.filter(d=>d.type.includes('paper')||d.type.includes('Journal')).length,'Paper submissions','deadlines:paper'],[up.filter(d=>d.type==='Abstract submission').length,'Abstract deadlines','deadlines:Abstract submission'],[countType('Journal Special Issue'),'Special issues','events:Journal Special Issue'],[up.filter(d=>days(d.date)<=7).length,'Within 7 days','deadlines:week'],[ds.filter(d=>days(d.date)<0&&d.status!=='Completed').length,'Overdue','deadlines:overdue'],[events.filter(e=>!active(e)).length,'Completed events','events:completed']];view.innerHTML=`<div class="toolbar dashboard-tools"><button class="secondary" id="dashboardImportIcs">Import calendar (.ics)</button><button class="secondary" id="dashboardRestore">Restore JSON backup</button><button class="primary" id="dashboardAdd">+ Add event</button></div><div class="cards">${cards.map(([v,l,f])=>`<button class="card stat dashboard-card" data-dashboard-filter="${f}" style="text-align:left"><span>${l}</span><strong>${v}</strong><small>${l==='Conferences'?monthEvents.length+' this month':'Click to view'}</small></button>`).join('')}</div><div class="grid"><section class="panel"><div class="section-head"><div><h2>Upcoming deadline timeline</h2><p class="muted">Click a deadline to open its event details.</p></div><button class="secondary" data-go="deadlines">Open tracker</button></div>${deadlineItems(up.slice(0,7))}</section><section class="panel"><div class="section-head"><h2>Submission progress</h2><button class="secondary" data-go="submissions">My submissions</button></div>${stages.slice(0,6).map(s=>{let v=submissions.filter(x=>x.stage===s).length;return `<div class="bar" title="${s}: ${v}"><i style="width:${Math.min(100,v*25)}%"></i></div>`}).join('')}</section></div>`;$('#dashboardImportIcs').onclick=importIcs;$('#dashboardRestore').onclick=()=>$('#importDialog').showModal();$('#dashboardAdd').onclick=()=>openEvent()}
-function deadlineItems(ds){return ds.length?`<div class="list">${ds.map(d=>{let dt=new Date(d.date+'T00:00:00');return `<button class="item deadline-open" data-event-id="${esc(d.event.id)}" style="text-align:left;background:transparent;width:100%"><div class="date-box">${dt.getDate()}<small>${dt.toLocaleString(undefined,{month:'short'}).toUpperCase()}</small></div><div><b>${esc(d.event.title)}</b><div class="muted">${esc(d.type)} · ${esc(d.event.type)}</div></div><span class="deadline ${urgency(d.date)}">${deadlineLabel(d)}</span></button>`}).join('')}</div>`:'<p class="empty">No matching deadlines.</p>'}
+function memberSharedEvents() {
+  const uid = currentMemberId();
+  if (!uid) return [];
+  return labState.events.filter(event => event.authorId === uid ||
+    sharedEventProgress(event).some(progress => progress.authorId === uid && progress.status === 'Targeting'));
+}
+function memberDeadlines() {
+  const shared = memberSharedEvents();
+  const personal = events.filter(event => !shared.some(record => record.sourcePersonalId === event.id && record.authorId === currentMemberId()));
+  return [...personal,...shared].flatMap(event => (event.deadlines?.length ? event.deadlines :
+    (validDate(event.startDate || event.date) ? [{type:'Conference date',date:event.startDate || event.date,status:'Pending'}] : [])).map(row =>
+    ({...row,event,shared:shared.includes(event)}))).sort((a,b)=>a.date.localeCompare(b.date));
+}
+function deadlineItems(ds){return ds.length?`<div class="list">${ds.map(d=>{let dt=new Date(d.date+'T00:00:00');return `<button class="item ${d.shared ? 'member-deadline-open' : 'deadline-open'}" data-event-id="${esc(d.event.id)}" style="text-align:left;background:transparent;width:100%"><div class="date-box">${dt.getDate()}<small>${dt.toLocaleString(undefined,{month:'short'}).toUpperCase()}</small></div><div><b>${esc(d.event.title)}</b><div class="muted">${esc(d.type)} · ${esc(d.event.type)}</div></div><span class="deadline ${urgency(d.date)}">${deadlineLabel(d)}</span></button>`}).join('')}</div>`:'<p class="empty">No matching deadlines.</p>'}
 const eventCollator = new Intl.Collator(undefined, {numeric:true, sensitivity:'base'});
 let eventListOrder = 'eventDate-asc';
 
@@ -262,7 +276,7 @@ function openPersonalEventMerge() {
   document.body.append(dialog);
   dialog.showModal();
 }
-function deadlineList(){let ds=deadlines(),filter=deadlineQuickFilter;const draw=()=>{let x=ds.filter(d=>{if(deadlineTypeFilter&&deadlineTypeFilter==='paper'&&!(/paper|Journal/i.test(d.type)))return false;if(deadlineTypeFilter&&deadlineTypeFilter!=='paper'&&d.type!==deadlineTypeFilter)return false;if(filter==='all')return d.status!=='Completed';if(filter==='today')return days(d.date)===0;if(filter==='week')return days(d.date)>=0&&days(d.date)<=7;if(filter==='month')return days(d.date)>=0&&new Date(d.date+'T00:00:00').getMonth()===today.getMonth();if(filter==='overdue')return days(d.date)<0&&d.status!=='Completed';return d.status==='Completed'});$('#deadlineResults').innerHTML=deadlineItems(x)};view.innerHTML=`<div class="toolbar">${[['all','All pending deadlines'],['today','Today'],['week','This week'],['month','This month'],['overdue','Deadline passed'],['completed','Marked complete']].map(([v,n])=>`<button class="filter-btn" data-filter="${v}">${n}</button>`).join('')}${deadlineTypeFilter?`<button class="secondary" id="clearDeadlineType">Clear type: ${esc(deadlineTypeFilter)}</button>`:''}</div><section class="panel"><div class="section-head"><div><h2>Personal deadline tracker</h2><p class="muted">Purple for past deadlines, red for today through 3 days ahead, orange ≤7, yellow ≤15, green later.</p></div></div><div id="deadlineResults"></div></section>`;document.querySelectorAll('[data-filter]').forEach(b=>b.onclick=()=>{filter=b.dataset.filter;deadlineQuickFilter=filter;draw()});let clear=$('#clearDeadlineType');if(clear)clear.onclick=()=>{deadlineTypeFilter='';draw()};draw()}
+function deadlineList(){let ds=memberDeadlines(),filter=deadlineQuickFilter;const draw=()=>{let x=ds.filter(d=>{if(deadlineTypeFilter&&deadlineTypeFilter==='paper'&&!(/paper|Journal/i.test(d.type)))return false;if(deadlineTypeFilter&&deadlineTypeFilter!=='paper'&&d.type!==deadlineTypeFilter)return false;if(filter==='all')return d.status!=='Completed';if(filter==='today')return days(d.date)===0;if(filter==='week')return days(d.date)>=0&&days(d.date)<=7;if(filter==='month')return days(d.date)>=0&&new Date(d.date+'T00:00:00').getMonth()===today.getMonth();if(filter==='overdue')return days(d.date)<0&&d.status!=='Completed';return d.status==='Completed'});$('#deadlineResults').innerHTML=deadlineItems(x)};view.innerHTML=`<div class="toolbar">${[['all','All pending deadlines'],['today','Today'],['week','This week'],['month','This month'],['overdue','Deadline passed'],['completed','Marked complete']].map(([v,n])=>`<button class="filter-btn" data-filter="${v}">${n}</button>`).join('')}${deadlineTypeFilter?`<button class="secondary" id="clearDeadlineType">Clear type: ${esc(deadlineTypeFilter)}</button>`:''}</div><section class="panel"><div class="section-head"><div><h2>Personal deadline tracker</h2><p class="muted">Purple for past deadlines, red for today through 3 days ahead, orange ≤7, yellow ≤15, green later.</p></div></div><div id="deadlineResults"></div></section>`;document.querySelectorAll('[data-filter]').forEach(b=>b.onclick=()=>{filter=b.dataset.filter;deadlineQuickFilter=filter;draw()});let clear=$('#clearDeadlineType');if(clear)clear.onclick=()=>{deadlineTypeFilter='';draw()};draw()}
 function submissionList(){view.innerHTML=`<div class="toolbar"><button class="primary" id="addSubmission">+ Add submission</button></div><section class="panel"><div class="section-head"><div><h2>Manuscript tracker</h2><p class="muted">Track your drafts, submissions, and review stages.</p></div></div><div class="pipeline">${submissions.map(s=>`<div class="pipeline-row"><div><b>${esc(s.title)}</b><div class="muted">${esc(s.eventTitle||'Standalone submission')} · updated ${fmt(s.updated)}</div></div><select class="stage-select" data-id="${esc(s.id)}" aria-label="Manuscript stage for ${esc(s.title)}">${[...new Set([...stages,...submissionStatuses])].map(x=>`<option value="${esc(x)}" ${x===s.stage?'selected':''}>${esc(submissionLabel(x))}</option>`).join('')}</select><button class="small danger submission-delete" data-id="${esc(s.id)}">Delete</button></div>`).join('')||'<p class="empty">No submissions tracked yet.</p>'}</div></section>`;$('#addSubmission').onclick=async()=>{let title=prompt('Manuscript title');if(!title?.trim())return;title=title.trim();let eventTitle=prompt('Related conference or journal (optional)')||'';let s={id:id(),title,eventTitle,stage:'Interested',updated:dateIso(new Date()),updatedAt:Date.now()};await put('submissions',s);submissions.push(s);scheduleCloudSync();render()};document.querySelectorAll('.stage-select').forEach(x=>x.onchange=async()=>{let s=submissions.find(q=>q.id===x.dataset.id);s.stage=x.value;s.updated=dateIso(new Date());s.updatedAt=Date.now();await put('submissions',s);scheduleCloudSync();render()});document.querySelectorAll('.submission-delete').forEach(x=>x.onclick=async()=>{if(confirm('Delete this submission?')){await remove('submissions',x.dataset.id);submissions=submissions.filter(q=>q.id!==x.dataset.id);scheduleCloudSync();render()}})}
 function notifications(){let ds=deadlines().filter(d=>!['Archived','Completed'].includes(d.status)&&days(d.date)>=0&&days(d.date)<=30);view.innerHTML=`<section class="panel"><div class="section-head"><div><h2>Personal event reminders</h2><p class="muted">Browser notifications use your personal dates and require permission and an open app.</p></div><button class="primary" id="permission">Enable browser notifications</button></div>${deadlineItems(ds)}</section>`;bindReminderPermission()}
 function reports(){let ds=deadlines().filter(d=>!['Completed','Archived'].includes(d.status)&&days(d.date)>=0&&days(d.date)<=7);view.innerHTML=`<section class="panel"><div class="section-head"><div><h2>Weekly personal deadline report</h2></div><button class="primary" id="printReport">Print report</button></div>${deadlineItems(ds)}</section>`;$('#printReport').onclick=()=>window.print()}
@@ -753,6 +767,8 @@ async function connectLab() {
       refreshSharedProgress();
       refreshMemberProfile();
     }
+    if (['events','updates','members'].includes(name) && ['deadlines','submissions'].includes(route)) render();
+    renderNav();
     scheduleLabPaint();
   }, error => {
     if (error.code === 'permission-denied') {
@@ -1976,8 +1992,8 @@ function deadlineLabel(deadline) {
   return remaining === 0 ? 'Today' : remaining + 'd';
 }
 function deadlineClass(d){return ['Completed','Archived'].includes(d.status)?'grey':urgency(d.date)||'green'}
-deadlineItems=ds=>ds.length?`<div class="list">${ds.map(d=>{let dt=new Date(d.date+'T00:00:00'),label=deadlineLabel(d);return `<button class="item deadline-open" data-event-id="${esc(d.event.id)}" style="text-align:left;background:transparent;width:100%"><div class="date-box">${dt.getDate()}<small>${dt.toLocaleString(undefined,{month:'short'}).toUpperCase()}</small></div><div><b>${esc(d.event.title)}</b><div class="muted">${esc(d.type)} · ${esc(d.event.type)}</div></div><span class="deadline ${deadlineClass(d)}">${label}</span></button>`}).join('')}</div>`:'<p class="empty">No matching deadlines.</p>';
-deadlineList=()=>{let filters=[['all','All pending deadlines'],['today','Today'],['tomorrow','Tomorrow'],['week','This week'],['next15','Next 15 days'],['month','This month'],['custom','Custom date range'],['overdue','Deadline passed'],['completed','Marked complete'],['archived','Archived']];view.innerHTML=`<div class="toolbar">${filters.map(([key,label])=>`<button class="filter-btn ${deadlineQuickFilter===key?'selected':''}" data-filter="${key}">${label}</button>`).join('')}</div><div id="deadlineRange" class="toolbar" ${deadlineQuickFilter==='custom'?'':'hidden'}><label>From<input id="rangeStart" type="date"></label><label>To<input id="rangeEnd" type="date"></label></div><section class="panel"><div class="section-head"><div><h2>Personal deadline tracker</h2><p class="muted">Purple: deadline passed · Red: today through 3 days ahead · Orange: 4–7 days · Yellow: 8–15 days · Green: over 15 days · Grey: marked complete or archived.</p></div>${deadlineTypeFilter?'<button class="secondary" id="clearDeadlineType">Clear type filter</button>':''}</div><div id="deadlineResults"></div></section>`;let draw=()=>{let now=new Date(),start=new Date(now.getFullYear(),now.getMonth(),now.getDate()),endWeek=new Date(start);endWeek.setDate(start.getDate()+6-start.getDay());let rows=deadlines().filter(d=>{if(deadlineTypeFilter&&!(deadlineTypeFilter==='paper'?/paper|Journal/i.test(d.type):d.type===deadlineTypeFilter))return false;let status=d.status||'Pending',n=days(d.date),filter=deadlineQuickFilter;if(filter==='completed')return status==='Completed';if(filter==='archived')return status==='Archived';if(status==='Completed'||status==='Archived')return false;if(filter==='today')return n===0;if(filter==='tomorrow')return n===1;if(filter==='week')return n>=0&&d.date<=dateIso(endWeek);if(filter==='next15')return n>=0&&n<=15;if(filter==='month')return n>=0&&d.date.slice(0,7)===dateIso(now).slice(0,7);if(filter==='overdue')return n<0;if(filter==='custom'){let a=$('#rangeStart').value,b=$('#rangeEnd').value;return(!a||d.date>=a)&&(!b||d.date<=b)}return true});$('#deadlineResults').innerHTML=deadlineItems(rows)};document.querySelectorAll('[data-filter]').forEach(button=>button.onclick=()=>{deadlineQuickFilter=button.dataset.filter;document.querySelectorAll('[data-filter]').forEach(b=>b.classList.toggle('selected',b===button));$('#deadlineRange').hidden=deadlineQuickFilter!=='custom';draw()});$('#rangeStart').onchange=draw;$('#rangeEnd').onchange=draw;let clear=$('#clearDeadlineType');if(clear)clear.onclick=()=>{deadlineTypeFilter='';clear.remove();draw()};draw()};
+deadlineItems=ds=>ds.length?`<div class="list">${ds.map(d=>{let dt=new Date(d.date+'T00:00:00'),label=deadlineLabel(d);return `<button class="item ${d.shared ? 'member-deadline-open' : 'deadline-open'}" data-event-id="${esc(d.event.id)}" style="text-align:left;background:transparent;width:100%"><div class="date-box">${dt.getDate()}<small>${dt.toLocaleString(undefined,{month:'short'}).toUpperCase()}</small></div><div><b>${esc(d.event.title)}</b><div class="muted">${esc(d.type)} · ${esc(d.event.type)}</div></div><span class="deadline ${deadlineClass(d)}">${label}</span></button>`}).join('')}</div>`:'<p class="empty">No matching deadlines.</p>';
+deadlineList=()=>{let filters=[['all','All pending deadlines'],['today','Today'],['tomorrow','Tomorrow'],['week','This week'],['next15','Next 15 days'],['month','This month'],['custom','Custom date range'],['overdue','Deadline passed'],['completed','Marked complete'],['archived','Archived']];view.innerHTML=`<div class="toolbar">${filters.map(([key,label])=>`<button class="filter-btn ${deadlineQuickFilter===key?'selected':''}" data-filter="${key}">${label}</button>`).join('')}</div><div id="deadlineRange" class="toolbar" ${deadlineQuickFilter==='custom'?'':'hidden'}><label>From<input id="rangeStart" type="date"></label><label>To<input id="rangeEnd" type="date"></label></div><section class="panel"><div class="section-head"><div><h2>Personal deadline tracker</h2><p class="muted">Purple: deadline passed · Red: today through 3 days ahead · Orange: 4–7 days · Yellow: 8–15 days · Green: over 15 days · Grey: marked complete or archived.</p></div>${deadlineTypeFilter?'<button class="secondary" id="clearDeadlineType">Clear type filter</button>':''}</div><div id="deadlineResults"></div></section>`;let draw=()=>{let now=new Date(),start=new Date(now.getFullYear(),now.getMonth(),now.getDate()),endWeek=new Date(start);endWeek.setDate(start.getDate()+6-start.getDay());let rows=memberDeadlines().filter(d=>{if(deadlineTypeFilter&&!(deadlineTypeFilter==='paper'?/paper|Journal/i.test(d.type):d.type===deadlineTypeFilter))return false;let status=d.status||'Pending',n=days(d.date),filter=deadlineQuickFilter;if(filter==='completed')return status==='Completed';if(filter==='archived')return status==='Archived';if(status==='Completed'||status==='Archived')return false;if(filter==='today')return n===0;if(filter==='tomorrow')return n===1;if(filter==='week')return n>=0&&d.date<=dateIso(endWeek);if(filter==='next15')return n>=0&&n<=15;if(filter==='month')return n>=0&&d.date.slice(0,7)===dateIso(now).slice(0,7);if(filter==='overdue')return n<0;if(filter==='custom'){let a=$('#rangeStart').value,b=$('#rangeEnd').value;return(!a||d.date>=a)&&(!b||d.date<=b)}return true});$('#deadlineResults').innerHTML=deadlineItems(rows)};document.querySelectorAll('[data-filter]').forEach(button=>button.onclick=()=>{deadlineQuickFilter=button.dataset.filter;document.querySelectorAll('[data-filter]').forEach(b=>b.classList.toggle('selected',b===button));$('#deadlineRange').hidden=deadlineQuickFilter!=='custom';draw()});$('#rangeStart').onchange=draw;$('#rangeEnd').onchange=draw;let clear=$('#clearDeadlineType');if(clear)clear.onclick=()=>{deadlineTypeFilter='';clear.remove();draw()};draw()};
 let calendarMode = 'month';
 let calendarCursor = new Date(today);
 let calendarSort = 'date';
@@ -1990,7 +2006,8 @@ const calendarSorts = [
 ];
 
 function calendarContributorOptions() {
-  const options = [['all','Personal and shared events'], ['personal','My personal events']];
+  const options = [['all',events.length ? 'Personal and shared events' : 'Shared lab events']];
+  if (events.length) options.push(['personal','My personal events']);
   if (!labUnsubscribers.length) return options;
   const members = new Map(labState.members.map(member => [member.id, member.displayName || 'Lab member']));
   labState.events.forEach(event => {
@@ -2309,6 +2326,7 @@ function calendarReminderDue(date) {
 
 const renderPersonalReminders = notifications;
 notifications = () => {
+  if (!events.length) { view.innerHTML = '<section class="panel"><p>Add a personal event to enable personal reminders.</p></section>'; return; }
   renderPersonalReminders();
   const rows = duePersonalReminders();
   const panel = document.createElement('section');
@@ -2615,6 +2633,30 @@ function bindReminderPermission() {
   };
 }
 
+const personalManuscriptList = submissionList;
+submissionList = () => {
+  personalManuscriptList();
+  const uid = currentMemberId();
+  const linked = labState.events.flatMap(event => sharedEventProgress(event)
+    .filter(progress => progress.authorId === uid && !['Targeting','Pending','Want to discuss'].includes(progress.status))
+    .map(progress => ({event,progress})));
+  const section = document.createElement('section');
+  section.className = 'panel';
+  section.innerHTML = '<h2>My shared lab submissions</h2>' + (linked.length ? linked.map(({event,progress}) =>
+    '<div class="pipeline-row"><div><b>' + esc(event.title) + '</b><p class="muted">' +
+    esc(submissionLabel(progress.status)) + '</p></div><button class="secondary" data-linked-event="' +
+    esc(event.id) + '">View / update status</button></div>').join('') : '<p class="muted">Your shared event submissions appear here when you update My event status.</p>');
+  view.prepend(section);
+  section.querySelectorAll('[data-linked-event]').forEach(button => button.onclick = () =>
+    showSharedDetails(labState.events.find(event => event.id === button.dataset.linkedEvent)));
+};
+document.addEventListener('click', event => {
+  const button = event.target.closest('.member-deadline-open');
+  if (button) {
+    const record = labState.events.find(item => item.id === button.dataset.eventId);
+    if (record) showSharedDetails(record);
+  }
+});
 init().catch(() => {
   view.innerHTML = '<section class="panel"><h2>Personal storage is unavailable</h2><p>Allow site storage in this browser and reopen TROG Desk.</p><button id="retryStorage" class="secondary">Retry</button></section>';
   $('#retryStorage').onclick = () => location.reload();
