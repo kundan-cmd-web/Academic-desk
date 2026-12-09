@@ -446,3 +446,25 @@ body.dark .member-achievements li { border-color:#33785d; border-inline-start-co
 .theme-options-menu button { color:var(--text); background:var(--soft); min-height:44px; text-align:start; }
 .theme-options-menu button[aria-pressed="true"] { outline:2px solid var(--primary); outline-offset:-2px; font-weight:700; }
 .theme-options > summary:focus-visible { outline:2px solid var(--primary); }
+
+/* Compact desktop spacing with larger touch targets on phones and tablets. */
+.topbar .top-actions { align-items:center; gap:6px; flex-wrap:wrap; }
+.topbar .announcement-icon, .topbar .lab-bell { width:36px; height:36px; min-width:36px; min-height:36px; padding:8px; border-radius:9px; }
+.topbar .theme-control #themeToggle { width:36px; height:36px; min-height:36px; font-size:1.25rem; }
+.topbar .theme-options > summary { min-height:36px; min-width:26px; }
+.topbar .lab-bell svg, .topbar .announcement-icon svg { width:18px; height:18px; }
+.view:has(.lab-dashboard-tools) { padding-top:18px; }
+.lab-dashboard-tools { gap:.5rem .75rem; margin-bottom:.75rem; }
+.lab-dashboard-tools .lab-section-links { gap:6px; }
+.lab-dashboard-tools .lab-section-jump { padding:6px 10px; }
+.lab-overview { margin-bottom:12px; }
+.lab-metrics { gap:8px; margin-bottom:12px; }
+.lab-metrics .stat { padding:9px 11px; gap:3px; }
+.lab-grid .lab-panel { padding:14px; }
+.lab-grid .section-head { margin-bottom:10px; gap:8px; }
+@media(pointer:coarse), (max-width:850px) {
+  .topbar .announcement-icon, .topbar .lab-bell { width:44px; height:44px; min-width:44px; min-height:44px; }
+  .topbar .theme-control #themeToggle { width:44px; height:44px; min-height:44px; }
+  .topbar .theme-options > summary { min-height:44px; min-width:36px; }
+  .view:has(.lab-dashboard-tools) { padding-top:12px; }
+}
