@@ -77,6 +77,10 @@ module.exports = async function checkSharedWorkspace(browser,origin) {
     await grantForm.locator('[name=date]').fill('2099-06-15');
     await grantForm.locator('[type=submit]').click();
     await owner.locator('#nav a[href="#events"]').click();
+    const grant = Object.values(records.labEvents).find(event => event.title === 'Research grant test');
+    const due = new Date(); due.setDate(due.getDate()+2);
+    grant.deadlines = [{id:'grant-deadline',type:'Grant application',date:due.toLocaleDateString('en-CA',{timeZone:'Asia/Kolkata'}),status:'Pending'}];
+    for (const page of [owner,member]) await page.evaluate(()=>dispatchEvent(new Event('labEvents')));
     await owner.locator('#nav a[href="#funding"]').click();
     await owner.getByText('Research grant test',{exact:true}).waitFor();
     await owner.locator('#nav a[href="#journals"]').click();
@@ -84,6 +88,7 @@ module.exports = async function checkSharedWorkspace(browser,origin) {
     assert.equal(await owner.getByText('Research grant test',{exact:true}).count(),0);
     await owner.locator('#nav a[href="#lab"]').click();
 
+    await owner.locator('[data-lab-filter="week"] strong').getByText('1',{exact:true}).waitFor();
     await member.evaluate(() => localStorage.setItem('academic-desk-gemini-key','legacy-test-key'));
     await member.locator('#nav a[href="#calendar"]').click();
     await member.getByText('More actions',{exact:true}).click();
@@ -156,7 +161,11 @@ module.exports = async function checkSharedWorkspace(browser,origin) {
       await member.locator('#'+id).click();
       const editor = member.getByRole('dialog',{name:heading});
       await editor.getByLabel(label).fill('New ' + heading);
-      if (id === 'addLabUpdate') await editor.getByLabel('Research stage').selectOption('Paper Drafting');
+      if (id === 'addLabUpdate') {
+        const labels = await editor.locator('[name=stage] option').allTextContents();
+        assert.equal(labels.length,new Set(labels).size);
+        await editor.getByLabel('Research stage').selectOption('Paper Drafting');
+      }
       await editor.getByRole('button',{name:action}).click();
       await editor.waitFor({state:'detached'});
       if (id === 'addLabAnnouncement') await member.getByRole('button',{name:'Close announcements'}).click();
@@ -172,7 +181,13 @@ module.exports = async function checkSharedWorkspace(browser,origin) {
     const calendar = owner.locator('#lab-common-calendar');
     const direct = calendar.locator('.lab-item').filter({hasText:'Two-session test'});
     const memberCalendar = member.locator('#lab-common-calendar .lab-item').filter({hasText:'Two-session test'});
-    for (const [page, row, status] of [[owner,direct,'Targeting'],[member,memberCalendar,'Applied']]) {
+    await direct.getByRole('button',{name:'+ Deadline',exact:true}).click();
+    const deadlineEditor = owner.getByRole('dialog',{name:'Add deadline',exact:true});
+    await deadlineEditor.getByLabel('Deadline type').selectOption('Grant application');
+    await deadlineEditor.getByLabel('Due date').fill('2099-06-15');
+    await deadlineEditor.getByRole('button',{name:'Cancel',exact:true}).click();
+
+    for (const [page, row, status] of [[owner,direct,'Targeting'],[member,memberCalendar,'Application Submitted']]) {
       await row.getByRole('button',{name:'Details'}).click();
       await page.getByLabel('My event status').selectOption(status);
       await page.getByRole('button',{name:'Save my status'}).click();
@@ -261,6 +276,14 @@ module.exports = async function checkSharedWorkspace(browser,origin) {
     assert.equal(records.labAnnouncements.binOwned,undefined);
     assert.ok(records.labAnnouncements.binOther);
     await member.locator('#nav a[href="#lab"]').click();
+    await owner.locator('#nav a[href="#deadlines"]').click();
+    await owner.locator('#deadlineResults').getByRole('button').filter({hasText:'Two-session test'}).click();
+    await owner.getByLabel('My event status').selectOption('Proposal Submitted');
+    await owner.getByRole('button',{name:'Save my status'}).click();
+    await owner.keyboard.press('Escape');
+    await owner.locator('#deadlineResults').getByRole('button').filter({hasText:'Two-session test'}).waitFor();
+    await owner.locator('#nav a[href="#lab"]').click();
+    await direct.waitFor();
     const dateLabels = await direct.locator('.lab-event-dates span').allTextContents();
     assert.equal(dateLabels.length,2);
     assert.equal(dateLabels[0].slice('Added · '.length),dateLabels[1].slice('Shared with lab · '.length));

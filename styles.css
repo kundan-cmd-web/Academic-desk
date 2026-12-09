@@ -468,3 +468,19 @@ body.dark .member-achievements li { border-color:#33785d; border-inline-start-co
   .topbar .theme-options > summary { min-height:44px; min-width:36px; }
   .view:has(.lab-dashboard-tools) { padding-top:12px; }
 }
+
+#view .actions { flex-wrap:wrap; }
+.event-table :is(.event-open,.shared-event-open), #labMemberProfile .text-button { min-height:32px; padding-block:5px; }
+.portfolio-progress { padding:.75rem; }
+.portfolio-progress summary { cursor:pointer; font-weight:600; min-height:32px; }
+.cal-day.calendar-selected-date { outline:2px dashed var(--primary); outline-offset:-6px; }
+#calendarDayDetails h2:focus { outline:2px solid var(--primary); outline-offset:4px; }
+@media(min-width:1100px) {
+  #view:has(#calendarDayDetails) { display:grid; grid-template-columns:minmax(0,1fr) minmax(250px,300px); gap:14px; align-items:start; }
+  #view:has(#calendarDayDetails) > :is(.calendar-controls,.calendar-jump,.calendar-legend) { grid-column:1/-1; }
+  #calendarContent { min-width:0; }
+  #calendarDayDetails { margin-top:0; position:sticky; top:12px; min-width:0; }
+}
+
+.announcement-icon { position:relative; }
+@media(max-width:1099px) { #calendarDayDetails { scroll-margin-top:1rem; } }
