@@ -544,3 +544,8 @@ body.dark .calendar-swatch:is([data-tone="urgent"],[data-tone="deadline"],[data-
   background:var(--cal-mark);
   border-color:var(--cal-mark);
 }
+
+.event-column-sort { display:inline-flex; align-items:center; gap:.4rem; background:transparent; color:inherit; font:inherit; font-weight:700; min-height:36px; padding:.25rem 0; text-align:start; }
+.event-column-sort span { color:var(--primary); }
+.event-column-sort:hover { color:var(--primary); }
+.event-column-sort:focus-visible { outline:2px solid var(--primary); outline-offset:3px; border-radius:3px; }

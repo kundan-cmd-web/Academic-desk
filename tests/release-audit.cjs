@@ -217,6 +217,23 @@ async function main() {
     await page.getByText('1 event',{exact:true}).waitFor();
     assert.equal(await page.locator('#eventPages').isVisible(),false);
     console.log('PASS event pagination, final page and search across all pages');
+    await page.locator('#globalSearch').fill('');
+    await page.setViewportSize({width:1440,height:900});
+    for (const field of ['title','type','location','deadlineDate','actions']) {
+      const header = page.locator('[data-sort-column="'+field+'"]');
+      await header.click();
+      assert.equal(await page.locator('#eventListOrder').inputValue(),field+'-asc');
+      assert.equal(await header.locator('..').getAttribute('aria-sort'),'ascending');
+      if (field === 'title') {
+        const labels = await page.locator('#eventRows .event-open b').allTextContents();
+        assert.deepEqual(labels,[...labels].sort(new Intl.Collator(undefined,{numeric:true,sensitivity:'base'}).compare));
+      }
+      await header.press('Enter');
+      assert.equal(await page.locator('#eventListOrder').inputValue(),field+'-desc');
+      assert.equal(await header.locator('..').getAttribute('aria-sort'),'descending');
+    }
+    console.log('PASS five sortable column headers, keyboard direction toggle and dropdown synchronization');
+
     await go('deadlines');
     await page.locator('[data-filter=all]').click();
     const results = page.locator('#deadlineResults');

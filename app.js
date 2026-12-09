@@ -151,7 +151,7 @@ function eventListRows(match) {
       const eventDate = event.startDate || (shared && !event.sourcePersonalId ? event.date : '');
       const type = event.type || ({journals:'Article',conferences:'Conference',others:'Other'})[eventCategory(event)];
       const location = event.city || event.country || attendanceLabel(event.mode) || '';
-      return {event, shared, title:event.title, eventDate, type, location, deadline, deadlineDate:deadline?.date};
+      return {event, shared, title:event.title, eventDate, type, location, deadline, deadlineDate:deadline?.date, actions:shared ? '1' : '0'};
     })
     .filter(row => !query || [row.title,row.type,row.location,row.event.country,row.event.publication,row.event.organizer,
       row.event.tags,row.event.authorName,row.eventDate,row.deadlineDate].join(' ').toLowerCase().includes(query));
@@ -164,12 +164,25 @@ function eventListRows(match) {
 }
 let refreshEventList;
 const attendanceLabel = value => value === 'Offline' ? 'In person' : value;
-function eventList(fn=()=>true){view.innerHTML=`<div class="toolbar event-list-tools"><select id="modeFilter" aria-label="Filter by mode"><option value="">All modes</option><option>Online</option><option value="Offline">In person</option><option>Hybrid</option></select><select id="scopeFilter" aria-label="Filter by scope"><option value="">National and international</option><option>National</option><option>International</option></select><label>Sort by<select id="eventListOrder"><option value="eventDate-asc">Event date · earliest first</option><option value="eventDate-desc">Event date · latest first</option><option value="title-asc">Event title · A–Z</option><option value="title-desc">Event title · Z–A</option><option value="type-asc">Type · A–Z</option><option value="type-desc">Type · Z–A</option><option value="location-asc">Location · A–Z</option><option value="location-desc">Location · Z–A</option><option value="deadlineDate-asc">Next deadline · soonest first</option><option value="deadlineDate-desc">Next deadline · latest first</option></select></label><button class="secondary" id="mergeEvents" ${events.length<2?'disabled':''}>Merge personal events</button><button class="secondary" id="listReset">Clear filters</button></div><p id="eventCount" class="muted" role="status"></p><section class="panel table-wrap"><table class="table event-table" role="table" aria-label="Personal and shared lab events"><thead role="rowgroup"><tr role="row"><th role="columnheader">Event</th><th role="columnheader">Type</th><th role="columnheader">Location</th><th role="columnheader">Next deadline</th><th role="columnheader">Actions</th></tr></thead><tbody id="eventRows" role="rowgroup"></tbody></table></section><div class="toolbar" id="eventPages" role="group" aria-label="Event list pages" hidden><button class="secondary" id="previousEvents">Previous page</button><button class="secondary" id="nextEvents">Next page</button></div>`;
+function eventList(fn=()=>true){view.innerHTML=`<div class="toolbar event-list-tools"><select id="modeFilter" aria-label="Filter by mode"><option value="">All modes</option><option>Online</option><option value="Offline">In person</option><option>Hybrid</option></select><select id="scopeFilter" aria-label="Filter by scope"><option value="">National and international</option><option>National</option><option>International</option></select><label>Sort by<select id="eventListOrder"><option value="eventDate-asc">Event date · earliest first</option><option value="eventDate-desc">Event date · latest first</option><option value="title-asc">Event title · A–Z</option><option value="title-desc">Event title · Z–A</option><option value="type-asc">Type · A–Z</option><option value="type-desc">Type · Z–A</option><option value="location-asc">Location · A–Z</option><option value="location-desc">Location · Z–A</option><option value="deadlineDate-asc">Next deadline · soonest first</option><option value="deadlineDate-desc">Next deadline · latest first</option><option value="actions-asc">Actions · personal first</option><option value="actions-desc">Actions · shared first</option></select></label><button class="secondary" id="mergeEvents" ${events.length<2?'disabled':''}>Merge personal events</button><button class="secondary" id="listReset">Clear filters</button></div><p id="eventCount" class="muted" role="status"></p><section class="panel table-wrap"><table class="table event-table" role="table" aria-label="Personal and shared lab events"><thead role="rowgroup"><tr role="row"><th role="columnheader" aria-sort="none"><button type="button" class="event-column-sort" data-sort-column="title">Event <span aria-hidden="true">↕</span></button></th><th role="columnheader" aria-sort="none"><button type="button" class="event-column-sort" data-sort-column="type">Type <span aria-hidden="true">↕</span></button></th><th role="columnheader" aria-sort="none"><button type="button" class="event-column-sort" data-sort-column="location">Location <span aria-hidden="true">↕</span></button></th><th role="columnheader" aria-sort="none"><button type="button" class="event-column-sort" data-sort-column="deadlineDate">Next deadline <span aria-hidden="true">↕</span></button></th><th role="columnheader" aria-sort="none"><button type="button" class="event-column-sort" data-sort-column="actions">Actions <span aria-hidden="true">↕</span></button></th></tr></thead><tbody id="eventRows" role="rowgroup"></tbody></table></section><div class="toolbar" id="eventPages" role="group" aria-label="Event list pages" hidden><button class="secondary" id="previousEvents">Previous page</button><button class="secondary" id="nextEvents">Next page</button></div>`;
+  view.querySelectorAll('[data-sort-column]').forEach(button => button.onclick = () => {
+    const field = button.dataset.sortColumn;
+    eventListOrder = field + (eventListOrder === field + '-asc' ? '-desc' : '-asc');
+    page = 0; draw();
+  });
   $('#mergeEvents').onclick = openPersonalEventMerge;
   const mode = $('#modeFilter'), scope = $('#scopeFilter');
   const pageSize = 50;
   let page = 0;
   const draw = () => {
+    const [activeField,direction] = eventListOrder.split('-');
+    $('#eventListOrder').value = eventListOrder;
+    view.querySelectorAll('[data-sort-column]').forEach(button => {
+      const selected = button.dataset.sortColumn === activeField;
+      button.closest('th').setAttribute('aria-sort',selected ? direction === 'asc' ? 'ascending' : 'descending' : 'none');
+      button.querySelector('span').textContent = selected ? direction === 'asc' ? '↑' : '↓' : '↕';
+      button.title = button.dataset.sortColumn === 'actions' ? 'Sort personal and shared actions' : 'Sort by ' + button.textContent.replace(/[↕↑↓]/g,'').trim();
+    });
     const list = eventListRows(event => fn(event) && (!mode.value || event.mode === mode.value) && (!scope.value || event.scope === scope.value));
     const pages = Math.ceil(list.length / pageSize);
     page = Math.min(page, Math.max(0, pages - 1));
