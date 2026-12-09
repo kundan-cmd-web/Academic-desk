@@ -2462,7 +2462,8 @@ function calendar(keepSortOpen = false) {
     '<div class="calendar-navigation"><button class="secondary" id="calPrev" aria-label="Previous period">‹</button>' +
     '<strong aria-live="polite">' + esc(title) + '</strong>' +
     '<button class="secondary" id="calNext" aria-label="Next period">›</button>' +
-    '<button class="secondary" id="calToday">Today</button></div>' +
+    '<button class="secondary" id="calToday">Today</button>' +
+    '<label class="calendar-jump">Go to date<input id="calendarJumpDate" type="date" value="' + dateIso(cursor) + '"></label></div>' +
     '<div class="calendar-actions"><label class="calendar-view-label">View<select id="calendarView">' +
     optionsMarkup(modes, calendarMode) +
     '</select></label><button class="primary" id="calendarAdd">+ Add event</button>' +
@@ -2475,7 +2476,7 @@ function calendar(keepSortOpen = false) {
     '<button class="secondary" id="exportIcs">Export calendar (.ics)</button>' +
     '<button class="secondary" id="scanCalendar">Scan image</button>' +
     '<button class="secondary" id="calendarGemini" hidden>Gemini key</button>' +
-    '</div></details></div></div><label class="calendar-jump">Go to date<input id="calendarJumpDate" type="date" value="' + dateIso(cursor) + '"></label>' + calendarLegend() + '<div id="calendarContent"></div><section class="panel calendar-day-details" id="calendarDayDetails" aria-live="polite"></section>';
+    '</div></details></div></div>' + calendarLegend() + '<div id="calendarContent"></div><section class="panel calendar-day-details" id="calendarDayDetails" aria-live="polite"></section>';
 
   const redraw = focusId => { render(); if (focusId) $(focusId)?.focus(); };
   const shift = (offset, focusId) => {
