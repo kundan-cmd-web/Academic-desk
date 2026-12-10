@@ -1239,11 +1239,13 @@ function paintMemberProfile() {
   const untracked = 'No status';
   const groups = new Map([...memberEventStatuses, untracked].map(label => [submissionLabel(label), []]));
   let total = 0;
+  const visibleEventIds = new Set();
   for (const event of labState.events) {
     const posted = event.authorId === uid;
     const progress = sharedEventProgress(event).find(item => item.authorId === uid);
     if (!posted && !progress) continue;
     total++;
+    visibleEventIds.add(event.id);
     const date = event.startDate || (!event.sourcePersonalId && event.date);
     const labels = [posted ? 'Shared by this member' : '', validDate(date) ? fmt(date) : ''].filter(Boolean);
     groups.get(submissionLabel(progress?.status || untracked)).push('<div class="lab-item"><button type="button" class="text-button" data-profile-event="' +
@@ -1266,7 +1268,10 @@ function paintMemberProfile() {
     '</div><p class="muted">Shared with everyone in the lab.</p>' + manuscriptRows(manuscripts);
   dialog.querySelector('[data-add-manuscript]')?.addEventListener('click',()=>openManuscriptForm());
   bindManuscriptRows(dialog.querySelector('.member-profile-manuscripts'));
-  const items = sharedResearchItems(uid);
+  const visibleManuscriptIds = new Set(manuscripts.map(item => item.id));
+  // Derived milestones already appear with their source record on this page.
+  const items = sharedResearchItems(uid).filter(item =>
+    !visibleEventIds.has(item.sourceEventId) && !visibleManuscriptIds.has(item.sourceManuscriptId));
   const achievements = dialog.querySelector('.member-achievements');
   achievements.innerHTML = '<div class="section-head"><h3>Academic activity (' + items.length + ')</h3>' +
     (uid === currentMemberId() ? '<button class="secondary" data-add-research>Add entry</button>' : '') + '</div>' +

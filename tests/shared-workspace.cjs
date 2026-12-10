@@ -118,6 +118,8 @@ module.exports = async function checkSharedWorkspace(browser,origin) {
     await manuscript.getByLabel('Submission stage',{exact:true}).selectOption('Conference Paper Accepted');
     await manuscript.getByRole('button',{name:'Save manuscript',exact:true}).click();
     await publicManuscript.getByText(/Conference Paper Accepted/).waitFor();
+    assert.equal(await owner.locator('#labMemberProfile').getByText('Shared research manuscript',{exact:true}).count(),1);
+    assert.equal(await owner.locator('.member-achievements').getByText('Shared research manuscript',{exact:true}).count(),0);
     await member.locator('.pipeline-row').filter({hasText:'Shared research manuscript'}).getByRole('button',{name:'Edit',exact:true}).click();
     manuscript=member.getByRole('dialog',{name:'Edit manuscript',exact:true});
     const concurrentlyEdited = Object.values(records.labUpdates).find(item=>item.title==='Shared research manuscript');
@@ -298,10 +300,10 @@ module.exports = async function checkSharedWorkspace(browser,origin) {
     await member.getByLabel('Work type',{exact:true}).selectOption('Conference Paper');
     await member.getByLabel('My event status').selectOption('Conference Paper Accepted');
     await member.getByRole('button',{name:'Save my status'}).click();
-    await profile.locator('.member-achievements').getByText('Conference Paper Accepted',{exact:true}).first().waitFor();
-    const acceptedItem = profile.locator('.member-achievements li').filter({hasText:'Two-session test'});
-    assert.equal(await acceptedItem.getByRole('button',{name:'Details',exact:true}).count(),0);
-    await acceptedItem.getByRole('button',{name:'Two-session test',exact:true}).click();
+    await profile.getByRole('heading',{name:'Conference Paper Accepted (1)',exact:true}).waitFor();
+    assert.equal(await profile.getByText('Two-session test',{exact:true}).count(),1);
+    assert.equal(await profile.locator('.member-achievements').getByText('Two-session test',{exact:true}).count(),0);
+    await profile.locator('.member-profile-events').getByRole('button',{name:'Two-session test',exact:true}).click();
     await owner.locator('#detailDialog[open]').waitFor();
     await owner.keyboard.press('Escape');
 
