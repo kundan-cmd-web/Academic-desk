@@ -1194,17 +1194,17 @@ function sharedResearchItems(memberId) {
   }
   return [...unique.values()].sort((a,b)=>(b.updatedAt || b.createdAt || 0)-(a.updatedAt || a.createdAt || 0));
 }
-function researchDetailsAction(item) {
-  if (item.sourceEventId) return '<button type="button" class="small" data-research-event="' + esc(item.sourceEventId) + '">Details</button>';
-  if (item.sourceManuscriptId) return '<button type="button" class="small" data-manuscript-view="' + esc(item.sourceManuscriptId) + '">Details</button>';
-  return '';
+function researchTitle(item) {
+  const label = esc(item.title);
+  if (item.sourceEventId) return '<button type="button" class="research-title-button" data-research-event="' + esc(item.sourceEventId) + '">' + label + '</button>';
+  if (item.sourceManuscriptId) return '<button type="button" class="research-title-button" data-manuscript-view="' + esc(item.sourceManuscriptId) + '">' + label + '</button>';
+  return '<strong>' + label + '</strong>';
 }
 function researchOverviewRow(item) {
   if (item.researchSource === 'update') return labRecordRow(item,'update');
-  return '<div class="lab-item"><div class="lab-item-content"><b>' + esc(item.title) +
-    '</b><p class="muted">' + esc(submissionLabel(item.stage)) + '</p>' +
-    labAuthorBadge(item.authorId,sharedMemberName(item.authorId)) + '</div><div class="actions">' +
-    researchDetailsAction(item) + '</div></div>';
+  return '<div class="lab-item"><div class="lab-item-content">' + researchTitle(item) +
+    '<p class="muted">' + esc(submissionLabel(item.stage)) + '</p>' +
+    labAuthorBadge(item.authorId,sharedMemberName(item.authorId)) + '</div></div>';
 }
 function bindResearchDetails(root) {
   root.querySelectorAll('[data-research-event]').forEach(button => button.onclick = () => {
@@ -1270,9 +1270,9 @@ function paintMemberProfile() {
   const achievements = dialog.querySelector('.member-achievements');
   achievements.innerHTML = '<div class="section-head"><h3>Academic activity (' + items.length + ')</h3>' +
     (uid === currentMemberId() ? '<button class="secondary" data-add-research>Add entry</button>' : '') + '</div>' +
-    (items.length ? '<ul>' + items.map(item => '<li><strong>' + esc(item.title) + '</strong><small>' +
+    (items.length ? '<ul>' + items.map(item => '<li>' + researchTitle(item) + '<small>' +
       esc([submissionLabel(item.stage),item.description].filter(Boolean).join(' · ')) +
-      '</small>' + researchDetailsAction(item) + '</li>').join('') + '</ul>' : '<p class="muted">No academic activity shared yet.</p>');
+      '</small></li>').join('') + '</ul>' : '<p class="muted">No academic activity shared yet.</p>');
   achievements.querySelector('[data-add-research]')?.addEventListener('click',()=>openLabForm(labSections.find(section=>section.type==='update')));
   bindResearchDetails(achievements);
 
