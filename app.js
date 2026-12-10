@@ -46,6 +46,56 @@ function populateEventTypes(select, current = '') {
   }));
   select.value = current || 'Conference';
 }
+const workStages = {
+  'Journal Paper':['Draft Stage','Submitted','Under Review','Revision Required','Revision Submitted','Accepted','Rejected','Published'],
+  'Conference Paper':['Submitted','Accepted','Rejected','Presented','Published'],
+  'Poster':['Submitted','Presented','Rejected'],
+  'Proposal':['Submitted','Accepted','Rejected'],
+  'Planning':['Targeting','Pending','Want to discuss','Needs review','Drafting'],
+  'Academic activity':['Research in Progress','Paper Drafting','Award','Grant awarded','Presentation delivered','Completed'],
+};
+function workStatus(type, stage) {
+  return ['Planning','Academic activity'].includes(type) ? stage : type + ' ' + stage;
+}
+const categorizedStatuses = Object.entries(workStages).flatMap(([type,stages])=>stages.map(stage=>workStatus(type,stage)));
+function inferWorkType(status, eventType = '') {
+  const explicit = Object.keys(workStages).find(type=>status?.startsWith(type + ' '));
+  if (explicit) return explicit;
+  if (workStages.Planning.includes(status)) return 'Planning';
+  if (workStages['Academic activity'].includes(status)) return 'Academic activity';
+  if (/journal|article|special issue|call for papers/i.test(eventType)) return 'Journal Paper';
+  if (fundingTypes.includes(eventType)) return 'Proposal';
+  if (/poster/i.test(status || eventType)) return 'Poster';
+  return 'Conference Paper';
+}
+function configureWorkStages(stageSelect, status = '', savedType = '', eventType = '', includeActivity = false, allowPlanning = true) {
+  const form = stageSelect.form;
+  let typeSelect = form.elements.namedItem('workflowType');
+  if (!typeSelect) {
+    const label = document.createElement('label');
+    label.textContent = 'Work type';
+    typeSelect = document.createElement('select');
+    typeSelect.name = 'workflowType';
+    typeSelect.setAttribute('aria-label','Work type');
+    label.append(typeSelect);
+    stageSelect.closest('label').before(label);
+  }
+  const available = Object.keys(workStages).filter(type=>(includeActivity || type!=='Academic activity') && (allowPlanning || type!=='Planning'));
+  let type = available.includes(savedType) ? savedType : inferWorkType(status,eventType);
+  if (!available.includes(type)) type=allowPlanning ? 'Planning' : 'Conference Paper';
+  typeSelect.replaceChildren(...available.map(value=>new Option(value==='Planning'?'Planning / discussion':value,value)));
+  typeSelect.value=type;
+  const fill = current => {
+    stageSelect.replaceChildren(new Option('Choose stage',''));
+    for (const stage of workStages[typeSelect.value]) stageSelect.add(new Option(stage,workStatus(typeSelect.value,stage)));
+    if (current && ![...stageSelect.options].some(option=>option.value===current)) {
+      stageSelect.add(new Option('Current · ' + submissionLabel(current),current));
+    }
+    stageSelect.value=current;
+  };
+  fill(status);
+  typeSelect.onchange=()=>fill('');
+}
 const submissionStatuses = ['Abstract','Full Paper','Proposal','Poster','Application','Revised Paper','Camera-ready Paper'].flatMap(type =>
   ['Submitted','Under Review','Revision Required','Accepted','Rejected','Withdrawn'].map(action => type + ' ' + action));
 function submissionLabel(status) {
@@ -1083,7 +1133,7 @@ function eventVersion(event) {
 }
 
 const memberEventStatuses = ['Targeting','Pending','Want to discuss','Needs review','Drafting','Applied',
-  'Submitted','Under review','Revision required','Accepted','Abstract accepted','Full paper accepted','Poster accepted','Proposal accepted','Other submission accepted','Published','Rejected','Withdrawn',...submissionStatuses];
+  'Submitted','Under review','Revision required','Accepted','Abstract accepted','Full paper accepted','Poster accepted','Proposal accepted','Other submission accepted','Published','Rejected','Withdrawn',...submissionStatuses,...categorizedStatuses];
 
 function uniqueStatusOptions(values, selected = '') {
   const byLabel = new Map();
@@ -1127,7 +1177,7 @@ function memberNavigation(members, selectedId) {
     labAuthorBadge(member.id,member.displayName) + '</a>').join('') + '</nav>';
 }
 
-const achievementStages = ['Award','Grant awarded','Presentation delivered','Published','Accepted',...memberEventStatuses.filter(status => / accepted$/i.test(status))];
+const achievementStages = ['Award','Grant awarded','Presentation delivered','Published','Accepted',...memberEventStatuses.filter(status => / (accepted|published|presented)$/i.test(status))];
 
 function sharedResearchItems(memberId) {
   const updates = labState.updates.map(record => ({...record,researchSource:'update'}));
@@ -1330,11 +1380,10 @@ function refreshSharedProgress() {
   const mine = progress.find(item => item.authorId === currentMemberId());
   summary.textContent = progress.map(item => `${sharedMemberName(item.authorId)} · ${submissionLabel(item.status)}`).join(' · ');
   const status = mine?.status || '';
-  if (form.dataset.savedStatus !== status) {
-    form.elements.status.replaceChildren(...uniqueStatusOptions(memberEventStatuses,status));
-    form.elements.status.prepend(new Option('Choose my event status',''));
-    form.elements.status.value = status;
-    form.dataset.savedStatus = status;
+  const savedKey = status + '|' + (mine?.workflowType || '');
+  if (form.dataset.savedStatus !== savedKey) {
+    configureWorkStages(form.elements.status,status,mine?.workflowType,event.type);
+    form.dataset.savedStatus = savedKey;
   }
 }
 
@@ -1345,25 +1394,32 @@ function bindSharedProgress(event) {
   const button = form.querySelector('button');
   const feedback = panel.querySelector('[role="status"]');
   refreshSharedProgress();
+  const clear = document.createElement('button');
+  clear.type='button';clear.className='secondary';clear.textContent='Clear status';
+  clear.onclick=()=>{select.value='';form.dataset.clearRequested='true';form.requestSubmit();};
+  form.append(clear);
   form.onsubmit = async submit => {
     submit.preventDefault();
     if (button.disabled || !labState.events.some(item => item.id === event.id && eventVersion(item) === eventVersion(event))) return;
     const status = select.value;
+    const workflowType=form.elements.workflowType.value;
+    if (!status && !form.dataset.clearRequested) { feedback.textContent='Choose a stage, or use Clear status.';return; }
+    delete form.dataset.clearRequested;
     if (status && !memberEventStatuses.includes(status)) return;
     const uid = currentMemberId();
     const progressId = 'event-progress:' + encodeURIComponent(uid) + ':' + encodeURIComponent(event.id);
     const ref = labSdk.doc(labSdk.db, 'labUpdates', progressId);
-    button.disabled = true;
+    button.disabled = clear.disabled = true;
     feedback.textContent = navigator.onLine ? 'Saving…' : 'Waiting to sync when you reconnect.';
     try {
       if (status) await labSdk.setDoc(ref, {kind:'event-progress', eventId:event.id, eventVersion:eventVersion(event),
-        status, authorId:uid, updatedAt:Date.now()});
+        status, workflowType, authorId:uid, updatedAt:Date.now()});
       else await labSdk.deleteDoc(ref);
       feedback.textContent = status ? 'Status saved.' : 'Status cleared.';
     } catch (error) {
       feedback.textContent = error.message || 'Could not save your status.';
     } finally {
-      button.disabled = false;
+      button.disabled = clear.disabled = false;
     }
   };
 }
@@ -1592,7 +1648,7 @@ function openLabForm(section, record, initialStage = '') {
     <label class="span-2">${titleLabel}<input required name="title" placeholder="${placeholder}"></label>
     ${isEvent ? '<label>Event type<select name="type"><option value="">Choose type</option></select></label>' : ''}
     ${isEvent || isReminder ? '<label>' + (isEvent ? 'Event date' : 'Remind on') + '<input name="date" type="date" required></label><p class="muted span-2" data-countdown aria-live="polite"></p>' : ''}
-    ${kind === 'update' ? '<label class="span-2">Research stage<select name="stage"><option value="">Choose stage</option></select></label>' : ''}
+    ${kind === 'update' ? '<label class="span-2">Research stage<select name="stage" aria-label="Research stage"><option value="">Choose stage</option></select></label>' : ''}
     <label class="span-2">${({event:'Event details',reminder:'Reminder notes',announcement:'Announcement message',update:'Progress and next steps'})[kind]}
     <textarea name="description" rows="3"></textarea></label></div>
     <p role="status"></p><div class="modal-footer"><button type="button" class="secondary">Cancel</button>
@@ -1608,8 +1664,7 @@ function openLabForm(section, record, initialStage = '') {
     const value = record?.[select.name] || initialStage;
     if (isEvent) populateEventTypes(select,value);
     else {
-      for (const option of uniqueStatusOptions([...options, ...(value ? [value] : [])],value)) select.add(option);
-      select.value = value;
+      configureWorkStages(select,value,record?.workflowType || (value ? '' : 'Academic activity'),'',true);
     }
   }
   if (fields.date) {
@@ -1659,6 +1714,7 @@ function openLabForm(section, record, initialStage = '') {
       if (isEvent && record?.startDate) data.startDate = fields.date.value;
     }
     if (select) data[select.name] = select.value;
+    if (fields.workflowType) data.workflowType=fields.workflowType.value;
     submit.disabled = true;
     status.textContent = navigator.onLine ? 'Saving…' : 'Waiting to sync when you reconnect.';
     try {
@@ -2011,8 +2067,8 @@ function showSharedDetails(event, {showAuthor = true} = {}) {
     <h3>Important dates</h3>${(event.deadlines || []).map(row => `<p>${esc(row.type)} · ${esc(row.date)} · ${esc(deadlineStatusLabel(row.status))}</p>`).join('') || '<p>No deadlines provided.</p>'}
     ${trackProgress ? `<section class="shared-event-progress" id="sharedEventProgress" data-event-id="${esc(event.id)}" data-event-version="${esc(eventVersion(event))}">
       <h3>Lab member updates</h3><p class="muted" data-progress-summary aria-live="polite"></p>
-      <form class="actions"><label>My event status<select name="status"><option value="">Not recorded</option>
-      ${uniqueStatusOptions(memberEventStatuses).map(option => option.outerHTML).join('')}</select></label><button class="primary" type="submit">Save my status</button></form>
+      <form class="actions"><label>My event status<select name="status" aria-label="My event status"><option value="">Not recorded</option>
+      </select></label><button class="primary" type="submit">Save my status</button></form>
       <p class="muted">Your status is visible to the lab.</p><p role="status"></p></section>` : ''}`;
   if (trackProgress) bindSharedProgress(event);
   $('#detailDialog').showModal();
@@ -3114,7 +3170,8 @@ function openManuscriptForm(record, readOnly = false) {
     '<div class="modal-footer">' + (readOnly ? '' : '<button class="primary" type="submit">Save manuscript</button>') + '</div></form>';
   const form = dialog.querySelector('form');
   for (const key of ['title','eventTitle','notes']) form.elements[key].value = record?.[key] || '';
-  form.elements.stage.replaceChildren(...uniqueStatusOptions([...stages,...submissionStatuses],record?.stage || 'Interested'));
+  configureWorkStages(form.elements.stage,record?.stage || '',record?.workflowType,'',false,false);
+  form.elements.stage.required=true;
   if (readOnly) form.querySelectorAll('input,textarea,select').forEach(field=>field.disabled=true);
   form.querySelector('.icon').onclick=()=>dialog.close();
   dialog.addEventListener('close',()=>dialog.remove(),{once:true});
@@ -3122,7 +3179,7 @@ function openManuscriptForm(record, readOnly = false) {
     event.preventDefault();
     if (readOnly || !form.reportValidity()) return;
     const submit=form.querySelector('[type=submit]'), status=form.querySelector('[role=status]');
-    const data={title:form.elements.title.value.trim(),eventTitle:form.elements.eventTitle.value.trim(),stage:form.elements.stage.value,notes:form.elements.notes.value.trim(),updatedAt:Date.now()};
+    const data={title:form.elements.title.value.trim(),eventTitle:form.elements.eventTitle.value.trim(),stage:form.elements.stage.value,workflowType:form.elements.workflowType.value,notes:form.elements.notes.value.trim(),updatedAt:Date.now()};
     if (!data.title) {status.textContent='Enter a manuscript title.';return;}
     submit.disabled=true;
     status.textContent=navigator.onLine?'Saving…':'Saved changes are waiting for a connection. Keep this draft open until synchronization finishes.';

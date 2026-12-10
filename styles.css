@@ -591,3 +591,8 @@ body.dark { --trog-navy:#a7bfe4; --trog-green:#a2c098; --trog-terracotta:#e6a18b
 .member-profile-manuscripts { margin:1rem 0; padding:1rem; border:1px solid var(--line); border-radius:.65rem; }
 .member-profile-manuscripts > .section-head { padding:.65rem; border-radius:.45rem; background:var(--soft); }
 .member-profile-manuscripts .pipeline { margin:.75rem 0; }
+
+#sharedEventProgress form.actions { display:flex; flex-wrap:wrap; align-items:end; gap:.75rem; }
+#sharedEventProgress form.actions label { min-width:0; flex:1 1 180px; }
+#sharedEventProgress form.actions select { width:100%; min-width:0; }
+#sharedEventProgress form.actions button { min-height:40px; }
