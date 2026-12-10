@@ -587,3 +587,7 @@ body.dark { --trog-navy:#a7bfe4; --trog-green:#a2c098; --trog-terracotta:#e6a18b
 .trog-reading-mark { width:64px; height:70px; margin:.75rem 0; }
 .trog-urgent-mark { display:inline-block; width:24px; height:27px; margin-inline-start:.4rem; vertical-align:middle; }
 @media(prefers-reduced-motion:reduce) { .trog-mascot:hover .trog-character { transform:none; } }
+
+.member-profile-manuscripts { margin:1rem 0; padding:1rem; border:1px solid var(--line); border-radius:.65rem; }
+.member-profile-manuscripts > .section-head { padding:.65rem; border-radius:.45rem; background:var(--soft); }
+.member-profile-manuscripts .pipeline { margin:.75rem 0; }

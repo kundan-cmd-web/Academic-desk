@@ -25,9 +25,13 @@ module.exports = async function checkSharedWorkspace(browser,origin) {
       window.addEventListener(ref.path,refresh);refresh();
       return ()=>{active=false;window.removeEventListener(ref.path,refresh)};
     }
-    export const runTransaction=async(_,callback)=>callback({
-      get:getDoc,delete:ref=>testRemove(ref.path,ref.id),update:()=>{throw Error('Unexpected update');}
-    });
+    export const runTransaction=async(_,callback)=>{
+      const changes=[];
+      await callback({get:getDoc,set:(ref,data)=>changes.push(()=>testCreate(ref.path,data,ref.id)),
+        delete:ref=>changes.push(()=>testRemove(ref.path,ref.id)),
+        update:(ref,data)=>changes.push(()=>testCreate(ref.path,data,ref.id))});
+      for(const change of changes)await change();
+    };
     export const addDoc=async(ref,data)=>testCreate(ref.path,data),
       setDoc=async(ref,data)=>testCreate(ref.path,data,ref.id),
       updateDoc=async(ref,data)=>testCreate(ref.path,data,ref.id),
@@ -53,6 +57,10 @@ module.exports = async function checkSharedWorkspace(browser,origin) {
         return route.fulfill({contentType:'text/javascript',headers:{'access-control-allow-origin':'*'},body:{app,auth,firestore}[type]});
       });
       await page.goto(origin+'/#lab');
+      if(uid==='member') { await page.evaluate(async()=>{
+        const {put}=await import('/db.js?v=26.12.02-7');
+        await put('submissions',{id:'legacy-manuscript',title:'Existing member manuscript',eventTitle:'Target journal',stage:'Full Paper Submitted',updatedAt:1});
+      }); await page.reload(); }
       await page.locator('#googleLabSignIn').click();
       if(uid==='outside'){
         await page.locator('#labSignInStatus').getByText(/outside the lab roster/).waitFor();
@@ -69,6 +77,42 @@ module.exports = async function checkSharedWorkspace(browser,origin) {
       }
     }
     const [owner,member]=clients;
+    await owner.locator('#nav a[href="#members"]').click();
+    await owner.locator('[data-profile-uid="member"]').click();
+    await owner.locator('.member-profile-manuscripts').getByText('Existing member manuscript',{exact:true}).waitFor();
+    assert.equal(Object.values(records.labUpdates).filter(item=>item.sourceSubmissionId==='legacy-manuscript').length,1);
+    await member.locator('#nav a[href="#submissions"]').click();
+    await member.getByRole('button',{name:'Add manuscript',exact:true}).click();
+    let manuscript = member.getByRole('dialog',{name:'Add manuscript',exact:true});
+    await manuscript.getByLabel('Manuscript title',{exact:true}).fill('Shared research manuscript');
+    await manuscript.getByLabel('Submission stage',{exact:true}).selectOption('Abstract Submitted');
+    await manuscript.getByRole('button',{name:'Save manuscript',exact:true}).click();
+    const publicManuscript = owner.locator('.member-profile-manuscripts .pipeline-row').filter({hasText:'Shared research manuscript'});
+    await publicManuscript.waitFor();
+    assert.equal(await publicManuscript.getByRole('button',{name:'Edit',exact:true}).count(),1);
+    await member.locator('.pipeline-row').filter({hasText:'Shared research manuscript'}).getByRole('button',{name:'Edit',exact:true}).click();
+    manuscript=member.getByRole('dialog',{name:'Edit manuscript',exact:true});
+    await manuscript.getByLabel('Submission stage',{exact:true}).selectOption('Abstract Accepted');
+    await manuscript.getByRole('button',{name:'Save manuscript',exact:true}).click();
+    await publicManuscript.getByText(/Abstract Accepted/).waitFor();
+    await member.locator('.pipeline-row').filter({hasText:'Shared research manuscript'}).getByRole('button',{name:'Edit',exact:true}).click();
+    manuscript=member.getByRole('dialog',{name:'Edit manuscript',exact:true});
+    const concurrentlyEdited = Object.values(records.labUpdates).find(item=>item.title==='Shared research manuscript');
+    concurrentlyEdited.editRevision++;
+    await manuscript.getByLabel('Manuscript title',{exact:true}).fill('Stale edit must not overwrite');
+    await manuscript.getByRole('button',{name:'Save manuscript',exact:true}).click();
+    await manuscript.getByRole('status').getByText(/changed elsewhere/).waitFor();
+    assert.equal(concurrentlyEdited.title,'Shared research manuscript');
+    await manuscript.getByRole('button',{name:'Close manuscript',exact:true}).click();
+    await member.locator('.pipeline-row').filter({hasText:'Shared research manuscript'}).getByRole('button',{name:'Move to Bin',exact:true}).click();
+    await publicManuscript.waitFor({state:'detached'});
+    const originalCount = Object.values(records.labUpdates).filter(item=>item.sourceSubmissionId==='legacy-manuscript').length;
+    await member.locator('#nav a[href="#submissions"]').click();
+    assert.equal(originalCount,1);
+    await owner.locator('#nav a[href="#lab"]').click();
+    await member.locator('#nav a[href="#lab"]').click();
+    assert.equal(await owner.locator('#nav a[href="#reports"]').count(),0);
+
     await member.locator('#nav a[href="#lab"]').click();
     await member.locator('#addLabEvent').click();
     const grantForm = member.locator('.lab-compose[open]');
@@ -228,7 +272,7 @@ module.exports = async function checkSharedWorkspace(browser,origin) {
     await profile.getByRole('heading',{name:'Needs review (1)',exact:true}).waitFor();
     await member.getByLabel('My event status').selectOption('Abstract Accepted');
     await member.getByRole('button',{name:'Save my status'}).click();
-    await profile.locator('.member-achievements').getByText('Abstract Accepted',{exact:true}).waitFor();
+    await profile.locator('.member-achievements').getByText('Abstract Accepted',{exact:true}).first().waitFor();
     await owner.locator('#pageTitle').getByText("Lab Members' Academic Portfolio",{exact:true}).waitFor();
     assert.equal(await profile.locator('.portfolio-header').count(),0);
     await member.keyboard.press('Escape');

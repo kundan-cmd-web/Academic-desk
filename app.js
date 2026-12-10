@@ -2,8 +2,8 @@ import { all, put, remove, saveMergedEvent, isBinned, changePersonalBin, applyPe
 import { eventSourceUrl, requestGeminiEventDraft, requestGeminiLinkDraft, verifiedScanAdmin } from './image-event-scan.js?v=26.12.01-1';
 import { combineEventDetails, mergePersonalEvents, omitMergedCopies } from './event-merge.js';
 const $=s=>document.querySelector(s),view=$('#view'),today=new Date();today.setHours(0,0,0,0);let events=[],submissions=[],route='lab',month=new Date(today.getFullYear(),today.getMonth(),1),search='',googleClientId=localStorage.getItem('academic-desk-google-client-id')||'',googleTokenClient,deadlineTypeFilter='',deadlineQuickFilter='all',autoDriveSync=localStorage.getItem('academic-desk-auto-drive-sync')==='true',syncTimer;
-const APP_VERSION='TROG Desk v26.12.09';
-const NAV=[['lab','Lab Workspace Dashboard'],['members','Lab members'],['events','All events'],['deadlines','Personal deadlines'],['calendar','Calendar'],['submissions','My submissions'],['notifications','Personal reminders'],['reports','Reports'],['bin','Bin'],['backup','Data backup & sync'],['settings','Settings']];
+const APP_VERSION='TROG Desk v26.12.10';
+const NAV=[['lab','Lab Workspace Dashboard'],['members','Lab members'],['events','All events'],['deadlines','Personal deadlines'],['calendar','Calendar'],['submissions','My submissions'],['notifications','Personal reminders'],['bin','Bin'],['backup','Data backup & sync'],['settings','Settings']];
 const EVENT_CATEGORIES = [
   ['conferences', 'Conferences'],
   ['journals', 'Articles'],
@@ -671,6 +671,7 @@ function bind(){
 // Hybrid operation: IndexedDB handles offline use; Drive sync is optional when online.
 let driveSyncQueue = Promise.resolve();
 function scheduleCloudSync() {
+  publishLocalManuscripts();
   if (!labAdmin || !autoDriveSync || !googleClientId || !navigator.onLine) return;
   clearTimeout(syncTimer);
   syncTimer = setTimeout(() => mergedGoogleSync('sync', true), 1200);
@@ -738,8 +739,8 @@ function loadOcr(){return new Promise((resolve,reject)=>{if(window.Tesseract)ret
 
 // Shared Lab Workspace. Personal events remain only in IndexedDB; these records
 // live in Firestore and are available to every invited browser session.
-let baseRender=render,labSdk,labUser,labAdmin=false,labState={members:[],events:[],updates:[],announcements:[],reminders:[],eventProgress:[]},labUnsubscribers=[];
-render=()=>{if(route==='dashboard'){location.replace('#lab');return}if(route==='lab'){renderNav();$('#pageTitle').textContent='Lab Workspace Dashboard';labWorkspace();return}baseRender()};
+let baseRender=render,labSdk,labUser,labAdmin=false,labState={members:[],events:[],updates:[],announcements:[],reminders:[],eventProgress:[],manuscripts:[]},labUnsubscribers=[];
+render=()=>{if(route==='reports'){location.replace('#members');return}if(route==='dashboard'){location.replace('#lab');return}if(route==='lab'){renderNav();$('#pageTitle').textContent='Lab Workspace Dashboard';labWorkspace();return}baseRender()};
 const labEsc = esc;
 const labMemberPalette = ['#1E40AF', '#9A3412', '#6B21A8', '#115E59', '#9D174D', '#374151', '#854D0E', '#3730A3'];
 
@@ -830,10 +831,12 @@ async function connectLab() {
       render();
       return;
     }
-    const activity = name === 'updates' ? records.filter(record => record.kind !== 'event-progress') : records;
+    const activity = name === 'updates' ? records.filter(record => !['event-progress','manuscript'].includes(record.kind)) : records;
+    if (name === 'updates') labState.manuscripts = records.filter(record => record.kind === 'manuscript' && !record.bin);
     if (name === 'updates') labState.eventProgress = records.filter(record => record.kind === 'event-progress' && !record.bin);
     labState[name] = activity.filter(record => !record.bin);
-    if (name !== 'members') labBin[name] = activity.filter(record => record.bin);
+    if (name === 'members') publishLocalManuscripts();
+    if (name !== 'members') labBin[name] = (name === 'updates' ? records.filter(record => record.kind !== 'event-progress') : activity).filter(record => record.bin);
     if (name === 'members' && route === 'members') preserveUiFocus(view,labMemberDirectory);
     if (name === 'events' && eventListRoutes.has(route)) refreshEventList?.();
     if (route === 'calendar' && ['members', 'events'].includes(name)) refreshCalendarEntries?.();
@@ -867,6 +870,7 @@ async function connectLab() {
   scheduleCloudSync();
   watch('members','labMembers');
   labSections.forEach(section => watch(section.records, section.collection));
+  publishLocalManuscripts();
   if (route === 'bin') renderBin();
   paintLab();
 }
@@ -970,7 +974,7 @@ function renderBin() {
     ...personalBin.submissions.filter(record => !record.purged).map(record => ({record, name:'submissions', label:'Submission'})),
   ];
   const shared = labSections.flatMap(section => labBin[section.records].filter(canManageLabRecord)
-    .map(record => ({record, collection:section.collection, label:section.itemLabel})));
+    .map(record => ({record, collection:section.collection, label:record.kind === 'manuscript' ? 'Manuscript' : section.itemLabel})));
   const deletedAt = entry => entry.record.deletedAt || entry.record.bin?.deletedAt;
   const list = (entries, empty) => entries.sort((a, b) => deletedAt(b) - deletedAt(a))
     .map(entry => `<div class="lab-item"><div class="lab-item-content"><b>${esc(entry.record.title || entry.record.text || 'Untitled')}</b>
@@ -1087,7 +1091,7 @@ function labMemberDirectory() {
     }
     view.innerHTML = '<section class="panel" id="labMemberProfile">' +
       memberNavigation(members, selected.id) +
-      '<div class="member-achievements"></div><div class="member-profile-events"></div></section>';
+      '<div class="member-achievements"></div><div class="member-profile-manuscripts"></div><div class="member-profile-events"></div></section>';
     view.firstElementChild.dataset.uid = selected.id;
     refreshMemberProfile();
     return;
@@ -1155,6 +1159,13 @@ function paintMemberProfile() {
     const event = labState.events.find(item => item.id === button.dataset.profileEvent);
     if (event) showSharedDetails(event);
   });
+  const manuscripts = labState.manuscripts.filter(item => item.authorId === uid);
+  dialog.querySelector('.member-profile-manuscripts').innerHTML = '<div class="section-head"><h3>Manuscripts (' + manuscripts.length +
+    ')</h3>' + (uid === currentMemberId() ? '<button class="secondary" data-add-manuscript>Add manuscript</button>' : '') +
+    '</div><p class="muted">Shared with everyone in the lab.</p>' + manuscriptRows(manuscripts);
+  dialog.querySelector('[data-add-manuscript]')?.addEventListener('click',()=>openManuscriptForm());
+  bindManuscriptRows(dialog.querySelector('.member-profile-manuscripts'));
+  milestones.push(...manuscripts.filter(item => achievementStages.includes(item.stage)));
   const updates = labState.updates.filter(item => item.authorId === uid);
   milestones.push(...updates.filter(item => achievementStages.includes(item.stage)));
   milestones.sort((a,b) => (b.updatedAt || 0) - (a.updatedAt || 0));
@@ -2837,12 +2848,13 @@ paintLab = () => {
 function clearLabSession() {
   labProfileId = null;
   labUnsubscribers.splice(0).forEach(stop => stop());
-  for (const key of ['events','members','reminders','announcements','updates','eventProgress']) labState[key] = [];
+  for (const key of ['events','members','reminders','announcements','updates','eventProgress','manuscripts']) labState[key] = [];
   for (const key of Object.keys(labBin)) labBin[key] = [];
   labAdmin = false;
   labUser = null;
   labState.adminId = '';
   delete labState.syncError;
+  manuscriptMigrationMessage = '';
   clearTimeout(syncTimer);
   driveSession = null;
   localStorage.removeItem('academic-desk-lab-admin');
@@ -2867,7 +2879,7 @@ function showLabUnavailable() {
 
 function privacyPage() {
   view.innerHTML = `<section class="panel privacy-panel"><h2>Privacy & data</h2>
-    <h3>On this device</h3><p>This browser profile stores your personal events, manuscripts, Bin, and preferences. Anyone using the same browser profile can open the personal calendar. Use a separate browser profile on a shared computer.</p>
+    <h3>On this device</h3><p>This browser profile stores your personal events, local manuscript copies, Bin, and preferences. Manuscripts published to the lab are visible in the author’s academic portfolio. Anyone using the same browser profile can open the personal calendar. Use a separate browser profile on a shared computer.</p>
     <h3>Shared lab</h3><p>Google sign-in identifies rostered members. Firebase stores your display name, account ID, and the activities you share. Lab members can read shared records. Previously viewed lab data can stay cached on this device after sign-out. Clear this site's browser storage to remove cached lab data. Export your personal records first.</p>
     <p>Use your profile to change your display name. Signed-in members with linked accounts can delete their lab profile and app sign-in below. The administrator can help with older guest profiles. The workspace owner must transfer ownership first. Move shared records to the Bin and permanently delete them there if you want them removed.</p>
     <h3>Optional services</h3><p>Google Drive sync sends your personal records, including notes and Bin entries, to the connected account’s private app-data folder. Basic image recognition runs on this device and downloads recognition software. Lab members’ AI imports send the chosen image or public link to Google Gemini. Your Gemini key is saved for your lab sign-in on this browser. Use a trusted browser profile. Use the Calendar key control to remove it.</p>
@@ -2976,22 +2988,134 @@ function bindReminderPermission() {
   };
 }
 
-const personalManuscriptList = submissionList;
+let manuscriptMigration;
+let manuscriptMigrationMessage = '';
+function publishLocalManuscripts() {
+  if (manuscriptMigration || !navigator.onLine || !labSdk || !labUser || !labUnsubscribers.length) return;
+  const uid = currentMemberId(), sdk = labSdk;
+  if (!labState.members.some(member => member.id === uid)) return;
+  const pending = submissions.filter(record => !record.sharedRecordId && !record.sharedProfileId);
+  if (!pending.length) return;
+  manuscriptMigration = (async () => {
+    manuscriptMigrationMessage = 'Sharing saved manuscripts with the lab…';
+    for (const record of pending) {
+      if (currentMemberId() !== uid) break;
+      const sharedRecordId = 'manuscript:' + encodeURIComponent(uid) + ':' + encodeURIComponent(record.id);
+      const ref = sdk.doc(sdk.db,'labUpdates',sharedRecordId);
+      await sdk.runTransaction(sdk.db,async transaction => {
+        const existing = await transaction.get(ref);
+        // Stable IDs make retries safe. Existing shared edits and Bin state win.
+        if (!existing.exists()) transaction.set(ref,{
+          kind:'manuscript',title:record.title,eventTitle:record.eventTitle || '',stage:record.stage || 'Interested',
+          notes:typeof record.notes === 'string' ? record.notes : '',
+          authorId:uid,authorName:sharedMemberName(uid),sourceSubmissionId:record.id,
+          createdAt:record.createdAt || record.updatedAt || Date.now(),updatedAt:record.updatedAt || Date.now(),editRevision:0,
+        });
+      });
+      const linked = {...record,sharedRecordId,sharedProfileId:uid};
+      await put('submissions',linked);
+      submissions = submissions.map(item => item.id === record.id ? linked : item);
+    }
+    manuscriptMigrationMessage = '';
+  })().catch(() => {
+    manuscriptMigrationMessage = 'Some local manuscripts have not synced yet. Reconnect or use Retry sharing.';
+  }).finally(() => {
+    manuscriptMigration = null;
+    if (route === 'submissions') render();
+    if (route === 'members') refreshMemberProfile();
+  });
+}
+window.addEventListener('online',publishLocalManuscripts);
+function manuscriptRows(records) {
+  return records.length ? '<div class="pipeline">' + [...records].sort((a,b)=>(b.updatedAt || 0)-(a.updatedAt || 0)).map(record =>
+    '<div class="pipeline-row"><div><b>' + esc(record.title) + '</b><p class="muted">' + esc(record.eventTitle || 'Standalone manuscript') +
+    ' · ' + esc(submissionLabel(record.stage)) + '</p></div><div class="actions"><button class="secondary" data-manuscript-view="' + esc(record.id) +
+    '">Details</button>' + (canManageLabRecord(record) ? '<button class="secondary" data-manuscript-edit="' + esc(record.id) +
+    '">Edit</button><button class="secondary danger" data-manuscript-bin="' + esc(record.id) + '">Move to Bin</button>' : '') + '</div></div>').join('') + '</div>' :
+    '<p class="empty">No shared manuscripts yet.</p>';
+}
+function bindManuscriptRows(root) {
+  root.querySelectorAll('[data-manuscript-view]').forEach(button => button.onclick = () => {
+    const record = labState.manuscripts.find(item => item.id === button.dataset.manuscriptView);
+    if (record) openManuscriptForm(record,true);
+  });
+  root.querySelectorAll('[data-manuscript-edit]').forEach(button => button.onclick = () => {
+    const record = labState.manuscripts.find(item => item.id === button.dataset.manuscriptEdit);
+    if (record) openManuscriptForm(record);
+  });
+  root.querySelectorAll('[data-manuscript-bin]').forEach(button => button.onclick = async () => {
+    const record = labState.manuscripts.find(item => item.id === button.dataset.manuscriptBin);
+    if (!record || !canManageLabRecord(record)) return;
+    button.disabled = true;
+    try { await labSdk.updateDoc(labSdk.doc(labSdk.db,'labUpdates',record.id),{bin:{id:id(),deletedAt:Date.now(),deletedBy:currentMemberId()}}); }
+    catch { alert('Could not move the manuscript to the shared Bin.'); button.disabled = false; }
+  });
+}
+function openManuscriptForm(record, readOnly = false) {
+  if (record && !canManageLabRecord(record)) readOnly = true;
+  const dialog = document.createElement('dialog');
+  dialog.setAttribute('aria-labelledby','manuscriptFormTitle');
+  dialog.innerHTML = '<form class="modal"><div class="modal-head"><h2 id="manuscriptFormTitle">' +
+    (readOnly ? 'Manuscript details' : record ? 'Edit manuscript' : 'Add manuscript') + '</h2><button type="button" class="icon" aria-label="Close manuscript">×</button></div>' +
+    '<p class="muted">Visible to everyone in the lab under the author’s portfolio.</p>' +
+    '<label>Manuscript title<input name="title" required maxlength="500"></label>' +
+    '<label>Conference, journal or opportunity<input name="eventTitle" maxlength="500"></label>' +
+    '<label>Submission stage<select name="stage" aria-label="Submission stage"></select></label>' +
+    '<label>Notes<textarea name="notes" rows="4"></textarea></label><p role="status"></p>' +
+    '<div class="modal-footer">' + (readOnly ? '' : '<button class="primary" type="submit">Save manuscript</button>') + '</div></form>';
+  const form = dialog.querySelector('form');
+  for (const key of ['title','eventTitle','notes']) form.elements[key].value = record?.[key] || '';
+  form.elements.stage.replaceChildren(...uniqueStatusOptions([...stages,...submissionStatuses],record?.stage || 'Interested'));
+  if (readOnly) form.querySelectorAll('input,textarea,select').forEach(field=>field.disabled=true);
+  form.querySelector('.icon').onclick=()=>dialog.close();
+  dialog.addEventListener('close',()=>dialog.remove(),{once:true});
+  form.onsubmit=async event=>{
+    event.preventDefault();
+    if (readOnly || !form.reportValidity()) return;
+    const submit=form.querySelector('[type=submit]'), status=form.querySelector('[role=status]');
+    const data={title:form.elements.title.value.trim(),eventTitle:form.elements.eventTitle.value.trim(),stage:form.elements.stage.value,notes:form.elements.notes.value.trim(),updatedAt:Date.now()};
+    if (!data.title) {status.textContent='Enter a manuscript title.';return;}
+    submit.disabled=true;
+    status.textContent=navigator.onLine?'Saving…':'Saved changes are waiting for a connection. Keep this draft open until synchronization finishes.';
+    try {
+      if (record) {
+        await labSdk.runTransaction(labSdk.db,async transaction=>{
+          const ref=labSdk.doc(labSdk.db,'labUpdates',record.id), current=await transaction.get(ref), saved=current.data();
+          if (!saved || saved.bin || (saved.updatedAt!==record.updatedAt || (saved.editRevision || 0)!==(record.editRevision || 0))) throw Error('This manuscript changed elsewhere. Reopen its latest version before saving.');
+          transaction.update(ref,{...data,editRevision:(saved.editRevision || 0)+1});
+        });
+      } else await labSdk.addDoc(labSdk.collection(labSdk.db,'labUpdates'),{...data,kind:'manuscript',authorId:currentMemberId(),authorName:sharedMemberName(currentMemberId()),createdAt:data.updatedAt,editRevision:0});
+      dialog.close();
+    } catch(error) {status.textContent=error.message || 'Could not save. Your draft is still here.';}
+    finally {submit.disabled=false;}
+  };
+  dialog.addEventListener('cancel',event=>{if(form.querySelector('[type=submit]')?.disabled)event.preventDefault();});
+  document.body.append(dialog);dialog.showModal();
+}
+const localManuscriptList = submissionList;
 submissionList = () => {
-  personalManuscriptList();
-  const uid = currentMemberId();
-  const linked = labState.events.flatMap(event => sharedEventProgress(event)
-    .filter(progress => progress.authorId === uid && progress.status !== 'Targeting')
-    .map(progress => ({event,progress})));
-  const section = document.createElement('section');
-  section.className = 'panel';
-  section.innerHTML = '<h2>My shared lab submissions</h2>' + (linked.length ? linked.map(({event,progress}) =>
-    '<div class="pipeline-row"><div><b>' + esc(event.title) + '</b><p class="muted">' +
-    esc(submissionLabel(progress.status)) + '</p></div><button class="secondary" data-linked-event="' +
-    esc(event.id) + '">View / update status</button></div>').join('') : '<p class="muted">Your shared event submissions appear here when you update My event status.</p>');
-  view.prepend(section);
-  section.querySelectorAll('[data-linked-event]').forEach(button => button.onclick = () =>
-    showSharedDetails(labState.events.find(event => event.id === button.dataset.linkedEvent)));
+  if (!labUser || !labState.members.some(member=>member.id===currentMemberId())) {
+    localManuscriptList();
+    view.insertAdjacentHTML('afterbegin','<p class="muted">Sign in to the lab to share manuscripts in your portfolio.</p>');
+    return;
+  }
+  const uid=currentMemberId();
+  const own=labState.manuscripts.filter(record=>record.authorId===uid);
+  const linked=labState.events.flatMap(event=>sharedEventProgress(event).filter(progress=>progress.authorId===uid&&progress.status!=='Targeting').map(progress=>({event,progress})));
+  view.innerHTML='<section class="panel"><div class="section-head"><h2>My manuscripts</h2><button class="primary" id="addSharedManuscript">Add manuscript</button></div>' +
+    '<p class="muted">Everyone in the lab can view these in your academic portfolio.</p>' +
+    '<p role="status" id="manuscriptSyncStatus">' + esc(manuscriptMigrationMessage) + '</p>' +
+    '<button class="secondary" id="retryManuscriptSharing">Retry sharing local manuscripts</button>' +
+    manuscriptRows(own) + '<a href="#members">Browse everyone’s portfolios</a></section>' +
+    '<section class="panel"><h2>My shared lab submissions</h2>' +
+    (linked.length ? linked.map(({event,progress})=>'<div class="pipeline-row"><div><b>'+esc(event.title)+'</b><p class="muted">'+esc(submissionLabel(progress.status))+
+      '</p></div><button class="secondary" data-linked-event="'+esc(event.id)+'">View / update status</button></div>').join('') :
+      '<p class="empty">Track a shared event to see your submission here.</p>') + '</section>';
+  $('#addSharedManuscript').onclick=()=>openManuscriptForm();
+  $('#retryManuscriptSharing').onclick=()=>publishLocalManuscripts();
+  $('#retryManuscriptSharing').hidden=!submissions.some(record=>!record.sharedRecordId&&!record.sharedProfileId);
+  bindManuscriptRows(view);
+  view.querySelectorAll('[data-linked-event]').forEach(button=>button.onclick=()=>showSharedDetails(labState.events.find(event=>event.id===button.dataset.linkedEvent)));
 };
 document.addEventListener('click', event => {
   const button = event.target.closest('.member-deadline-open');

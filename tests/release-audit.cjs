@@ -20,6 +20,7 @@ async function main() {
     page.on('pageerror',error => errors.push(error.message));
     page.setDefaultTimeout(5000);
     const go = async route => {
+      if (route === 'reports') route = 'members';
       await page.evaluate(route => { location.hash = route; },route);
       await page.waitForFunction(route => location.hash === '#' + route,route);
     };
