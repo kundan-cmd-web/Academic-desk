@@ -904,7 +904,7 @@ const labSections = [
   {id:'lab-common-calendar', title:'Common calendar', records:'events', collection:'labEvents', type:'event', itemLabel:'Event', actionId:'addLabEvent', action:'+ Add event', empty:'No shared events yet.'},
   {id:'lab-upcoming-reminders', title:'Upcoming reminders', records:'reminders', collection:'labReminders', type:'reminder', itemLabel:'Reminder', actionId:'addLabReminder', action:'+ Add reminder', empty:'No shared reminders yet.'},
   {id:'lab-announcements', title:'Lab announcements', records:'announcements', collection:'labAnnouncements', type:'announcement', itemLabel:'Announcement', actionId:'addLabAnnouncement', action:'+ Announce', empty:'No announcements yet.'},
-  {id:'lab-research-activity', title:'Research activity', records:'updates', collection:'labUpdates', type:'update', itemLabel:'Research update', actionId:'addLabUpdate', action:'+ Add update', empty:'No activity updates yet.'},
+  {id:'lab-research-activity', title:'Academic activity', records:'updates', collection:'labUpdates', type:'update', itemLabel:'Research update', actionId:'addLabUpdate', action:'+ Add entry', empty:'No academic activity shared yet.'},
 ];
 const labBin = {events:[], reminders:[], announcements:[], updates:[]};
 
@@ -1129,6 +1129,40 @@ function memberNavigation(members, selectedId) {
 
 const achievementStages = ['Award','Grant awarded','Presentation delivered','Published','Accepted',...memberEventStatuses.filter(status => / accepted$/i.test(status))];
 
+function sharedResearchItems(memberId) {
+  const updates = labState.updates.map(record => ({...record,researchSource:'update'}));
+  const eventMilestones = labState.events.flatMap(event => sharedEventProgress(event)
+    .filter(progress => achievementStages.includes(progress.status))
+    .map(progress => ({id:'event:' + event.id + ':' + progress.authorId + ':' + submissionLabel(progress.status),
+      title:event.title,stage:progress.status,authorId:progress.authorId,updatedAt:progress.updatedAt,
+      sourceEventId:event.id,researchSource:'event'})));
+  const manuscriptMilestones = labState.manuscripts.filter(record => achievementStages.includes(record.stage))
+    .map(record => ({...record,sourceManuscriptId:record.id,researchSource:'manuscript'}));
+  const unique = new Map();
+  for (const item of [...updates,...eventMilestones,...manuscriptMilestones]) {
+    if (!memberId || item.authorId === memberId) unique.set(item.researchSource + ':' + item.id,item);
+  }
+  return [...unique.values()].sort((a,b)=>(b.updatedAt || b.createdAt || 0)-(a.updatedAt || a.createdAt || 0));
+}
+function researchDetailsAction(item) {
+  if (item.sourceEventId) return '<button type="button" class="small" data-research-event="' + esc(item.sourceEventId) + '">Details</button>';
+  if (item.sourceManuscriptId) return '<button type="button" class="small" data-manuscript-view="' + esc(item.sourceManuscriptId) + '">Details</button>';
+  return '';
+}
+function researchOverviewRow(item) {
+  if (item.researchSource === 'update') return labRecordRow(item,'update');
+  return '<div class="lab-item"><div class="lab-item-content"><b>' + esc(item.title) +
+    '</b><p class="muted">' + esc(submissionLabel(item.stage)) + '</p>' +
+    labAuthorBadge(item.authorId,sharedMemberName(item.authorId)) + '</div><div class="actions">' +
+    researchDetailsAction(item) + '</div></div>';
+}
+function bindResearchDetails(root) {
+  root.querySelectorAll('[data-research-event]').forEach(button => button.onclick = () => {
+    const record = labState.events.find(event => event.id === button.dataset.researchEvent);
+    if (record) showSharedDetails(record);
+  });
+  bindManuscriptRows(root);
+}
 function preserveUiFocus(root, paint) {
   const focused = document.activeElement;
   const inside = root?.contains(focused);
@@ -1154,7 +1188,6 @@ function paintMemberProfile() {
   dialog.setAttribute('aria-label', member.displayName);
   const untracked = 'No status';
   const groups = new Map([...memberEventStatuses, untracked].map(label => [submissionLabel(label), []]));
-  const milestones = [];
   let total = 0;
   for (const event of labState.events) {
     const posted = event.authorId === uid;
@@ -1163,9 +1196,6 @@ function paintMemberProfile() {
     total++;
     const date = event.startDate || (!event.sourcePersonalId && event.date);
     const labels = [posted ? 'Shared by this member' : '', validDate(date) ? fmt(date) : ''].filter(Boolean);
-    if (progress && (progress.status === 'Published' || progress.status === 'Accepted' || / accepted$/i.test(progress.status))) {
-      milestones.push({stage:progress.status,title:event.title,updatedAt:progress.updatedAt,eventId:event.id});
-    }
     groups.get(submissionLabel(progress?.status || untracked)).push('<div class="lab-item"><button type="button" class="text-button" data-profile-event="' +
       esc(event.id) + '">' + esc(event.title || 'Untitled event') + '</button><span class="muted">' +
       esc(labels.join(' · ')) + '</span></div>');
@@ -1186,21 +1216,15 @@ function paintMemberProfile() {
     '</div><p class="muted">Shared with everyone in the lab.</p>' + manuscriptRows(manuscripts);
   dialog.querySelector('[data-add-manuscript]')?.addEventListener('click',()=>openManuscriptForm());
   bindManuscriptRows(dialog.querySelector('.member-profile-manuscripts'));
-  milestones.push(...manuscripts.filter(item => achievementStages.includes(item.stage)));
-  const updates = labState.updates.filter(item => item.authorId === uid);
-  milestones.push(...updates.filter(item => achievementStages.includes(item.stage)));
-  milestones.sort((a,b) => (b.updatedAt || 0) - (a.updatedAt || 0));
+  const items = sharedResearchItems(uid);
   const achievements = dialog.querySelector('.member-achievements');
-  achievements.innerHTML = '<div class="section-head"><h3>Achievements (' + milestones.length + ')</h3>' +
-    (uid === currentMemberId() ? '<button class="secondary" data-add-achievement>Add achievement</button>' : '') + '</div>' +
-    (milestones.length ? '<ul>' + milestones.map(item => '<li><strong>' + esc(item.title) +
-      '</strong><small>' + esc([submissionLabel(item.stage) || 'Research activity', item.description].filter(Boolean).join(' · ')) + '</small></li>').join('') + '</ul>' : '<p class="muted">No achievements shared yet.</p>');
-  const activity = updates.filter(item => !achievementStages.includes(item.stage));
-  if (activity.length) achievements.insertAdjacentHTML('beforeend','<details class="portfolio-progress"><summary>Research progress (' + activity.length +
-    ')</summary><ul>' + activity.map(item => '<li><strong>' + esc(item.title) + '</strong><small>' +
-    esc([submissionLabel(item.stage),item.description].filter(Boolean).join(' · ')) + '</small></li>').join('') + '</ul></details>');
-  const add = achievements.querySelector('button');
-  if (add) add.onclick = () => openLabForm(labSections.find(section => section.type === 'update'), null, 'Award');
+  achievements.innerHTML = '<div class="section-head"><h3>Academic activity (' + items.length + ')</h3>' +
+    (uid === currentMemberId() ? '<button class="secondary" data-add-research>Add entry</button>' : '') + '</div>' +
+    (items.length ? '<ul>' + items.map(item => '<li><strong>' + esc(item.title) + '</strong><small>' +
+      esc([submissionLabel(item.stage),item.description].filter(Boolean).join(' · ')) +
+      '</small>' + researchDetailsAction(item) + '</li>').join('') + '</ul>' : '<p class="muted">No academic activity shared yet.</p>');
+  achievements.querySelector('[data-add-research]')?.addEventListener('click',()=>openLabForm(labSections.find(section=>section.type==='update')));
+  bindResearchDetails(achievements);
 
 }
 
@@ -1499,7 +1523,7 @@ function paintLab() {
     '<button type="button" class="secondary" data-first-lab-event>+ Add shared event</button></div></section>' : '';
   const [calendarPanel, reminderPanel, announcementPanel, activityPanel] = labSections.map(section => labCard(
     section.title,
-    section.type === 'event' ? overview.calendar : labPreview(labState[section.records], section.id, record => labRecordRow(record, section.type), section.empty),
+    section.type === 'event' ? overview.calendar : section.type === 'update' ? labPreview(sharedResearchItems(),section.id,researchOverviewRow,section.empty) : labPreview(labState[section.records], section.id, record => labRecordRow(record, section.type), section.empty),
     '<button id="' + section.actionId + '" class="secondary">' + section.action + '</button>',
     section.id
   ));
@@ -1514,6 +1538,7 @@ function paintLab() {
     };
   }
   bindLabControls();
+  bindResearchDetails(view);
   const firstEvent = view.querySelector('[data-first-lab-event]');
   if (firstEvent) firstEvent.onclick = () => openLabForm(labSections[0]);
   for (const button of view.querySelectorAll('#saveLabName,.save-member,.delete-member,.lab-edit,#addLabEvent,#addLabReminder,#addLabAnnouncement,#addLabUpdate')) {
@@ -1550,7 +1575,7 @@ const labFormCopy = {
   event:['Add shared event','Event title','Share event','Conference, workshop or lab meeting'],
   reminder:['Add lab reminder','Reminder title','Save reminder','What needs attention?'],
   announcement:['Post announcement','Headline','Post announcement','What should the lab know?'],
-  update:['Share research activity','Activity title','Share update','Which project or manuscript?'],
+  update:['Add academic activity','Entry title','Share entry','Research progress, publication, award or grant'],
 };
 
 function openLabForm(section, record, initialStage = '') {

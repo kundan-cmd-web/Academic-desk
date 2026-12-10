@@ -206,7 +206,7 @@ module.exports = async function checkSharedWorkspace(browser,origin) {
     await owner.locator('#lab-upcoming-reminders').getByText(/Bring the abstract/).waitFor();
     for (const [id,heading,label,action] of [
       ['addLabAnnouncement','Post announcement','Headline','Post announcement'],
-      ['addLabUpdate','Share research activity','Activity title','Share update']
+      ['addLabUpdate','Add academic activity','Entry title','Share entry']
     ]) {
       if (id === 'addLabAnnouncement') await member.locator('#announcementIcon').click();
       await member.locator('#'+id).click();
@@ -262,7 +262,7 @@ module.exports = async function checkSharedWorkspace(browser,origin) {
     await owner.locator('#nav a[href="#members"]').click();
     await owner.locator('[data-profile-uid="member"]').click();
     assert.match(owner.url(), /#members\/member$/);
-    assert.equal(await owner.getByRole('button',{name:'Add achievement'}).count(),0);
+    assert.equal(await owner.getByRole('button',{name:'Add entry'}).count(),0);
     const profile = owner.getByRole('region',{name:'Test member',exact:true});
     await profile.getByRole('heading',{name:'Application Submitted (1)',exact:true}).waitFor();
     assert.equal(await profile.getByRole('button',{name:'Two-session test'}).count(),1);
@@ -303,7 +303,7 @@ module.exports = async function checkSharedWorkspace(browser,origin) {
     await member.locator('#nav a[href="#lab"]').click();
     await member.locator('#nav a[href="#members"]').click();
     await member.locator('[data-profile-uid="member"]').click();
-    await member.getByRole('button',{name:'Add achievement'}).click();
+    await member.getByRole('button',{name:'Add entry'}).click();
     const achievementForm = member.locator('.lab-compose[open]');
     await achievementForm.locator('[name=title]').fill('Fieldwork fellowship');
     await achievementForm.locator('[name=stage]').selectOption('Grant awarded');
@@ -311,6 +311,10 @@ module.exports = async function checkSharedWorkspace(browser,origin) {
     await owner.locator('#nav a[href="#members"]').click();
     await owner.locator('[data-profile-uid="member"]').click();
     await owner.locator('.member-achievements').getByText('Fieldwork fellowship').waitFor();
+    await owner.locator('.member-achievements').getByText('New Add academic activity',{exact:true}).waitFor();
+    assert.equal(await owner.locator('.member-achievements .portfolio-progress').count(),0);
+    await owner.locator('.member-achievements').getByRole('heading',{name:/Academic activity/}).waitFor();
+
     await owner.locator('#nav a[href="#lab"]').click();
     await member.locator('#nav a[href="#lab"]').click();
     records.labAnnouncements.binOwned = {title:'Own deleted announcement',authorId:'member',bin:{id:'bin-owned',deletedAt:Date.now()}};
