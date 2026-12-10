@@ -77,6 +77,24 @@ module.exports = async function checkSharedWorkspace(browser,origin) {
       }
     }
     const [owner,member]=clients;
+    await owner.getByText('Administrator controls',{exact:true}).click();
+    await owner.getByRole('button',{name:'Add lab member',exact:true}).click();
+    let enrolment=owner.getByRole('dialog',{name:'Add lab member',exact:true});
+    await enrolment.getByLabel('Display name',{exact:true}).fill('New test colleague');
+    await enrolment.getByLabel('Google account email',{exact:true}).fill('new@example.test');
+    await enrolment.getByRole('button',{name:'Add member',exact:true}).click();
+    await enrolment.waitFor({state:'detached'});
+    const newId=records.labGoogleAccess['new@example.test'].memberId;
+    assert.equal(records.labMembers[newId].displayName,'New test colleague');
+    assert.equal(await member.getByRole('button',{name:'Add lab member',exact:true}).count(),0);
+    await owner.getByRole('button',{name:'Add lab member',exact:true}).click();
+    enrolment=owner.getByRole('dialog',{name:'Add lab member',exact:true});
+    await enrolment.getByLabel('Display name',{exact:true}).fill('Duplicate');
+    await enrolment.getByLabel('Google account email',{exact:true}).fill('new@example.test');
+    await enrolment.getByRole('button',{name:'Add member',exact:true}).click();
+    await enrolment.getByRole('status').getByText(/already on the lab roster/).waitFor();
+    assert.equal(records.labMembers[newId].displayName,'New test colleague');
+    await enrolment.getByRole('button',{name:'Close member form',exact:true}).click();
     await owner.locator('#nav a[href="#members"]').click();
     await owner.locator('[data-profile-uid="member"]').click();
     await owner.locator('.member-profile-manuscripts').getByText('Existing member manuscript',{exact:true}).waitFor();
@@ -117,9 +135,17 @@ module.exports = async function checkSharedWorkspace(browser,origin) {
     manuscript=member.getByRole('dialog',{name:'Edit manuscript',exact:true});
     await manuscript.getByLabel('Submission stage',{exact:true}).selectOption('Conference Paper Accepted');
     await manuscript.getByRole('button',{name:'Save manuscript',exact:true}).click();
-    await publicManuscript.getByText(/Conference Paper Accepted/).waitFor();
+    const achievedManuscript = owner.locator('.member-achievements .pipeline-row').filter({hasText:'Shared research manuscript'});
+    await achievedManuscript.getByText(/Conference Paper Accepted/).waitFor();
+    await achievedManuscript.getByRole('button',{name:'Details',exact:true}).click();
+    const details = owner.getByRole('dialog',{name:'Manuscript details',exact:true});
+    await details.getByRole('heading',{name:'Shared research manuscript',exact:true}).waitFor();
+    assert.equal(await details.locator('input,select,textarea').count(),0);
+    await details.getByRole('button',{name:'Edit manuscript',exact:true}).click();
+    await owner.getByRole('dialog',{name:'Edit manuscript',exact:true}).getByLabel('Manuscript title',{exact:true}).waitFor();
+    await owner.getByRole('dialog',{name:'Edit manuscript',exact:true}).getByRole('button',{name:'Close manuscript',exact:true}).click();
     assert.equal(await owner.locator('#labMemberProfile').getByText('Shared research manuscript',{exact:true}).count(),1);
-    assert.equal(await owner.locator('.member-achievements').getByText('Shared research manuscript',{exact:true}).count(),0);
+    assert.equal(await owner.locator('.member-profile-manuscripts').getByText('Shared research manuscript',{exact:true}).count(),0);
     await member.locator('.pipeline-row').filter({hasText:'Shared research manuscript'}).getByRole('button',{name:'Edit',exact:true}).click();
     manuscript=member.getByRole('dialog',{name:'Edit manuscript',exact:true});
     const concurrentlyEdited = Object.values(records.labUpdates).find(item=>item.title==='Shared research manuscript');
@@ -130,7 +156,7 @@ module.exports = async function checkSharedWorkspace(browser,origin) {
     assert.equal(concurrentlyEdited.title,'Shared research manuscript');
     await manuscript.getByRole('button',{name:'Close manuscript',exact:true}).click();
     await member.locator('.pipeline-row').filter({hasText:'Shared research manuscript'}).getByRole('button',{name:'Move to Bin',exact:true}).click();
-    await publicManuscript.waitFor({state:'detached'});
+    await achievedManuscript.waitFor({state:'detached'});
     const originalCount = Object.values(records.labUpdates).filter(item=>item.sourceSubmissionId==='legacy-manuscript').length;
     await member.locator('#nav a[href="#submissions"]').click();
     assert.equal(originalCount,1);
@@ -300,10 +326,10 @@ module.exports = async function checkSharedWorkspace(browser,origin) {
     await member.getByLabel('Work type',{exact:true}).selectOption('Conference Paper');
     await member.getByLabel('My event status').selectOption('Conference Paper Accepted');
     await member.getByRole('button',{name:'Save my status'}).click();
-    await profile.getByRole('heading',{name:'Conference Paper Accepted (1)',exact:true}).waitFor();
+    await profile.locator('.member-achievements').getByText('Conference Paper Accepted',{exact:true}).waitFor();
     assert.equal(await profile.getByText('Two-session test',{exact:true}).count(),1);
-    assert.equal(await profile.locator('.member-achievements').getByText('Two-session test',{exact:true}).count(),0);
-    await profile.locator('.member-profile-events').getByRole('button',{name:'Two-session test',exact:true}).click();
+    assert.equal(await profile.locator('.member-profile-events').getByText('Two-session test',{exact:true}).count(),0);
+    await profile.locator('.member-achievements').getByRole('button',{name:'Two-session test',exact:true}).click();
     await owner.locator('#detailDialog[open]').waitFor();
     await owner.keyboard.press('Escape');
 
@@ -311,13 +337,13 @@ module.exports = async function checkSharedWorkspace(browser,origin) {
     assert.equal(await profile.locator('.portfolio-header').count(),0);
     await member.keyboard.press('Escape');
     assert.equal(await profile.getByRole('heading',{name:'Conference Paper Submitted (1)',exact:true}).count(),0);
-    await profile.locator('.member-profile-events').getByRole('button',{name:'Two-session test'}).click();
+    await profile.locator('.member-achievements').getByRole('button',{name:'Two-session test'}).click();
     await owner.locator('#detailDialog[open]').waitFor();
     await owner.locator('#detailDialog .modal').click({position:{x:10,y:10}});
     assert.equal(await owner.locator('#detailDialog').evaluate(dialog=>dialog.open),true);
     await owner.mouse.click(1,1);
     await owner.locator('#detailDialog[open]').waitFor({state:'hidden'});
-    await profile.locator('.member-profile-events').getByRole('button',{name:'Two-session test'}).click();
+    await profile.locator('.member-achievements').getByRole('button',{name:'Two-session test'}).click();
     await owner.locator('#detailDialog[open]').waitFor();
 
     await owner.keyboard.press('Escape');
@@ -347,7 +373,7 @@ module.exports = async function checkSharedWorkspace(browser,origin) {
     await owner.locator('.member-achievements').getByText('Fieldwork fellowship').waitFor();
     await owner.locator('.member-achievements').getByText('New Add academic activity',{exact:true}).waitFor();
     assert.equal(await owner.locator('.member-achievements .portfolio-progress').count(),0);
-    await owner.locator('.member-achievements').getByRole('heading',{name:/Academic activity/}).waitFor();
+    await owner.locator('.member-achievements').getByRole('heading',{name:/Achievements & academic activity/}).waitFor();
 
     await owner.locator('#nav a[href="#lab"]').click();
     await member.locator('#nav a[href="#lab"]').click();
@@ -373,7 +399,8 @@ module.exports = async function checkSharedWorkspace(browser,origin) {
     await owner.keyboard.press('Escape');
     await owner.locator('#deadlineResults').getByRole('button').filter({hasText:'Two-session test'}).waitFor();
     await owner.locator('#nav a[href="#lab"]').click();
-    await direct.waitFor();
+    await owner.locator('#lab-research-activity').getByText('Two-session test',{exact:true}).waitFor();
+    assert.equal(await owner.locator('#lab-common-calendar').getByText('Two-session test',{exact:true}).count(),0);
     records.labEvents.wrap = {title:'20th International Conference on Human Development, Communication and Emerging Research Opportunities with a Very Long Event Title',date:'2099-06-15',authorId:'member',createdAt:10};
     await owner.evaluate(()=>dispatchEvent(new Event('labEvents')));
     await owner.locator('#nav a[href="#calendar"]').click();
@@ -393,8 +420,9 @@ module.exports = async function checkSharedWorkspace(browser,origin) {
     await owner.evaluate(()=>dispatchEvent(new Event('labEvents')));
     await owner.setViewportSize({width:1440,height:900});
     await owner.locator('#nav a[href="#lab"]').click();
-    await direct.waitFor();
-    const dateLabels = await direct.locator('.lab-event-dates span').allTextContents();
+    await owner.locator('#lab-research-activity').getByText('Two-session test',{exact:true}).waitFor();
+    assert.equal(await owner.locator('#lab-common-calendar').getByText('Two-session test',{exact:true}).count(),0);
+    const dateLabels = await owner.locator('#lab-research-activity .lab-item').filter({hasText:'Two-session test'}).locator('.lab-event-dates span').allTextContents();
     assert.equal(dateLabels.length,2);
     assert.equal(dateLabels[0].slice('Added · '.length),dateLabels[1].slice('Shared with lab · '.length));
     assert.match(await calendar.locator('.lab-item').filter({hasText:'Old shared copy'}).innerText(),/Added · Date unavailable/);
@@ -403,7 +431,8 @@ module.exports = async function checkSharedWorkspace(browser,origin) {
     await calendar.getByRole('heading',{name:'Upcoming deadline timeline'}).waitFor();
     assert.equal(await calendar.locator('.lab-item').count(),0);
     await owner.locator('[data-lab-filter="all"]').click();
-    await direct.waitFor();
+    await owner.locator('#lab-research-activity').getByText('Two-session test',{exact:true}).waitFor();
+    assert.equal(await owner.locator('#lab-common-calendar').getByText('Two-session test',{exact:true}).count(),0);
     assert.equal(await owner.locator('.lab-dashboard-tools .archive-toolbar').count(),1);
     const personalCreatedAt = Date.UTC(2026,8,12,12);
     await member.evaluate(async createdAt => {
@@ -491,6 +520,27 @@ module.exports = async function checkSharedWorkspace(browser,origin) {
     await owner.keyboard.press('Escape');
     await owner.setViewportSize({width:320,height:680});
     assert.ok(await owner.evaluate(()=>document.documentElement.scrollWidth<=innerWidth+1));
+    for (const [index,stage] of ['Poster Presented','Conference Paper Presented','Journal Paper Accepted','Journal Paper Published'].entries()) {
+      records.labUpdates['achievement-'+index]={kind:'manuscript',title:'Milestone '+stage,stage,authorId:'member',updatedAt:index+1};
+    }
+    await Promise.all([owner,member].map(p=>p.evaluate(()=>dispatchEvent(new Event('labUpdates')))));
+    for (const client of [owner,member]) {
+      await client.setViewportSize({width:1440,height:900});
+      await client.locator('#nav a[href="#lab"]').click();
+      const more=client.locator('#lab-research-activity details:not([open]) summary');
+      if(await more.count()) await more.click();
+      for (const stage of ['Poster Presented','Conference Paper Presented','Journal Paper Accepted','Journal Paper Published']) {
+        await client.locator('#lab-research-activity').getByText('Milestone '+stage,{exact:true}).waitFor();
+        assert.equal(await client.locator('#lab-common-calendar').getByText('Milestone '+stage,{exact:true}).count(),0);
+      }
+      await client.locator('#nav a[href="#members"]').click();
+      await client.locator('[data-profile-uid="member"]').click();
+      for (const stage of ['Poster Presented','Conference Paper Presented','Journal Paper Accepted','Journal Paper Published']) {
+        await client.locator('.member-achievements').getByText('Milestone '+stage,{exact:true}).waitFor();
+        assert.equal(await client.locator('.member-profile-manuscripts').getByText('Milestone '+stage,{exact:true}).count(),0);
+      }
+      await client.locator('#nav a[href="#lab"]').click();
+    }
     await member.locator('.compact-profile summary').click();
     await member.getByRole('button',{name:'Sign out of lab'}).click();
     await member.locator('#googleLabSignIn').waitFor();

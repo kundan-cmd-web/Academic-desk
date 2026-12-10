@@ -954,7 +954,7 @@ const labSections = [
   {id:'lab-common-calendar', title:'Common calendar', records:'events', collection:'labEvents', type:'event', itemLabel:'Event', actionId:'addLabEvent', action:'+ Add event', empty:'No shared events yet.'},
   {id:'lab-upcoming-reminders', title:'Upcoming reminders', records:'reminders', collection:'labReminders', type:'reminder', itemLabel:'Reminder', actionId:'addLabReminder', action:'+ Add reminder', empty:'No shared reminders yet.'},
   {id:'lab-announcements', title:'Lab announcements', records:'announcements', collection:'labAnnouncements', type:'announcement', itemLabel:'Announcement', actionId:'addLabAnnouncement', action:'+ Announce', empty:'No announcements yet.'},
-  {id:'lab-research-activity', title:'Academic activity', records:'updates', collection:'labUpdates', type:'update', itemLabel:'Research update', actionId:'addLabUpdate', action:'+ Add entry', empty:'No academic activity shared yet.'},
+  {id:'lab-research-activity', title:'Achievements & academic activity', records:'updates', collection:'labUpdates', type:'update', itemLabel:'Research update', actionId:'addLabUpdate', action:'+ Add entry', empty:'No achievements or academic activity shared yet.'},
 ];
 const labBin = {events:[], reminders:[], announcements:[], updates:[]};
 
@@ -1192,7 +1192,17 @@ function sharedResearchItems(memberId) {
   for (const item of [...updates,...eventMilestones,...manuscriptMilestones]) {
     if (!memberId || item.authorId === memberId) unique.set(item.researchSource + ':' + item.id,item);
   }
-  return [...unique.values()].sort((a,b)=>(b.updatedAt || b.createdAt || 0)-(a.updatedAt || a.createdAt || 0));
+  const items = [...unique.values()].sort((a,b)=>(b.updatedAt || b.createdAt || 0)-(a.updatedAt || a.createdAt || 0));
+  // One event card can represent several members' achievements.
+  const eventItems = new Map();
+  return items.filter(item => {
+    if (!item.sourceEventId) return true;
+    const existing = eventItems.get(item.sourceEventId);
+    if (existing) { existing.memberMilestones.push(item); return false; }
+    item.memberMilestones = [{...item}];
+    eventItems.set(item.sourceEventId,item);
+    return true;
+  });
 }
 function researchTitle(item) {
   const label = esc(item.title);
@@ -1202,9 +1212,13 @@ function researchTitle(item) {
 }
 function researchOverviewRow(item) {
   if (item.researchSource === 'update') return labRecordRow(item,'update');
+  if (item.sourceManuscriptId) return manuscriptRows([item]);
+  const event = labState.events.find(record=>record.id===item.sourceEventId);
   return '<div class="lab-item"><div class="lab-item-content">' + researchTitle(item) +
-    '<p class="muted">' + esc(submissionLabel(item.stage)) + '</p>' +
-    labAuthorBadge(item.authorId,sharedMemberName(item.authorId)) + '</div></div>';
+    (item.memberMilestones || [item]).map(entry => '<p class="muted">' + esc(submissionLabel(entry.stage)) + '</p>' +
+      labAuthorBadge(entry.authorId,sharedMemberName(entry.authorId))).join('') +
+    (event ? dashboardMemberTags(event) + '<div class="lab-event-dates muted">' + sharedEventDates(event)
+      .map(([label,date])=>'<span>'+esc(label+' · '+date)+'</span>').join('')+'</div>' : '') + '</div></div>';
 }
 function bindResearchDetails(root) {
   root.querySelectorAll('[data-research-event]').forEach(button => button.onclick = () => {
@@ -1238,14 +1252,16 @@ function paintMemberProfile() {
   dialog.setAttribute('aria-label', member.displayName);
   const untracked = 'No status';
   const groups = new Map([...memberEventStatuses, untracked].map(label => [submissionLabel(label), []]));
+  const items = sharedResearchItems(uid);
+  const achievementEventIds = new Set(items.map(item => item.sourceEventId).filter(Boolean));
+  const achievementManuscriptIds = new Set(items.map(item => item.sourceManuscriptId).filter(Boolean));
   let total = 0;
-  const visibleEventIds = new Set();
   for (const event of labState.events) {
     const posted = event.authorId === uid;
     const progress = sharedEventProgress(event).find(item => item.authorId === uid);
     if (!posted && !progress) continue;
+    if (achievementEventIds.has(event.id)) continue;
     total++;
-    visibleEventIds.add(event.id);
     const date = event.startDate || (!event.sourcePersonalId && event.date);
     const labels = [posted ? 'Shared by this member' : '', validDate(date) ? fmt(date) : ''].filter(Boolean);
     groups.get(submissionLabel(progress?.status || untracked)).push('<div class="lab-item"><button type="button" class="text-button" data-profile-event="' +
@@ -1262,22 +1278,16 @@ function paintMemberProfile() {
     const event = labState.events.find(item => item.id === button.dataset.profileEvent);
     if (event) showSharedDetails(event);
   });
-  const manuscripts = labState.manuscripts.filter(item => item.authorId === uid);
+  const manuscripts = labState.manuscripts.filter(item => item.authorId === uid && !achievementManuscriptIds.has(item.id));
   dialog.querySelector('.member-profile-manuscripts').innerHTML = '<div class="section-head"><h3>Manuscripts (' + manuscripts.length +
     ')</h3>' + (uid === currentMemberId() ? '<button class="secondary" data-add-manuscript>Add manuscript</button>' : '') +
     '</div><p class="muted">Shared with everyone in the lab.</p>' + manuscriptRows(manuscripts);
   dialog.querySelector('[data-add-manuscript]')?.addEventListener('click',()=>openManuscriptForm());
   bindManuscriptRows(dialog.querySelector('.member-profile-manuscripts'));
-  const visibleManuscriptIds = new Set(manuscripts.map(item => item.id));
-  // Derived milestones already appear with their source record on this page.
-  const items = sharedResearchItems(uid).filter(item =>
-    !visibleEventIds.has(item.sourceEventId) && !visibleManuscriptIds.has(item.sourceManuscriptId));
   const achievements = dialog.querySelector('.member-achievements');
-  achievements.innerHTML = '<div class="section-head"><h3>Academic activity (' + items.length + ')</h3>' +
+  achievements.innerHTML = '<div class="section-head"><h3>Achievements & academic activity (' + items.length + ')</h3>' +
     (uid === currentMemberId() ? '<button class="secondary" data-add-research>Add entry</button>' : '') + '</div>' +
-    (items.length ? '<ul>' + items.map(item => '<li>' + researchTitle(item) + '<small>' +
-      esc([submissionLabel(item.stage),item.description].filter(Boolean).join(' · ')) +
-      '</small></li>').join('') + '</ul>' : '<p class="muted">No academic activity shared yet.</p>');
+    (items.length ? items.map(researchOverviewRow).join('') : '<p class="muted">No achievements or academic activity shared yet.</p>');
   achievements.querySelector('[data-add-research]')?.addEventListener('click',()=>openLabForm(labSections.find(section=>section.type==='update')));
   bindResearchDetails(achievements);
 
@@ -1505,7 +1515,9 @@ function renderLabOverviewRow(row) {
 
 function labDashboardOverview() {
   const {metrics,groups} = labOverviewData(labState.events);
-  const {label,rows} = groups.get(labOverviewFilter);
+  const achievementEventIds = new Set(sharedResearchItems().map(item => item.sourceEventId).filter(Boolean));
+  const {label,rows:categoryRows} = groups.get(labOverviewFilter);
+  const rows = categoryRows.filter(row => !achievementEventIds.has(row.event.id));
   const cards = '<section class="lab-overview" aria-label="Shared lab overview">' +
     '<div class="lab-metrics" role="group" aria-label="Dashboard categories">' + metrics.map(([key,title,records,hint]) =>
       '<button type="button" class="card stat lab-filter' + (labOverviewFilter === key ? ' selected' : '') +
@@ -1521,7 +1533,7 @@ function labDashboardOverview() {
     '<h3 id="lab-overview-title">' + label + '</h3>') +
     (rows.some(row => row.date) ? '<p class="deadline-gradient-legend">Purple · Deadline passed · Red: today through 3 days ahead · Orange: 4–7 · Yellow: 8–15 · Green: over 15</p>' : '') +
     '<div class="lab-overview-list">' + labPreview(rows, 'overview-' + labOverviewFilter,
-      eventList ? row => labRecordRow(row.event,'event') : renderLabOverviewRow, 'No matching items in this category.') +
+      eventList ? row => labRecordRow(row.event,'event') : renderLabOverviewRow, 'No active items in this category. Accepted, presented and published work appears in Achievements & academic activity.') +
     '</div></div>';
   return {cards, calendar:switcher + results};
 }
@@ -1556,7 +1568,50 @@ function renderLabAdministration() {
       (member.id === currentMemberId() ? '' : '<button class="small danger delete-member" data-id="' + key + '">Remove</button>') + '</div>';
   }).join('');
   return '<section class="panel lab-administration">' + labDisclosure('administration', 'Administrator controls',
-    '<p class="muted">Edit names or remove guest accounts.</p><div class="lab-members">' + members + '</div>') + '</section>';
+    '<p class="muted">Add Google accounts, edit names or remove lab access. Shared contributions are retained.</p>' +
+    '<button type="button" class="secondary" id="addLabMember">Add lab member</button><div class="lab-members">' + members + '</div>') + '</section>';
+}
+
+function openAddLabMember() {
+  if (!labAdmin) return;
+  const dialog = document.createElement('dialog');
+  dialog.setAttribute('aria-labelledby','addLabMemberTitle');
+  dialog.innerHTML = '<form class="modal"><div class="modal-head"><h2 id="addLabMemberTitle">Add lab member</h2>' +
+    '<button type="button" class="icon" aria-label="Close member form">×</button></div>' +
+    '<p class="muted">The member signs in with this Google account to access the shared lab.</p>' +
+    '<label>Display name<input name="displayName" required maxlength="48"></label>' +
+    '<label>Google account email<input name="email" type="email" required autocomplete="off"></label>' +
+    '<p role="status" aria-live="polite"></p><div class="modal-footer"><button type="submit" class="primary">Add member</button></div></form>';
+  const form = dialog.querySelector('form');
+  dialog.querySelector('.icon').onclick=()=>dialog.close();
+  dialog.addEventListener('close',()=>dialog.remove(),{once:true});
+  form.onsubmit=async event=>{
+    event.preventDefault();
+    if (!labAdmin || !form.reportValidity()) return;
+    const displayName=form.elements.displayName.value.trim(), email=form.elements.email.value.trim().toLowerCase();
+    const status=form.querySelector('[role=status]'), submit=form.querySelector('[type=submit]');
+    if (!displayName) {status.textContent='Enter a display name.';return;}
+    if (!navigator.onLine) {status.textContent='Connect to the internet to add a Google account.';return;}
+    submit.disabled=true;status.textContent='Adding member…';
+    const memberId=id(), now=Date.now();
+    try {
+      await labSdk.runTransaction(labSdk.db,async transaction=>{
+        const access=labSdk.doc(labSdk.db,'labGoogleAccess',email), existing=await transaction.get(access);
+        if (existing.exists()) {
+          const profile=await transaction.get(labSdk.doc(labSdk.db,'labMembers',existing.data().memberId));
+          if (profile.exists()) throw Error('This Google account is already on the lab roster. Edit its existing profile instead.');
+        }
+        transaction.set(labSdk.doc(labSdk.db,'labMembers',memberId),{displayName,createdAt:now,updatedAt:now});
+        transaction.set(access,{memberId,updatedAt:now});
+      });
+      dialog.close();
+    } catch(error) {
+      status.textContent=error.code==='permission-denied'
+        ? 'Member enrolment is blocked by the deployed Firebase rules. The project owner must publish the updated firestore.rules file.'
+        : error.message || 'Could not add this member. Try again.';
+    } finally {submit.disabled=false;}
+  };
+  document.body.append(dialog);dialog.showModal();
 }
 
 function paintLab() {
@@ -1626,6 +1681,7 @@ function bindLabControls(){let {db,doc,deleteDoc,updateDoc}=labSdk;$('#saveLabNa
     const action = $('#' + section.actionId);
     if (action) action.onclick = () => openLabForm(section);
   }
+  $('#addLabMember')?.addEventListener('click',openAddLabMember);
   document.querySelectorAll('.lab-edit').forEach(button => button.onclick = () => {
     const section = labSections.find(item => item.type === button.dataset.kind);
     const record = labState[section.records].find(item => item.id === button.dataset.id);
@@ -3163,6 +3219,28 @@ function bindManuscriptRows(root) {
 }
 function openManuscriptForm(record, readOnly = false) {
   if (record && !canManageLabRecord(record)) readOnly = true;
+  if (readOnly && record) {
+    const dialog = document.createElement('dialog');
+    dialog.setAttribute('aria-labelledby','manuscriptDetailsTitle');
+    const fields = [['Conference, journal or opportunity',record.eventTitle || 'Standalone manuscript'],
+      ['Author',sharedMemberName(record.authorId)],['Work type',record.workflowType || 'Not specified'],
+      ['Submission stage',submissionLabel(record.stage)],['Notes',record.notes || 'No notes added'],
+      ['Added',record.createdAt ? new Date(record.createdAt).toLocaleString('en-IN') : 'Date unavailable'],
+      ['Last updated',record.updatedAt ? new Date(record.updatedAt).toLocaleString('en-IN') : 'Date unavailable']];
+    dialog.innerHTML = '<div class="modal"><div class="modal-head"><h2 id="manuscriptDetailsTitle">Manuscript details</h2>' +
+      '<button type="button" class="icon" aria-label="Close manuscript">×</button></div><h3>' + esc(record.title) + '</h3>' +
+      '<dl class="manuscript-detail-fields">' + fields.map(([label,value]) => '<dt>' + esc(label) + '</dt><dd>' + esc(value) + '</dd>').join('') +
+      '</dl>' + (canManageLabRecord(record) ? '<div class="modal-footer"><button type="button" class="primary" data-edit-manuscript>Edit manuscript</button></div>' : '') + '</div>';
+    dialog.querySelector('.icon').onclick=()=>dialog.close();
+    dialog.querySelector('[data-edit-manuscript]')?.addEventListener('click',()=>{
+      dialog.close();
+      const latest = labState.manuscripts.find(item=>item.id===record.id);
+      if (latest) openManuscriptForm(latest);
+    });
+    dialog.addEventListener('close',()=>dialog.remove(),{once:true});
+    document.body.append(dialog);dialog.showModal();
+    return;
+  }
   const dialog = document.createElement('dialog');
   dialog.setAttribute('aria-labelledby','manuscriptFormTitle');
   dialog.innerHTML = '<form class="modal"><div class="modal-head"><h2 id="manuscriptFormTitle">' +

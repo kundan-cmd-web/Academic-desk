@@ -16,7 +16,12 @@ service cloud.firestore {
       return request.auth != null && exists(/databases/$(database)/documents/labMembers/$(profileId()));
     }
     match /labGoogleAccess/{email} {
-      allow get: if verifiedGoogle() && request.auth.token.email.lower() == email;
+      allow get: if (verifiedGoogle() && request.auth.token.email.lower() == email) || admin();
+      allow create, update: if admin() && email == email.lower()
+        && request.resource.data.keys().hasOnly(['memberId','updatedAt'])
+        && request.resource.data.memberId is string
+        && existsAfter(/databases/$(database)/documents/labMembers/$(request.resource.data.memberId));
+      allow delete: if admin();
     }
     function admin() {
       return member() && get(/databases/$(database)/documents/labSettings/admin).data.uid == request.auth.uid;
