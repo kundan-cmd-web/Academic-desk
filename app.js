@@ -26,6 +26,26 @@ function eventCategory(event) {
   return 'others';
 }
 const fundingTypes = ['Research Grant','Call for Proposals (CFP)','Request for Proposals (RFP)','Funding Opportunity','Call for Applications (CFA)','Fellowship','Scholarship'];
+const eventTypeChoices = [
+  ['Conference','Conference'], ['Workshop','Workshop'], ['Seminar','Seminar / webinar / symposium'],
+  ['Article','Article / call for papers'], ['Research Grant','Grant / funding call'],
+  ['Fellowship','Fellowship / scholarship'], ['Other','Other'],
+];
+function eventTypeGroup(value) {
+  if (['Seminar','Symposium','Webinar','Meeting','Presentation'].includes(value)) return 'Seminar';
+  if (/article|journal|special issue|call for papers/i.test(value)) return 'Article';
+  if (['Fellowship','Scholarship'].includes(value)) return 'Fellowship';
+  if (fundingTypes.includes(value)) return 'Research Grant';
+  return eventTypeChoices.some(([key]) => key === value) ? value : 'Other';
+}
+function populateEventTypes(select, current = '') {
+  const group = current ? eventTypeGroup(current) : '';
+  select.replaceChildren(...eventTypeChoices.map(([value,label]) => {
+    const stored = value === group ? current : value;
+    return new Option(label,stored,value === group,value === group);
+  }));
+  select.value = current || 'Conference';
+}
 const submissionStatuses = ['Abstract','Full Paper','Proposal','Poster','Application','Revised Paper','Camera-ready Paper'].flatMap(type =>
   ['Submitted','Under Review','Revision Required','Accepted','Rejected','Withdrawn'].map(action => type + ' ' + action));
 function submissionLabel(status) {
@@ -335,6 +355,7 @@ function openEvent(data={}, recover = true) {
   else draft = null;
   const form = $('#eventForm');
   form.reset();
+  populateEventTypes(form.elements.type,data.type || 'Conference');
   form.dataset.version = data.id ? String(data.updatedAt || 0) : '';
   $('#eventSaveStatus').textContent = draft ? 'Recovered your unsaved draft. Review it before saving.' : '';
   $('#deadlineFields').innerHTML = (data.deadlines || []).map(deadlineRow).join('');
@@ -1558,10 +1579,13 @@ function openLabForm(section, record, initialStage = '') {
   fields.description.value = record?.description || '';
   const select = isEvent ? fields.type : fields.stage;
   if (select) {
-    const options = isEvent ? ['Conference','Workshop','Seminar','Symposium','Webinar','Journal Special Issue','Call for Papers',...fundingTypes,'Meeting','Presentation','Other'] : [...new Set([...stages, ...submissionStatuses, ...achievementStages])];
+    const options = isEvent ? eventTypeChoices.map(([value]) => value) : [...new Set([...stages, ...submissionStatuses, ...achievementStages])];
     const value = record?.[select.name] || initialStage;
-    for (const option of uniqueStatusOptions([...options, ...(value ? [value] : [])],value)) select.add(option);
-    select.value = value;
+    if (isEvent) populateEventTypes(select,value);
+    else {
+      for (const option of uniqueStatusOptions([...options, ...(value ? [value] : [])],value)) select.add(option);
+      select.value = value;
+    }
   }
   if (fields.date) {
     fields.date.value = (isEvent ? record?.startDate || record?.date : record?.dueDate) || '';

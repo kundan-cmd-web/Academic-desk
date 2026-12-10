@@ -261,6 +261,11 @@ async function main() {
     assert.equal(await page.locator('#eventForm [name=title]').inputValue(),'Recoverable draft');
     assert.equal(await page.locator('#eventForm [name=deadlineDate]').inputValue(),'2099-07-01');
     await page.getByRole('button',{name:'Discard draft',exact:true}).click();
+    const typeOptions = page.locator('#eventForm [name=type] option');
+    assert.equal(await typeOptions.count(),7);
+    const labels = await typeOptions.allTextContents();
+    assert.equal(labels.length,new Set(labels).size);
+
     assert.equal(await page.locator('#eventForm [name=title]').inputValue(),'');
     await page.keyboard.press('Escape');
     await go('calendar');
@@ -308,6 +313,20 @@ async function main() {
     await page.locator('#importDialog .trog-backup-hint .trog-offline').waitFor();
     await page.keyboard.press('Escape');
     console.log('PASS mascot guide, persisted hide preference and re-enable control');
+    await page.evaluate(async()=>{
+      const {put}=await import('/db.js?v=26.12.02-7');
+      await put('events',{id:'legacy-type-audit',title:'Legacy funding opportunity',type:'Request for Proposals (RFP)',updatedAt:1,deadlines:[]});
+    });
+    await page.goto(origin+'/#events');
+    await page.reload();
+    await page.locator('#globalSearch').fill('Legacy funding opportunity');
+    await page.getByRole('button',{name:'Legacy funding opportunity',exact:true}).click();
+    await page.locator('#detailDialog').getByRole('button',{name:'Edit event',exact:true}).click();
+    assert.equal(await page.locator('#eventForm [name=type]').inputValue(),'Request for Proposals (RFP)');
+    assert.equal(await page.locator('#eventForm [name=type] option').count(),7);
+    await page.getByRole('button',{name:'Save event',exact:true}).click();
+    assert.equal(await page.evaluate(async()=>{const {all}=await import('/db.js?v=26.12.02-7');return(await all('events')).find(e=>e.id==='legacy-type-audit').type}),'Request for Proposals (RFP)');
+    console.log('PASS seven event categories and legacy RFP type preserved during edit/save');
     await require('./shared-workspace.cjs')(browser,origin);
     console.log('PASS atomic JSON validation, backup round trip, local erase, reconnect and provider failure recovery');
   } finally { try { if (browser) await browser.close(); } finally { server.kill(); } }

@@ -117,7 +117,7 @@ module.exports = async function checkSharedWorkspace(browser,origin) {
     await member.locator('#addLabEvent').click();
     const grantForm = member.locator('.lab-compose[open]');
     await grantForm.locator('[name=title]').fill('Research grant test');
-    await grantForm.locator('[name=type]').selectOption('Call for Proposals (CFP)');
+    await grantForm.locator('[name=type]').selectOption('Research Grant');
     await grantForm.locator('[name=date]').fill('2099-06-15');
     await grantForm.locator('[type=submit]').click();
     await owner.locator('#nav a[href="#events"]').click();
