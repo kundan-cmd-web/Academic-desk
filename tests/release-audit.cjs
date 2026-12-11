@@ -289,8 +289,19 @@ async function main() {
     const firstTip = await guide.locator('[data-guide-tip]').innerText();
     await guide.getByRole('button',{name:'Another tip',exact:true}).click();
     assert.notEqual(await guide.locator('[data-guide-tip]').innerText(),firstTip);
+    const messages=[];
+    for(let i=0;i<24;i++) {
+      await guide.getByRole('button',{name:'A little encouragement',exact:true}).click();
+      messages.push(await guide.locator('[data-encouragement]').innerText());
+    }
+    assert.equal(new Set(messages).size,24,'Show every encouragement before repeating');
     await guide.getByRole('button',{name:'A little encouragement',exact:true}).click();
-    assert.ok((await guide.locator('[data-encouragement]').innerText()).length);
+    const lastMessage=await guide.locator('[data-encouragement]').innerText();
+    assert.notEqual(lastMessage,messages.at(-1),'No repeat between shuffled sets');
+    await guide.getByRole('button',{name:'Close guide',exact:true}).click();
+    await page.getByRole('button',{name:'Open TROG Guide',exact:true}).click();
+    await guide.getByRole('button',{name:'A little encouragement',exact:true}).click();
+    assert.notEqual(await guide.locator('[data-encouragement]').innerText(),lastMessage,'Reopening keeps the current shuffled set');
 
     await guide.getByRole('button',{name:'Minimize to Help icon',exact:true}).click();
     assert.equal(await page.getByRole('button',{name:'Show TROG Guide',exact:true}).isVisible(),true);

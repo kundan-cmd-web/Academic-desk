@@ -3397,6 +3397,47 @@ function setMascotEnabled(enabled) {
 }
 paintMascotPreference();
 document.querySelector('.top-actions').insertBefore(mascotButton,$('#quickAdd'));
+const encouragementLines = [
+  'You can work on one task at a time.',
+  'Your draft can improve with each revision.',
+  'It is okay to pause and return with a clearer plan.',
+  'One useful paragraph is progress for today.',
+  'A rough draft gives you something to improve.',
+  'You can ask a labmate to read the part you are unsure about.',
+  'Taking a break is a reasonable part of your workday.',
+  'You do not need to solve every research question today.',
+  'Choose one small task you can finish in the next 15 minutes.',
+  'Your careful checking is part of good research.',
+  'A clear question can help you decide what to do next.',
+  'You can celebrate submitting, whatever the decision later.',
+  'Reviewer comments can help you choose your next revision.',
+  'An unsuccessful submission does not define your research.',
+  'Saving your notes today can make tomorrow easier.',
+  'You can make time for rest as well as deadlines.',
+  'Asking for feedback is a useful research skill.',
+  'A small correction still improves your paper.',
+  'You can start with the section you understand best.',
+  'Checking one date now can save you a last-minute rush.',
+  'Your effort deserves recognition before publication too.',
+  'It is fine to revise your plan when you learn something new.',
+  'You can take a moment to notice what you finished this week.',
+  'Some research days are for reading and thinking. That counts too.',
+];
+let encouragementBag = [];
+let lastEncouragement;
+function nextEncouragement() {
+  if (!encouragementBag.length) {
+    encouragementBag = [...encouragementLines];
+    for (let i=encouragementBag.length-1;i>0;i--) {
+      const j=Math.floor(Math.random()*(i+1));
+      [encouragementBag[i],encouragementBag[j]]=[encouragementBag[j],encouragementBag[i]];
+    }
+    const end=encouragementBag.length-1;
+    if (encouragementBag[end]===lastEncouragement) [encouragementBag[0],encouragementBag[end]]=[encouragementBag[end],encouragementBag[0]];
+  }
+  lastEncouragement=encouragementBag.pop();
+  return lastEncouragement;
+}
 mascotButton.onclick = () => {
   setMascotEnabled(true);
   const name = labState.members.find(member => member.id === currentMemberId())?.displayName;
@@ -3431,10 +3472,8 @@ mascotButton.onclick = () => {
   const tipText = dialog.querySelector('[data-guide-tip]');
   tipText.textContent = tips[tip];
   dialog.querySelector('[data-next-tip]').onclick = () => { tip = (tip+1) % tips.length; tipText.textContent = tips[tip]; };
-  const encouragement = ['You can work on one task at a time.','Your draft can improve with each revision.','It is okay to pause and return with a clearer plan.'];
-  let encouragementIndex = 0;
   dialog.querySelector('[data-encourage]').onclick = () => {
-    dialog.querySelector('[data-encouragement]').textContent = encouragement[encouragementIndex++ % encouragement.length];
+    dialog.querySelector('[data-encouragement]').textContent = nextEncouragement();
   };
   const nextButton = dialog.querySelector('[data-next-deadline]');
   if (nextButton) nextButton.onclick = () => { dialog.close(); (next.shared ? showSharedDetails : detail)(next.event); };

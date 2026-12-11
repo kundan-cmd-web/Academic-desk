@@ -1,9 +1,9 @@
 const assert = require('node:assert/strict');
 
 module.exports = async function checkInstallation(browser, origin) {
-  for (const platform of ['android','iphone','standalone']) {
+  for (const platform of ['android','iphone','standalone']) for (const scheme of ['light','dark']) {
     const context = await browser.newContext({serviceWorkers:'block',viewport:{width:390,height:844},
-      isMobile:true,hasTouch:true,userAgent:platform==='iphone'
+      isMobile:true,hasTouch:true,colorScheme:scheme,userAgent:platform==='iphone'
         ? 'Mozilla/5.0 (iPhone; CPU iPhone OS 18_0 like Mac OS X) AppleWebKit/605.1.15 Version/18.0 Mobile/15E148 Safari/604.1'
         : 'Mozilla/5.0 (Linux; Android 14) AppleWebKit/537.36 Chrome/131.0.0.0 Mobile Safari/537.36'});
     try {
@@ -20,6 +20,8 @@ module.exports = async function checkInstallation(browser, origin) {
       const help=page.getByRole('dialog',{name:'Install TROG Desk'});
       await help.getByText(platform==='iphone'?'Add to Home Screen':'Add to Home screen',{exact:true}).waitFor();
       assert.ok(await page.evaluate(()=>document.documentElement.scrollWidth<=innerWidth+1));
+      assert.equal(await page.locator('body').evaluate(body=>body.classList.contains('dark')),scheme==='dark');
+      await page.screenshot({path:require('node:path').join(require('node:os').tmpdir(),'trog-install-'+platform+'-'+scheme+'.png')});
       await page.keyboard.press('Escape');await help.waitFor({state:'detached'});
       await install.focus();assert.equal(await install.evaluate(el=>el===document.activeElement),true);
       if(platform==='android') {

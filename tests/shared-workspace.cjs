@@ -525,6 +525,42 @@ module.exports = async function checkSharedWorkspace(browser,origin) {
       records.labUpdates['achievement-'+index]={kind:'manuscript',title:'Milestone '+stage,stage,authorId:'member',updatedAt:index+1};
     }
     await Promise.all([owner,member].map(p=>p.evaluate(()=>dispatchEvent(new Event('labUpdates')))));
+    await owner.setViewportSize({width:1440,height:900});
+    await owner.locator('#nav a[href="#lab"]').click();
+    const mobileMore=owner.locator('#lab-research-activity details:not([open]) summary');
+    if(await mobileMore.count())await mobileMore.click();
+    const savedMemberName=records.labMembers.member.displayName;
+    records.labMembers.member.displayName='Dr Harsimran Kaur, Principal Investigator';
+    records.labUpdates.mobileLongTitle={kind:'manuscript',title:'A long manuscript title about urban development, sustainable transportation and international research collaboration',stage:'Journal Paper Published',authorId:'member',updatedAt:1};
+    await owner.evaluate(()=>{dispatchEvent(new Event('labMembers'));dispatchEvent(new Event('labUpdates'));});
+    for(const width of [320,360,390,430]) {
+      await owner.setViewportSize({width,height:844});
+      for(const theme of ['light','dark']) {
+        if(await owner.locator('body').evaluate(body=>body.classList.contains('dark'))!==(theme==='dark'))await owner.locator('#themeToggle').click();
+        const attribution=owner.locator('#lab-research-activity .research-attribution').first();
+        await attribution.waitFor();
+        assert.ok(await owner.evaluate(()=>document.documentElement.scrollWidth<=innerWidth+1),theme+' mobile page overflow at '+width);
+        const fits=await owner.locator('#lab-research-activity .pipeline-row').evaluateAll(rows=>rows.every(row=>{
+          const text=row.querySelector('.research-attribution'),title=row.querySelector('b'),actions=row.querySelector('.actions');
+          if(!text)return true;
+          const a=text.getBoundingClientRect(),b=title.getBoundingClientRect(),r=row.getBoundingClientRect(),c=actions.getBoundingClientRect();
+          return a.left>=r.left&&a.right<=r.right+1&&a.bottom<=b.top+1&&text.scrollWidth<=text.clientWidth+1&&
+            (c.left>=b.right-1||c.top>=b.bottom-1);
+        }));
+        assert.ok(fits,theme+' achievement names/title/actions overlap at '+width);
+        const ratios=await measureContrast('#installApp,#lab-research-activity .research-attribution');
+        assert.ok(ratios.length>1&&Math.min(...ratios)>=4.5,theme+' install/name contrast at '+width);
+        if(width===320){await attribution.scrollIntoViewIfNeeded();await owner.screenshot({path:require('node:path').join(require('node:os').tmpdir(),'trog-achievements-'+theme+'.png')});}
+        const install=owner.getByRole('button',{name:'Install app',exact:true});
+        await install.click();
+        const help=owner.getByRole('dialog',{name:'Install TROG Desk'});
+        assert.ok(await help.evaluate(el=>el.scrollWidth<=el.clientWidth+1),theme+' installation help overflow at '+width);
+        await help.getByRole('button',{name:'Close installation instructions',exact:true}).click();
+      }
+    }
+    records.labMembers.member.displayName=savedMemberName;delete records.labUpdates.mobileLongTitle;
+    await Promise.all([owner,member].map(p=>p.evaluate(()=>{dispatchEvent(new Event('labMembers'));dispatchEvent(new Event('labUpdates'));})));
+    console.log('PASS mobile installation help and achievement author layout/contrast at four widths in both themes');
     for (const client of [owner,member]) {
       await client.setViewportSize({width:1440,height:900});
       await client.locator('#nav a[href="#lab"]').click();
