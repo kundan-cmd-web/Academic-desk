@@ -609,3 +609,7 @@ body.dark { --trog-navy:#a7bfe4; --trog-green:#a2c098; --trog-terracotta:#e6a18b
 #installHelp ol { padding-left:1.4rem; }
 #installHelp li { margin-block:.65rem; }
 @media(max-width:850px), (pointer:coarse) { .topbar .install-app { min-height:44px; } }
+.dashboard-encouragement { display:flex; align-items:center; gap:10px; margin-bottom:12px; padding:8px 12px; border:1px solid var(--line); border-radius:10px; background:var(--panel); color:var(--text); }
+.encouragement-mascot { width:30px; height:34px; flex:none; }
+.dashboard-encouragement p { flex:1; min-width:0; margin:0; overflow-wrap:anywhere; font-size:.875rem; }
+.dashboard-encouragement button { flex:none; min-width:44px; min-height:44px; }

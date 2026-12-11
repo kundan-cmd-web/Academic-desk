@@ -3394,6 +3394,7 @@ function paintMascotPreference() {
 function setMascotEnabled(enabled) {
   localStorage.setItem(mascotPreference,enabled ? 'shown' : 'hidden');
   paintMascotPreference();
+  refreshDashboardEncouragement();
 }
 paintMascotPreference();
 document.querySelector('.top-actions').insertBefore(mascotButton,$('#quickAdd'));
@@ -3438,6 +3439,29 @@ function nextEncouragement() {
   lastEncouragement=encouragementBag.pop();
   return lastEncouragement;
 }
+let dashboardEncouragement;
+let dashboardEncouragementDismissed = false;
+function refreshDashboardEncouragement() {
+  const existing=document.getElementById('dashboardEncouragement');
+  if(route!=='lab'||dashboardEncouragementDismissed||localStorage.getItem(mascotPreference)==='hidden') {
+    existing?.remove();return;
+  }
+  const tools=view.querySelector('.lab-dashboard-tools');
+  if(!tools||existing)return;
+  dashboardEncouragement ||= nextEncouragement();
+  const note=document.createElement('section');
+  note.id='dashboardEncouragement';note.className='dashboard-encouragement';
+  note.setAttribute('aria-label','Encouragement from TROG');
+  note.innerHTML='<span class="encouragement-mascot" aria-hidden="true">'+trogMarkup()+'</span>' +
+    '<p>'+esc(dashboardEncouragement)+'</p><button type="button" class="icon" aria-label="Dismiss encouragement">×</button>';
+  note.querySelector('button').onclick=()=>{dashboardEncouragementDismissed=true;note.remove();};
+  tools.after(note);
+}
+const paintLabBeforeEncouragement=paintLab;
+paintLab=()=>{paintLabBeforeEncouragement();refreshDashboardEncouragement();};
+window.addEventListener('hashchange',()=>{
+  if(workspaceRoute()!=='lab'){dashboardEncouragement=undefined;dashboardEncouragementDismissed=false;}
+});
 mascotButton.onclick = () => {
   setMascotEnabled(true);
   const name = labState.members.find(member => member.id === currentMemberId())?.displayName;

@@ -77,6 +77,22 @@ module.exports = async function checkSharedWorkspace(browser,origin) {
       }
     }
     const [owner,member]=clients;
+    const greeting=owner.getByRole('region',{name:'Encouragement from TROG',exact:true});
+    await greeting.waitFor();
+    const openingMessage=await greeting.locator('p').innerText();
+    assert.ok(openingMessage.length>10);
+    await owner.evaluate(()=>dispatchEvent(new Event('labEvents')));
+    await greeting.getByText(openingMessage,{exact:true}).waitFor();
+    assert.equal(await greeting.count(),1);
+    await greeting.getByRole('button',{name:'Dismiss encouragement',exact:true}).click();
+    await owner.evaluate(()=>dispatchEvent(new Event('labEvents')));
+    await owner.evaluate(()=>new Promise(resolve=>requestAnimationFrame(()=>requestAnimationFrame(resolve))));
+    assert.equal(await greeting.count(),0);
+    await owner.locator('#nav a[href="#members"]').click();
+    await owner.locator('#nav a[href="#lab"]').click();
+    await greeting.waitFor();
+    assert.notEqual(await greeting.locator('p').innerText(),openingMessage);
+
     await owner.getByText('Administrator controls',{exact:true}).click();
     await owner.getByRole('button',{name:'Add lab member',exact:true}).click();
     let enrolment=owner.getByRole('dialog',{name:'Add lab member',exact:true});
