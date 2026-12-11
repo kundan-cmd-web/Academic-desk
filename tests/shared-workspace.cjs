@@ -137,6 +137,7 @@ module.exports = async function checkSharedWorkspace(browser,origin) {
     await manuscript.getByRole('button',{name:'Save manuscript',exact:true}).click();
     const achievedManuscript = owner.locator('.member-achievements .pipeline-row').filter({hasText:'Shared research manuscript'});
     await achievedManuscript.getByText(/Conference Paper Accepted/).waitFor();
+    await achievedManuscript.getByText('By Test member',{exact:true}).waitFor();
     await achievedManuscript.getByRole('button',{name:'Details',exact:true}).click();
     const details = owner.getByRole('dialog',{name:'Manuscript details',exact:true});
     await details.getByRole('heading',{name:'Shared research manuscript',exact:true}).waitFor();
@@ -531,6 +532,7 @@ module.exports = async function checkSharedWorkspace(browser,origin) {
       if(await more.count()) await more.click();
       for (const stage of ['Poster Presented','Conference Paper Presented','Journal Paper Accepted','Journal Paper Published']) {
         await client.locator('#lab-research-activity').getByText('Milestone '+stage,{exact:true}).waitFor();
+        await client.locator('#lab-research-activity .pipeline-row').filter({hasText:'Milestone '+stage}).getByText('By Test member',{exact:true}).waitFor();
         assert.equal(await client.locator('#lab-common-calendar').getByText('Milestone '+stage,{exact:true}).count(),0);
       }
       await client.locator('#nav a[href="#members"]').click();

@@ -603,3 +603,9 @@ body.dark { --trog-navy:#a7bfe4; --trog-green:#a2c098; --trog-terracotta:#e6a18b
 .manuscript-detail-fields { display:grid; gap:.4rem; }
 .manuscript-detail-fields dt { color:var(--muted); font-size:.8125rem; margin-top:.7rem; }
 .manuscript-detail-fields dd { margin:0; white-space:pre-wrap; overflow-wrap:anywhere; }
+.topbar .install-app { display:inline-flex; align-items:center; justify-content:center; gap:6px; min-height:36px; padding:7px 10px; white-space:nowrap; font-size:.8125rem; }
+.topbar .install-app[hidden] { display:none; }
+#installHelp { width:min(480px,calc(100vw - 28px)); }
+#installHelp ol { padding-left:1.4rem; }
+#installHelp li { margin-block:.65rem; }
+@media(max-width:850px), (pointer:coarse) { .topbar .install-app { min-height:44px; } }

@@ -327,6 +327,7 @@ async function main() {
     await page.getByRole('button',{name:'Save event',exact:true}).click();
     assert.equal(await page.evaluate(async()=>{const {all}=await import('/db.js?v=26.12.02-7');return(await all('events')).find(e=>e.id==='legacy-type-audit').type}),'Request for Proposals (RFP)');
     console.log('PASS seven event categories and legacy RFP type preserved during edit/save');
+    await require('./install-app.cjs')(browser,origin);
     await require('./shared-workspace.cjs')(browser,origin);
     console.log('PASS atomic JSON validation, backup round trip, local erase, reconnect and provider failure recovery');
   } finally { try { if (browser) await browser.close(); } finally { server.kill(); } }

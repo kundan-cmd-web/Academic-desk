@@ -6,7 +6,7 @@
 
 From the project folder, run `node dev-server.mjs` and open `http://127.0.0.1:4174`. The server binds to loopback and serves the public application files. Keep using the same browser profile, hostname and port to access the same personal database. The installed GitHub Pages app has separate browser storage. Use **Privacy & data → Download personal backup** and **Restore personal backup** to move records between origins.
 
-Install through the browser’s install menu, or Add to Home Screen where supported. Load the app online once to cache its files. Personal events, calendar, deadline filters, manuscripts, reports, JSON backups and the Bin then work offline. A browser can clear its site storage. Keep a backup of important records.
+Use **Install app** in the header on any page, including before sign-in. Supported browsers open their installation prompt. iPhone and other browsers show installation instructions. The button hides when the app runs in installed mode. Load the app online once to cache its files. Personal events, calendar, deadline filters, manuscripts, reports, JSON backups and the Bin then work offline. A browser can clear its site storage. Keep a backup of important records.
 
 ## Lab access and optional services
 

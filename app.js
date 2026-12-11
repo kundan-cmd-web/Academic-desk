@@ -2,7 +2,57 @@ import { all, put, remove, saveMergedEvent, isBinned, changePersonalBin, applyPe
 import { eventSourceUrl, requestGeminiEventDraft, requestGeminiLinkDraft, verifiedScanAdmin } from './image-event-scan.js?v=26.12.01-1';
 import { combineEventDetails, mergePersonalEvents, omitMergedCopies } from './event-merge.js';
 const $=s=>document.querySelector(s),view=$('#view'),today=new Date();today.setHours(0,0,0,0);let events=[],submissions=[],route='lab',month=new Date(today.getFullYear(),today.getMonth(),1),search='',googleClientId=localStorage.getItem('academic-desk-google-client-id')||'',googleTokenClient,deadlineTypeFilter='',deadlineQuickFilter='all',autoDriveSync=localStorage.getItem('academic-desk-auto-drive-sync')==='true',syncTimer;
-const APP_VERSION='TROG Desk v26.12.10';
+const APP_VERSION='TROG Desk v26.12.11';
+
+// Installation stays available before sign-in and on every route.
+let installPrompt;
+let installationConfirmed = false;
+const installButton = document.getElementById('installApp');
+const standaloneMode = window.matchMedia('(display-mode: standalone)');
+function refreshInstallButton() {
+  installButton.hidden = installationConfirmed || standaloneMode.matches || navigator.standalone === true;
+}
+function showInstallHelp(message = '') {
+  document.getElementById('installHelp')?.close();
+  const dialog = document.createElement('dialog');
+  dialog.id = 'installHelp';
+  dialog.setAttribute('aria-labelledby','installHelpTitle');
+  const ios = /iPad|iPhone|iPod/.test(navigator.userAgent) || (navigator.platform === 'MacIntel' && navigator.maxTouchPoints > 1);
+  const android = /Android/i.test(navigator.userAgent);
+  const instructions = ios
+    ? '<p>Open TROG Desk in <strong>Safari</strong>, then:</p><ol><li>Tap <strong>Share</strong> in the browser toolbar.</li><li>Choose <strong>Add to Home Screen</strong>.</li><li>Turn on <strong>Open as Web App</strong> if shown, then tap <strong>Add</strong>.</li></ol>'
+    : android
+      ? '<p>Open TROG Desk in <strong>Chrome</strong>, then:</p><ol><li>Open the browser’s <strong>three-dot menu</strong>.</li><li>Choose <strong>Install app</strong> or <strong>Add to Home screen</strong>.</li><li>Tap <strong>Install</strong> or <strong>Add</strong>.</li></ol>'
+      : '<p>In <strong>Chrome or Edge</strong>, use the install icon in the address bar or find <strong>Install TROG Desk</strong> in the browser menu. In Safari on Mac, choose <strong>File → Add to Dock</strong> if available.</p>';
+  dialog.innerHTML = '<div class="modal"><div class="modal-head"><h2 id="installHelpTitle">Install TROG Desk</h2><button type="button" class="icon" aria-label="Close installation instructions">×</button></div>' +
+    (message ? '<p role="status">'+esc(message)+'</p>' : '') + instructions +
+    '<p class="muted">If you opened this link inside another app, open it in your phone’s browser first. Installation options depend on your browser.</p>' +
+    '<p class="muted">Open online once to cache the app. Shared updates need an internet connection; cached records remain available offline.</p></div>';
+  dialog.querySelector('button').onclick = () => dialog.close();
+  dialog.addEventListener('close',()=>{dialog.remove();if(!installButton.hidden)installButton.focus();},{once:true});
+  dialog.addEventListener('click',event=>{if(event.target===dialog){const r=dialog.getBoundingClientRect();if(event.clientX<r.left||event.clientX>r.right||event.clientY<r.top||event.clientY>r.bottom)dialog.close();}});
+  document.body.append(dialog);dialog.showModal();
+}
+window.addEventListener('beforeinstallprompt',event=>{
+  event.preventDefault();installPrompt=event;refreshInstallButton();
+});
+window.addEventListener('appinstalled',()=>{
+  installPrompt=null;installationConfirmed=true;refreshInstallButton();
+  document.getElementById('installHelp')?.close();
+});
+standaloneMode.addEventListener?.('change',refreshInstallButton);
+installButton.onclick=async()=>{
+  if (!installPrompt) {showInstallHelp();return;}
+  const prompt=installPrompt;
+  installPrompt=null;installButton.disabled=true;
+  try {
+    const result=await prompt.prompt();
+    const choice=await (prompt.userChoice || Promise.resolve(result));
+    if(choice?.outcome==='dismissed')showInstallHelp('Installation was cancelled. You can install later using the browser menu.');
+  } catch {showInstallHelp('The browser could not open its installation prompt. Try the steps below.');}
+  finally {installButton.disabled=false;refreshInstallButton();}
+};
+refreshInstallButton();
 const NAV=[['lab','Lab Workspace Dashboard'],['members','Lab members'],['events','All events'],['deadlines','Personal deadlines'],['calendar','Calendar'],['submissions','My submissions'],['notifications','Personal reminders'],['bin','Bin'],['backup','Data backup & sync'],['settings','Settings']];
 const EVENT_CATEGORIES = [
   ['conferences', 'Conferences'],
@@ -1212,7 +1262,7 @@ function researchTitle(item) {
 }
 function researchOverviewRow(item) {
   if (item.researchSource === 'update') return labRecordRow(item,'update');
-  if (item.sourceManuscriptId) return manuscriptRows([item]);
+  if (item.sourceManuscriptId) return manuscriptRows([item],true);
   const event = labState.events.find(record=>record.id===item.sourceEventId);
   return '<div class="lab-item"><div class="lab-item-content">' + researchTitle(item) +
     (item.memberMilestones || [item]).map(entry => '<p class="muted">' + esc(submissionLabel(entry.stage)) + '</p>' +
@@ -3192,9 +3242,10 @@ function publishLocalManuscripts() {
   });
 }
 window.addEventListener('online',publishLocalManuscripts);
-function manuscriptRows(records) {
+function manuscriptRows(records, showAuthor = false) {
   return records.length ? '<div class="pipeline">' + [...records].sort((a,b)=>(b.updatedAt || 0)-(a.updatedAt || 0)).map(record =>
-    '<div class="pipeline-row"><div><b>' + esc(record.title) + '</b><p class="muted">' + esc(record.eventTitle || 'Standalone manuscript') +
+    '<div class="pipeline-row"><div>' + (showAuthor ? '<p class="muted research-attribution">By ' + esc(sharedMemberName(record.authorId)) + '</p>' : '') +
+    '<b>' + esc(record.title) + '</b><p class="muted">' + esc(record.eventTitle || 'Standalone manuscript') +
     ' · ' + esc(submissionLabel(record.stage)) + '</p></div><div class="actions"><button class="secondary" data-manuscript-view="' + esc(record.id) +
     '">Details</button>' + (canManageLabRecord(record) ? '<button class="secondary" data-manuscript-edit="' + esc(record.id) +
     '">Edit</button><button class="secondary danger" data-manuscript-bin="' + esc(record.id) + '">Move to Bin</button>' : '') + '</div></div>').join('') + '</div>' :
