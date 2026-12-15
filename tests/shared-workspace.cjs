@@ -119,14 +119,15 @@ module.exports = async function checkSharedWorkspace(browser,origin) {
     await member.locator('.pipeline-row').filter({hasText:'Existing member manuscript'}).getByRole('button',{name:'Edit',exact:true}).click();
     const legacyEditor=member.getByRole('dialog',{name:'Edit manuscript',exact:true});
     assert.equal(await legacyEditor.getByLabel('Submission stage',{exact:true}).inputValue(),'Full Paper Submitted');
-    assert.equal(await legacyEditor.locator('[name=stage] option').count(),7);
+    assert.equal(await legacyEditor.locator('[name=stage] option').count(),8);
     await legacyEditor.getByRole('button',{name:'Close manuscript',exact:true}).click();
     await member.getByRole('button',{name:'Add manuscript',exact:true}).click();
     let manuscript = member.getByRole('dialog',{name:'Add manuscript',exact:true});
     await manuscript.getByLabel('Manuscript title',{exact:true}).fill('Shared research manuscript');
     const workflows = {
       'Journal Paper':['Draft Stage','Submitted','Under Review','Revision Required','Revision Submitted','Accepted','Rejected','Published'],
-      'Conference Paper':['Submitted','Accepted','Rejected','Presented','Published'],
+      'Book Chapter':['Draft Stage','Submitted','Under Review','Revision Required','Revision Submitted','Accepted','Rejected','Published'],
+      'Conference Paper':['Submitted','Under Review','Accepted','Rejected','Presented','Published'],
       'Poster':['Submitted','Presented','Rejected'],
       'Proposal':['Submitted','Accepted','Rejected'],
     };
@@ -537,6 +538,7 @@ module.exports = async function checkSharedWorkspace(browser,origin) {
     await owner.keyboard.press('Escape');
     await owner.setViewportSize({width:320,height:680});
     assert.ok(await owner.evaluate(()=>document.documentElement.scrollWidth<=innerWidth+1));
+    records.labUpdates.coauthoredBook={kind:'manuscript',title:'Shared book chapter',stage:'Book Chapter Published',workflowType:'Book Chapter',authorId:'member',coauthorIds:['owner'],updatedAt:1};
     for (const [index,stage] of ['Poster Presented','Conference Paper Presented','Journal Paper Accepted','Journal Paper Published'].entries()) {
       records.labUpdates['achievement-'+index]={kind:'manuscript',title:'Milestone '+stage,stage,authorId:'member',updatedAt:index+1};
     }
@@ -593,7 +595,15 @@ module.exports = async function checkSharedWorkspace(browser,origin) {
         await client.locator('.member-achievements').getByText('Milestone '+stage,{exact:true}).waitFor();
         assert.equal(await client.locator('.member-profile-manuscripts').getByText('Milestone '+stage,{exact:true}).count(),0);
       }
+      await client.locator('#labMemberProfile [data-profile-uid="owner"]').click();
+      await client.locator('.member-achievements').getByText('Shared book chapter',{exact:true}).waitFor();
+      assert.equal(await client.locator('#labMemberProfile').getByText('Shared book chapter',{exact:true}).count(),1);
+      await client.locator('.member-achievements .pipeline-row').filter({hasText:'Shared book chapter'}).getByText(/By .*Test owner/).waitFor();
       await client.locator('#nav a[href="#lab"]').click();
+      await client.locator('#lab-research-activity').waitFor();
+      const sharedMore=client.locator('#lab-research-activity details:not([open]) summary');
+      if(await sharedMore.count())await sharedMore.click();
+      assert.equal(await client.locator('#lab-research-activity').getByText('Shared book chapter',{exact:true}).count(),1);
     }
     await member.locator('.compact-profile summary').click();
     await member.getByRole('button',{name:'Sign out of lab'}).click();

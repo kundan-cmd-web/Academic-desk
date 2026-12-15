@@ -2,7 +2,7 @@ import { all, put, remove, saveMergedEvent, isBinned, changePersonalBin, applyPe
 import { eventSourceUrl, requestGeminiEventDraft, requestGeminiLinkDraft, verifiedScanAdmin } from './image-event-scan.js?v=26.12.01-1';
 import { combineEventDetails, mergePersonalEvents, omitMergedCopies } from './event-merge.js';
 const $=s=>document.querySelector(s),view=$('#view'),today=new Date();today.setHours(0,0,0,0);let events=[],submissions=[],route='lab',month=new Date(today.getFullYear(),today.getMonth(),1),search='',googleClientId=localStorage.getItem('academic-desk-google-client-id')||'',googleTokenClient,deadlineTypeFilter='',deadlineQuickFilter='all',autoDriveSync=localStorage.getItem('academic-desk-auto-drive-sync')==='true',syncTimer;
-const APP_VERSION='TROG Desk v26.12.11';
+const APP_VERSION='TROG Desk v26.12.15';
 
 // Installation stays available before sign-in and on every route.
 let installPrompt;
@@ -98,7 +98,8 @@ function populateEventTypes(select, current = '') {
 }
 const workStages = {
   'Journal Paper':['Draft Stage','Submitted','Under Review','Revision Required','Revision Submitted','Accepted','Rejected','Published'],
-  'Conference Paper':['Submitted','Accepted','Rejected','Presented','Published'],
+  'Book Chapter':['Draft Stage','Submitted','Under Review','Revision Required','Revision Submitted','Accepted','Rejected','Published'],
+  'Conference Paper':['Submitted','Under Review','Accepted','Rejected','Presented','Published'],
   'Poster':['Submitted','Presented','Rejected'],
   'Proposal':['Submitted','Accepted','Rejected'],
   'Planning':['Targeting','Pending','Want to discuss','Needs review','Drafting'],
@@ -1229,6 +1230,13 @@ function memberNavigation(members, selectedId) {
 
 const achievementStages = ['Award','Grant awarded','Presentation delivered','Published','Accepted',...memberEventStatuses.filter(status => / (accepted|published|presented)$/i.test(status))];
 
+function manuscriptMemberIds(record) {
+  return [...new Set([record.authorId,...(Array.isArray(record.coauthorIds) ? record.coauthorIds : [])].filter(Boolean))];
+}
+function manuscriptAuthors(record) {
+  return manuscriptMemberIds(record).map(sharedMemberName).join(', ');
+}
+
 function sharedResearchItems(memberId) {
   const updates = labState.updates.map(record => ({...record,researchSource:'update'}));
   const eventMilestones = labState.events.flatMap(event => sharedEventProgress(event)
@@ -1240,7 +1248,7 @@ function sharedResearchItems(memberId) {
     .map(record => ({...record,sourceManuscriptId:record.id,researchSource:'manuscript'}));
   const unique = new Map();
   for (const item of [...updates,...eventMilestones,...manuscriptMilestones]) {
-    if (!memberId || item.authorId === memberId) unique.set(item.researchSource + ':' + item.id,item);
+    if (!memberId || item.authorId === memberId || (item.researchSource === 'manuscript' && manuscriptMemberIds(item).includes(memberId))) unique.set(item.researchSource + ':' + item.id,item);
   }
   const items = [...unique.values()].sort((a,b)=>(b.updatedAt || b.createdAt || 0)-(a.updatedAt || a.createdAt || 0));
   // One event card can represent several members' achievements.
@@ -1328,7 +1336,7 @@ function paintMemberProfile() {
     const event = labState.events.find(item => item.id === button.dataset.profileEvent);
     if (event) showSharedDetails(event);
   });
-  const manuscripts = labState.manuscripts.filter(item => item.authorId === uid && !achievementManuscriptIds.has(item.id));
+  const manuscripts = labState.manuscripts.filter(item => manuscriptMemberIds(item).includes(uid) && !achievementManuscriptIds.has(item.id));
   dialog.querySelector('.member-profile-manuscripts').innerHTML = '<div class="section-head"><h3>Manuscripts (' + manuscripts.length +
     ')</h3>' + (uid === currentMemberId() ? '<button class="secondary" data-add-manuscript>Add manuscript</button>' : '') +
     '</div><p class="muted">Shared with everyone in the lab.</p>' + manuscriptRows(manuscripts);
@@ -3244,7 +3252,7 @@ function publishLocalManuscripts() {
 window.addEventListener('online',publishLocalManuscripts);
 function manuscriptRows(records, showAuthor = false) {
   return records.length ? '<div class="pipeline">' + [...records].sort((a,b)=>(b.updatedAt || 0)-(a.updatedAt || 0)).map(record =>
-    '<div class="pipeline-row"><div>' + (showAuthor ? '<p class="muted research-attribution">By ' + esc(sharedMemberName(record.authorId)) + '</p>' : '') +
+    '<div class="pipeline-row"><div>' + (showAuthor || record.coauthorIds?.length ? '<p class="muted research-attribution">By ' + esc(manuscriptAuthors(record)) + '</p>' : '') +
     '<b>' + esc(record.title) + '</b><p class="muted">' + esc(record.eventTitle || 'Standalone manuscript') +
     ' · ' + esc(submissionLabel(record.stage)) + '</p></div><div class="actions"><button class="secondary" data-manuscript-view="' + esc(record.id) +
     '">Details</button>' + (canManageLabRecord(record) ? '<button class="secondary" data-manuscript-edit="' + esc(record.id) +
@@ -3274,7 +3282,7 @@ function openManuscriptForm(record, readOnly = false) {
     const dialog = document.createElement('dialog');
     dialog.setAttribute('aria-labelledby','manuscriptDetailsTitle');
     const fields = [['Conference, journal or opportunity',record.eventTitle || 'Standalone manuscript'],
-      ['Author',sharedMemberName(record.authorId)],['Work type',record.workflowType || 'Not specified'],
+      ['Lab authors',manuscriptAuthors(record)],['Work type',record.workflowType || 'Not specified'],
       ['Submission stage',submissionLabel(record.stage)],['Notes',record.notes || 'No notes added'],
       ['Added',record.createdAt ? new Date(record.createdAt).toLocaleString('en-IN') : 'Date unavailable'],
       ['Last updated',record.updatedAt ? new Date(record.updatedAt).toLocaleString('en-IN') : 'Date unavailable']];
@@ -3340,7 +3348,7 @@ submissionList = () => {
     return;
   }
   const uid=currentMemberId();
-  const own=labState.manuscripts.filter(record=>record.authorId===uid);
+  const own=labState.manuscripts.filter(record=>manuscriptMemberIds(record).includes(uid));
   const linked=labState.events.flatMap(event=>sharedEventProgress(event).filter(progress=>progress.authorId===uid&&progress.status!=='Targeting').map(progress=>({event,progress})));
   view.innerHTML='<section class="panel"><div class="section-head"><h2>My manuscripts</h2><button class="primary" id="addSharedManuscript">Add manuscript</button></div>' +
     '<p class="muted">Everyone in the lab can view these in your academic portfolio.</p>' +
