@@ -3250,11 +3250,20 @@ function publishLocalManuscripts() {
   });
 }
 window.addEventListener('online',publishLocalManuscripts);
+function manuscriptMilestoneLabel(record) {
+  if(record.stage==='Conference Paper Published' && record.presentationStatus==='Presented') {
+    const month=/^\d{4}-(0[1-9]|1[0-2])$/.test(record.publicationMonth || '')
+      ? new Intl.DateTimeFormat('en-IN',{month:'long',year:'numeric'}).format(new Date(record.publicationMonth+'-01T12:00:00')) : '';
+    return 'Conference Paper Presented & Published' + (month ? ' · '+month : '');
+  }
+  if(record.stage==='Completed' && record.workflowType)return record.workflowType+' Completed';
+  return record.stage==='Targeting' ? 'Targeted' : submissionLabel(record.stage);
+}
 function manuscriptRows(records, showAuthor = false) {
   return records.length ? '<div class="pipeline">' + [...records].sort((a,b)=>(b.updatedAt || 0)-(a.updatedAt || 0)).map(record =>
     '<div class="pipeline-row"><div>' + (showAuthor || record.coauthorIds?.length ? '<p class="muted research-attribution">By ' + esc(manuscriptAuthors(record)) + '</p>' : '') +
     '<b>' + esc(record.title) + '</b><p class="muted">' + esc(record.eventTitle || 'Standalone manuscript') +
-    ' · ' + esc(submissionLabel(record.stage)) + '</p></div><div class="actions"><button class="secondary" data-manuscript-view="' + esc(record.id) +
+    ' · ' + esc(manuscriptMilestoneLabel(record)) + '</p></div><div class="actions"><button class="secondary" data-manuscript-view="' + esc(record.id) +
     '">Details</button>' + (canManageLabRecord(record) ? '<button class="secondary" data-manuscript-edit="' + esc(record.id) +
     '">Edit</button><button class="secondary danger" data-manuscript-bin="' + esc(record.id) + '">Move to Bin</button>' : '') + '</div></div>').join('') + '</div>' :
     '<p class="empty">No shared manuscripts yet.</p>';
@@ -3283,7 +3292,7 @@ function openManuscriptForm(record, readOnly = false) {
     dialog.setAttribute('aria-labelledby','manuscriptDetailsTitle');
     const fields = [['Conference, journal or opportunity',record.eventTitle || 'Standalone manuscript'],
       ['Lab authors',manuscriptAuthors(record)],['Work type',record.workflowType || 'Not specified'],
-      ['Submission stage',submissionLabel(record.stage)],['Notes',record.notes || 'No notes added'],
+      ['Submission stage',manuscriptMilestoneLabel(record)],['Notes',record.notes || 'No notes added'],
       ['Added',record.createdAt ? new Date(record.createdAt).toLocaleString('en-IN') : 'Date unavailable'],
       ['Last updated',record.updatedAt ? new Date(record.updatedAt).toLocaleString('en-IN') : 'Date unavailable']];
     dialog.innerHTML = '<div class="modal"><div class="modal-head"><h2 id="manuscriptDetailsTitle">Manuscript details</h2>' +
