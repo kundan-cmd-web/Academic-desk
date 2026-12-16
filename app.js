@@ -1320,10 +1320,13 @@ function phdReviewMarkup(member) {
       '</td></tr>';
   }).join('');
   const score=progress.cumulativeScore;
+  const committee=Array.isArray(progress.rpecCommittee) ? progress.rpecCommittee : [];
+  const committeeMarkup=committee.length ? '<section class="rpec-committee" aria-label="RPEC committee"><h4>RPEC committee</h4><dl>'+
+    committee.map(person=>'<div><dt>'+esc(person.role)+'</dt><dd><strong>'+esc(person.name)+'</strong><span>'+esc(person.department)+'</span></dd></div>').join('')+'</dl></section>' : '';
   return '<details class="phd-reviews"'+(openPhdReviews.has(member.id)?' open':'')+'><summary><strong>PhD reviews &amp; coursework</strong>'+
     (score ? '<span>Reported '+esc(score.label || 'CPI')+': <b>'+esc(score.value)+'</b></span>' : '')+'</summary>'+
-    '<table class="phd-review-table"><caption class="sr-only">Recorded PhD registration, review and examination dates</caption><thead><tr><th scope="col">Milestone</th><th scope="col">Date</th></tr></thead><tbody>'+rows+'</tbody></table>'+
-    (score ? '' : '<p class="muted">Cumulative CGPA / CPI not supplied.</p>')+'</details>';
+    (rows ? '<table class="phd-review-table"><caption class="sr-only">Recorded PhD registration, review and examination dates</caption><thead><tr><th scope="col">Milestone</th><th scope="col">Date</th></tr></thead><tbody>'+rows+'</tbody></table>' : '')+
+    committeeMarkup+(score || !rows ? '' : '<p class="muted">Cumulative CGPA / CPI not supplied.</p>')+'</details>';
 }
 function paintMemberProfile() {
   const dialog = $('#labMemberProfile');

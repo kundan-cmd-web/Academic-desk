@@ -77,7 +77,7 @@ module.exports = async function checkSharedWorkspace(browser,origin) {
       }
     }
     const [owner,member]=clients;
-    records.labMembers.member.phdProgress={milestones:[
+    records.labMembers.member.phdProgress={rpecCommittee:[{role:'Supervisor',name:'Dr Harsimran Kaur',department:'Architecture'},{role:'Internal Member',name:'Dr Vishal Chettry',department:'Architecture'},{role:'External Member',name:'Dr Lakshay',department:'Mechanical Engineering'}],milestones:[
       {label:'Date of Registration',date:'2023-07-20',note:'Hidden source note'},
       {label:'RPEC 10',date:'2029-05-03'},
       {label:'RPEC 2',date:'2024-12-12'},
@@ -348,6 +348,11 @@ module.exports = async function checkSharedWorkspace(browser,origin) {
     const reviews=profile.locator('.phd-reviews');
     await reviews.locator('summary').click();
     await reviews.getByText('9.20',{exact:true}).waitFor();
+    const committee=reviews.getByRole('region',{name:'RPEC committee',exact:true});
+    await committee.getByText('Dr Harsimran Kaur',{exact:true}).waitFor();
+    await committee.getByText('Dr Vishal Chettry',{exact:true}).waitFor();
+    await committee.getByText('Mechanical Engineering',{exact:true}).waitFor();
+    assert.equal(await committee.locator('dt').count(),3);
     assert.equal(await reviews.locator('.phd-score-note').count(),0);
     assert.equal(await reviews.getByText('Hidden source note',{exact:true}).count(),0);
     assert.equal(await reviews.getByText('Biannual RPEC progress reviews, Comprehensive Exam and State of the Art (SOTA).',{exact:true}).count(),0);
