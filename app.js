@@ -4,6 +4,9 @@ import { combineEventDetails, mergeDeadlineRows, deadlineKey, mergePersonalEvent
 import { moveDate, openDeadline, submissionDeadline, hasUpcomingDeadline, matchesMemberStage, resolveReminder, syncSummary, sharedCopyFingerprint } from './workflow-tools.js?v=26.12.16-9';
 const $=s=>document.querySelector(s),view=$('#view'),today=new Date();today.setHours(0,0,0,0);let events=[],submissions=[],route='lab',month=new Date(today.getFullYear(),today.getMonth(),1),search='',googleClientId=localStorage.getItem('academic-desk-google-client-id')||'',googleTokenClient,deadlineTypeFilter='',deadlineQuickFilter='all',autoDriveSync=localStorage.getItem('academic-desk-auto-drive-sync')==='true',syncTimer;
 const APP_VERSION='TROG Desk v26.12.16';
+function workspaceHeading(icon,text) {
+  return '<span class="workspace-heading"><span class="workspace-heading-icon" aria-hidden="true">'+dashboardCategoryIcon(icon)+'</span><span>'+esc(text)+'</span></span>';
+}
 function recordActionIcon(action) {
   const path=action==='edit' ? '<path d="m16 3 5 5-12 12-6 1 1-6L16 3Z M14 5l5 5"/>'
     : '<path d="M3 6h18 M9 6V3h6v3 M5 6l1 15h12l1-15 M10 10v7 M14 10v7"/>';
@@ -291,10 +294,10 @@ function eventListRows(match) {
   });
 }
 let refreshEventList;
-const eventTableMobile = matchMedia('(max-width:850px)');
+const eventTableMobile = matchMedia('(max-width:1100px)');
 eventTableMobile.addEventListener('change',() => { if (eventListRoutes.has(route)) refreshEventList?.(); });
 const attendanceLabel = value => value === 'Offline' ? 'In person' : value;
-function eventList(fn=()=>true){view.innerHTML=`<p id="eventCount" class="muted" role="status"></p><section class="panel table-wrap"><table class="table event-table" role="table" aria-label="Personal and shared lab events"><thead role="rowgroup"><tr role="row"><th role="columnheader" aria-sort="none"><button type="button" class="event-column-sort" data-sort-column="title">Event <span aria-hidden="true">↕</span></button></th><th role="columnheader" aria-sort="none"><button type="button" class="event-column-sort" data-sort-column="type">Type <span aria-hidden="true">↕</span></button></th><th role="columnheader" aria-sort="none"><button type="button" class="event-column-sort" data-sort-column="location">Location <span aria-hidden="true">↕</span></button></th><th role="columnheader" aria-sort="none"><button type="button" class="event-column-sort" data-sort-column="deadlineDate">Next deadline <span aria-hidden="true">↕</span></button></th><th role="columnheader" aria-sort="none"><button type="button" class="event-column-sort" data-sort-column="actions">Actions <span aria-hidden="true">↕</span></button></th></tr></thead><tbody id="eventRows" role="rowgroup"></tbody></table></section><div class="toolbar" id="eventPages" role="group" aria-label="Event list pages" hidden><button class="secondary" id="previousEvents">Previous page</button><button class="secondary" id="nextEvents">Next page</button></div>`;
+function eventList(fn=()=>true){view.innerHTML=`<div class="collection-overview"><p id="eventCount" class="workspace-count" role="status" aria-atomic="true"></p><p id="eventOrderContext" class="muted"></p></div><section class="panel table-wrap event-collection"><table class="table event-table" role="table" aria-label="Personal and shared lab events"><thead role="rowgroup"><tr role="row"><th role="columnheader" aria-sort="none"><button type="button" class="event-column-sort" data-sort-column="title">Event <span aria-hidden="true">↕</span></button></th><th role="columnheader" aria-sort="none"><button type="button" class="event-column-sort" data-sort-column="type">Type <span aria-hidden="true">↕</span></button></th><th role="columnheader" aria-sort="none"><button type="button" class="event-column-sort" data-sort-column="location">Location <span aria-hidden="true">↕</span></button></th><th role="columnheader" aria-sort="none"><button type="button" class="event-column-sort" data-sort-column="deadlineDate">Next deadline <span aria-hidden="true">↕</span></button></th><th role="columnheader" aria-sort="none"><button type="button" class="event-column-sort" data-sort-column="actions">Actions <span aria-hidden="true">↕</span></button></th></tr></thead><tbody id="eventRows" role="rowgroup"></tbody></table></section><div class="toolbar" id="eventPages" role="group" aria-label="Event list pages" hidden><button class="secondary" id="previousEvents">Previous page</button><button class="secondary" id="nextEvents">Next page</button></div>`;
   view.querySelectorAll('[data-sort-column]').forEach(button => button.onclick = () => {
     const field = button.dataset.sortColumn;
     eventListOrder = field + (eventListOrder === field + '-asc' ? '-desc' : '-asc');
@@ -304,6 +307,9 @@ function eventList(fn=()=>true){view.innerHTML=`<p id="eventCount" class="muted"
   let page = 0;
   const draw = () => {
     const [activeField,direction] = eventListOrder.split('-');
+    const sortNames={eventDate:'Event date',title:'Event title',type:'Type',location:'Location',deadlineDate:'Next deadline',actions:'Actions'};
+    const sortDirection=['eventDate','deadlineDate'].includes(activeField)?(direction==='asc'?'earliest first':'latest first'):activeField==='actions'?(direction==='asc'?'personal first':'shared first'):(direction==='asc'?'A–Z':'Z–A');
+    $('#eventOrderContext').textContent='Sorted by '+sortNames[activeField]+' · '+sortDirection+(search?' · Search applied':'');
     view.querySelectorAll('[data-sort-column]').forEach(button => {
       const selected = button.dataset.sortColumn === activeField;
       button.tabIndex = 0;
@@ -326,9 +332,9 @@ function eventList(fn=()=>true){view.innerHTML=`<p id="eventCount" class="muted"
       const eventDateLabel = eventDate && !Number.isNaN(new Date(eventDate + 'T00:00:00').getTime()) ? fmt(eventDate) : esc(eventDate);
       return `<tr role="row"><td role="cell"><button class="text-button ${shared ? 'shared-event-open' : 'event-open'}" data-id="${key}"><b>${esc(event.title)}</b></button>${event.demo ? '<span class="badge">DEMO</span>' : ''}${shared ? '<span class="badge">Shared with lab</span>' : ''}
         <div class="muted">${esc(event.organizer || event.publication || 'No organizer')}</div>${eventDateLabel ? `<div class="muted">Event date · ${eventDateLabel}</div>` : ''}</td>
-        <td role="cell" data-label="Type">${esc(type)}</td>
+        <td role="cell" data-label="Type"><span class="event-type-label">${esc(type)}</span></td>
         <td role="cell" data-label="Location">${esc(location || 'Not set')}</td>
-        <td role="cell" data-label="Next date">${deadline ? `<span class="deadline ${urgency(deadline.date)}">${fmt(deadline.date)}</span><div class="muted">${esc(deadline.type)}</div>` : '—'}</td>
+        <td role="cell" data-label="Next deadline">${deadline ? `<span class="deadline ${urgency(deadline.date)}">${fmt(deadline.date)}</span><div class="muted">${esc(deadline.type)}</div>` : '<span class="muted">Not set</span>'}</td>
         <td role="cell">${shared ? '<span class="muted">Lab workspace</span>' : `<div class="actions"><button class="small edit record-action-icon" aria-label="Edit" title="Edit" data-id="${key}">${recordActionIcon('edit')}</button><button class="small duplicate" data-id="${key}">Duplicate</button><button class="small danger delete record-action-icon" aria-label="Move to Bin" title="Move to Bin" data-id="${key}">${recordActionIcon('bin')}</button></div>`}</td></tr>`;
     }).join('') || '<tr><td colspan="5" class="empty">No events match this view.</td></tr>';
     $('#eventRows').querySelectorAll('.shared-event-open').forEach(button => button.onclick = () => {
@@ -341,7 +347,7 @@ function eventList(fn=()=>true){view.innerHTML=`<p id="eventCount" class="muted"
   $('#previousEvents').onclick = () => { page--; draw(); };
   $('#nextEvents').onclick = () => { page++; draw(); };
   const resetPage = () => { page = 0; draw(); };
-  refreshEventList = (reset = false) => reset ? resetPage() : draw();
+  refreshEventList = (reset = false) => preserveUiFocus(view,reset ? resetPage : draw);
   draw();
 }
 function openPersonalEventMerge() {
@@ -1276,14 +1282,14 @@ function labMemberDirectory() {
     refreshMemberProfile();
     return;
   }
-  view.innerHTML = '<section class="panel">' + memberNavigation(members) + '</section>';
+  view.innerHTML = '<section class="panel member-directory-panel">' + memberNavigation(members) + '<p class="muted">Choose a member to view their shared work and milestones.</p></section>';
 }
 
 function memberNavigation(members, selectedId) {
   return '<nav class="lab-directory" aria-label="Lab member profiles">' + members.map(member =>
     '<a class="secondary" data-profile-uid="' + esc(member.id) + '" href="#members/' + encodeURIComponent(member.id) +
     '"' + (member.id === selectedId ? ' aria-current="page"' : '') + '>' +
-    labAuthorBadge(member.id,member.displayName) + '</a>').join('') + '</nav>';
+    labAuthorBadge(member.id,member.displayName) + (member.id===selectedId?'<span class="member-selected-mark" aria-hidden="true">'+dashboardCategoryIcon('completed')+'</span>':'') + '</a>').join('') + '</nav>';
 }
 
 const achievementStages = ['Award','Grant awarded','Presentation delivered','Published','Accepted',...memberEventStatuses.filter(status => / (accepted|published|presented)$/i.test(status))];
@@ -1457,8 +1463,8 @@ function paintMemberProfile() {
   }
   const list = dialog.querySelector('.member-profile-events');
   const cards = [...groups].filter(([,rows]) => rows.length).map(([label,rows]) =>
-    '<section class="member-status-card"><h4>' + esc(submissionLabel(label)) + ' (' + rows.length + ')</h4>' + portfolioPreview(rows,'events:'+uid+':'+label,items=>items.join(''),'No shared events.') + '</section>');
-  list.innerHTML = '<h3>Shared events (' + total + ')</h3>' + (total
+    '<section class="member-status-card" data-work-stage="'+esc(label)+'"><h4>' + esc(submissionLabel(label)) + ' (' + rows.length + ')</h4>' + portfolioPreview(rows,'events:'+uid+':'+label,items=>items.join(''),'No shared events.') + '</section>');
+  list.innerHTML = '<h3>'+workspaceHeading('events-upcoming','Shared events (' + total + ')')+'</h3>' + (total
     ? '<div class="member-status-grid">' + cards.join('') + '</div>'
     : '<p class="muted">No shared events or event statuses yet.</p>');
   list.querySelectorAll('button').forEach(button => button.onclick = () => {
@@ -1466,13 +1472,13 @@ function paintMemberProfile() {
     if (event) showSharedDetails(event);
   });
   const manuscripts = labState.manuscripts.filter(item => manuscriptMemberIds(item).includes(uid) && !achievementManuscriptIds.has(item.id)).sort((a,b)=>(b.updatedAt||0)-(a.updatedAt||0));
-  dialog.querySelector('.member-profile-manuscripts').innerHTML = '<div class="section-head"><h3>Manuscripts (' + manuscripts.length +
-    ')</h3>' + (uid === currentMemberId() ? '<button class="secondary" data-add-manuscript>Add manuscript</button>' : '') +
+  dialog.querySelector('.member-profile-manuscripts').innerHTML = '<div class="section-head"><h3>'+workspaceHeading('paper','Manuscripts (' + manuscripts.length +
+    ')')+'</h3>' + (uid === currentMemberId() ? '<button class="secondary" data-add-manuscript>Add manuscript</button>' : '') +
     '</div><p class="muted">Shared with everyone in the lab.</p>' + portfolioPreview(manuscripts,'manuscripts:'+uid,rows=>manuscriptRows(rows),'No shared manuscripts yet.');
   dialog.querySelector('[data-add-manuscript]')?.addEventListener('click',()=>openManuscriptForm());
   bindManuscriptRows(dialog.querySelector('.member-profile-manuscripts'));
   const achievements = dialog.querySelector('.member-achievements');
-  achievements.innerHTML = '<div class="section-head"><h3>Achievements & academic activity (' + items.length + ')</h3>' +
+  achievements.innerHTML = '<div class="section-head"><h3>'+workspaceHeading('type-conferences','Achievements & academic activity (' + items.length + ')')+'</h3>' +
     (uid === currentMemberId() ? '<button class="secondary" data-add-research>Add entry</button>' : '') + '</div>' +
     portfolioPreview(items,'achievements:'+uid,rows=>rows.map(researchOverviewRow).join(''),'No achievements or academic activity shared yet.');
   achievements.querySelector('[data-add-research]')?.addEventListener('click',()=>openLabForm(labSections.find(section=>section.type==='update')));
@@ -2934,8 +2940,9 @@ function showCalendarDay(iso) {
   const panel = $('#calendarDayDetails');
   if (!panel) return;
   const entries = calendarEntriesByDate().get(iso) || [];
-  panel.innerHTML = '<div class="section-head"><div><h2 tabindex="-1">' + esc(fmt(iso)) +
-    '</h2><p class="muted">' + new Set(entries.map(entry => entry.event.id)).size + ' events · ' + entries.filter(entry => entry.kind === 'deadline').length + ' deadlines</p></div>' +
+  const eventCount=new Set(entries.map(entry=>entry.event.id)).size,deadlineCount=entries.filter(entry=>entry.kind==='deadline').length;
+  panel.innerHTML = '<div class="section-head"><div><h2 tabindex="-1">' + workspaceHeading('events-upcoming',fmt(iso)) +
+    '</h2><p class="calendar-day-count muted">' + eventCount + (eventCount===1?' event':' events')+' · ' + deadlineCount + (deadlineCount===1?' deadline':' deadlines')+'</p></div>' +
     '<button class="primary" id="addSelectedCalendarDate">+ Add event</button></div>' +
     (entries.map(entry => calendarEntryMarkup(entry,true)).join('') || '<p class="muted">No events on this date.</p>');
   $('#addSelectedCalendarDate').onclick = () => openEvent({startDate:iso});
@@ -2981,7 +2988,7 @@ function calendar(keepSortOpen = false) {
   const criteriaActive = calendarSort !== 'date' || calendarContributor !== 'all';
   view.innerHTML = '<div class="calendar-controls">' +
     '<div class="calendar-navigation"><button class="secondary" id="calPrev" aria-label="Previous period">‹</button>' +
-    '<strong aria-live="polite">' + esc(title) + '</strong>' +
+    '<strong class="calendar-period-title" aria-live="polite">' + workspaceHeading('events-upcoming',title) + '</strong>' +
     '<button class="secondary" id="calNext" aria-label="Next period">›</button>' +
     '<button class="secondary" id="calToday">Today</button>' +
     '<label class="calendar-jump">Go to date<input id="calendarJumpDate" type="date" value="' + dateIso(cursor) + '"></label></div>' +
@@ -2997,7 +3004,7 @@ function calendar(keepSortOpen = false) {
     '<button class="secondary" id="exportIcs">Export calendar (.ics)</button>' +
     '<button class="secondary" id="scanCalendar">Scan image</button>' +
     '<button class="secondary" id="calendarGemini" hidden>Gemini key</button>' +
-    '</div></details></div></div>' + calendarLegend() + '<div id="calendarContent"></div><section class="panel calendar-day-details" id="calendarDayDetails" aria-live="polite"></section>';
+    '</div></details></div><p class="calendar-scope-context muted" id="calendarScopeContext" role="status" aria-atomic="true"></p></div>' + calendarLegend() + '<div id="calendarContent"></div><section class="panel calendar-day-details" id="calendarDayDetails" aria-live="polite"></section>';
 
   const redraw = focusId => { render(); if (focusId) $(focusId)?.focus(); };
   const shift = (offset, focusId) => {
@@ -3038,7 +3045,7 @@ function calendar(keepSortOpen = false) {
       }
     });
   }
-  refreshCalendarEntries = () => {
+  refreshCalendarEntries = () => preserveUiFocus(view,() => {
     const contributors = $('#calendarContributor');
     const options = calendarContributorOptions();
     if (!options.some(([key]) => key === calendarContributor)) calendarContributor = 'all';
@@ -3048,6 +3055,12 @@ function calendar(keepSortOpen = false) {
       contributors.dataset.options = markup;
     }
     const entries = calendarEntriesByDate();
+    const scopeStart=yearView?year+'-01-01':calendarMode==='month'?dateIso(new Date(year,monthIndex,1)):dateIso(first);
+    const scopeEnd=yearView?year+'-12-31':calendarMode==='month'?dateIso(new Date(year,monthIndex+1,0)):dateIso(calendarDateAt(first,count-1));
+    const scopeRows=[...entries].filter(([date])=>date>=scopeStart&&date<=scopeEnd).flatMap(([,items])=>items);
+    const eventCount=new Set(scopeRows.map(item=>(item.shared?'shared:':'personal:')+item.event.id)).size;
+    const deadlineCount=scopeRows.filter(item=>item.kind==='deadline').length;
+    $('#calendarScopeContext').textContent=eventCount+(eventCount===1?' event':' events')+' · '+deadlineCount+(deadlineCount===1?' deadline':' deadlines')+(calendarContributor!=='all'?' · Added by '+(options.find(([key])=>key===calendarContributor)?.[1]||'selected member'):'');
     $('#calendarContent').innerHTML = yearView ? calendarYearMarkup(year, currentDate, entries)
       : calendarMode === 'agenda' ? calendarAgendaMarkup(first, count, entries)
       : calendarPeriodMarkup(cursor, first, count, currentDate, entries);
@@ -3073,7 +3086,7 @@ function calendar(keepSortOpen = false) {
       });
     } else bindCalendarEntries();
     showCalendarDay(calendarSelectedDate || dateIso(cursor));
-  };
+  });
   refreshCalendarEntries();
 }
 

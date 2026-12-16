@@ -10,7 +10,7 @@ body.dark{--bg:#101827;--panel:#182235;--text:#edf3ff;--muted:#aebbd0;--line:#2a
 .mobile-menu{color:var(--text)}
 .secondary:disabled,.primary:disabled{opacity:.65;cursor:default}
 #eventSaveStatus:not(:empty){margin-top:16px;color:var(--text)}
-@media(max-width:850px){
+@media(max-width:1100px){
   .table-wrap:has(.event-table){border:0;box-shadow:none;padding:0;background:transparent;overflow:visible}
   .table-wrap .event-table{display:block;min-width:0;width:100%}
   .event-table thead{display:block;margin-bottom:12px}
@@ -697,6 +697,66 @@ body.dark { --trog-navy:#a7bfe4; --trog-green:#a2c098; --trog-terracotta:#e6a18b
 .portfolio-more>summary:hover{background:var(--soft)}
 .portfolio-more>summary:focus-visible{outline:2px solid var(--primary);outline-offset:-3px;border-radius:5px}
 .portfolio-visible,.portfolio-extra{min-width:0}.portfolio-visible>.muted{padding:12px}
+/* Shared heading, count and selected-state language across workspace screens. */
+.workspace-heading{display:flex;align-items:center;gap:8px;min-width:0;line-height:1.4}
+.workspace-heading>span:last-child{min-width:0;overflow-wrap:anywhere}
+.workspace-heading-icon{display:grid;place-items:center;flex:none;width:28px;height:28px;border-radius:7px;background:var(--soft);color:var(--primary)}
+.workspace-heading-icon svg{width:18px;height:18px}
+.workspace-count{display:inline-flex;align-items:center;max-width:100%;border:1px solid var(--line);border-radius:999px;background:var(--soft);color:var(--text);padding:5px 10px;font-size:.8125rem;font-weight:650;font-variant-numeric:tabular-nums;overflow-wrap:anywhere}
+.collection-overview{display:flex;align-items:center;justify-content:space-between;flex-wrap:wrap;gap:8px 16px;margin-bottom:12px}
+.collection-overview #eventOrderContext{overflow-wrap:anywhere;font-size:.8125rem;line-height:1.5}
+.collection-overview #eventCount{margin:0}
+.event-collection{padding:0;box-shadow:none}
+.event-table thead{background:var(--soft)}
+.event-table th{color:var(--muted)}
+.event-table .event-column-sort{min-height:44px;min-width:44px;padding:8px;border-radius:6px;background:transparent;color:var(--muted);font-weight:650;line-height:1.4}
+.event-table th[aria-sort]:not([aria-sort=none]) .event-column-sort{background:var(--primary);color:var(--panel)}
+.event-table th[aria-sort]:not([aria-sort=none]) .event-column-sort span{color:inherit}
+.event-table .event-column-sort:focus-visible{outline:2px solid var(--primary);outline-offset:2px}
+.event-table tbody td{padding:12px;line-height:1.5;overflow-wrap:anywhere}
+.event-table tbody tr:focus-within{background:var(--soft)}
+.event-type-label{display:inline-block;max-width:100%;padding:3px 7px;border:1px solid var(--line);border-radius:6px;background:var(--soft);color:var(--text);font-size:.75rem;font-weight:550;line-height:1.45}
+.event-table .event-open,.event-table .shared-event-open{font-weight:600;text-underline-offset:.2em}
+.event-table .actions{flex-wrap:wrap;align-items:flex-start}
+.calendar-controls{padding:12px;border:1px solid var(--line);border-radius:12px;background:var(--panel);align-items:flex-start;gap:12px}
+.calendar-period-title{color:var(--text);font-size:1rem;min-width:0;line-height:1.4}
+.calendar-navigation .workspace-heading{justify-content:center}
+.calendar-controls .calendar-view-label{padding:4px 8px;border:1px solid var(--line);border-radius:8px;background:var(--soft);color:var(--text);font-size:.8125rem}
+.calendar-controls .calendar-view-label select{max-width:100%;font-size:.8125rem;min-height:36px}
+.calendar-controls .calendar-tools summary{min-height:44px;line-height:1.4}
+.calendar-controls .calendar-tools[open]>summary{background:var(--soft);color:var(--primary);box-shadow:inset 0 0 0 2px var(--primary)}
+.calendar-scope-context{flex:1 1 100%;padding-top:8px;border-top:1px solid var(--line);font-size:.8125rem;line-height:1.5;overflow-wrap:anywhere}
+.calendar-legend::before{content:'Colour key';grid-column:1/-1;color:var(--text);font-weight:650;font-size:.875rem}
+.calendar-legend li{white-space:normal;min-width:0;overflow-wrap:anywhere}
+.calendar-controls+.calendar-legend{display:grid;grid-template-columns:minmax(0,1fr);gap:10px;padding:12px;color:var(--text);font-size:.8125rem}
+body.dark [data-tone=event]{--cal-fill:#17345b;--cal-ink:#e0edff;--cal-mark:#8eb7ff}
+.calendar-panel{box-shadow:none}
+.calendar .cal-label{padding-block:7px;background:var(--soft);color:var(--muted);border-radius:5px;font-weight:650}
+.calendar-date-button{font-variant-numeric:tabular-nums}
+.calendar .calendar-selected-date{box-shadow:inset 0 0 0 2px var(--primary)}
+#calendarDayDetails{border-top:3px solid var(--primary);box-shadow:none}
+#calendarDayDetails .section-head{padding-bottom:12px;border-bottom:1px solid var(--line)}
+#calendarDayDetails .workspace-heading-icon{width:24px;height:24px}
+.calendar-day-count{margin-top:6px;font-variant-numeric:tabular-nums}
+.lab-directory{padding:0 0 12px;border-bottom:1px solid var(--line);gap:8px}
+.lab-directory>a.secondary{min-height:44px;border:1px solid var(--line);background:var(--soft);border-radius:8px;gap:6px;padding:5px 9px;color:var(--text)}
+.lab-directory>a.secondary[aria-current=page]{outline:0;border:2px solid var(--primary);padding:4px 8px;background:var(--panel);box-shadow:0 0 0 2px var(--soft)}
+.lab-directory>a.secondary:focus-visible{outline:2px solid var(--primary);outline-offset:3px}
+.member-selected-mark{display:grid;place-items:center;color:var(--primary);flex:none}
+.member-selected-mark svg{width:16px;height:16px}
+.member-directory-panel>p{line-height:1.5}
+#labMemberProfile .member-work-columns .section-head{border-bottom:1px solid var(--line)}
+#labMemberProfile .workspace-heading{font-size:1rem;font-weight:650}
+#labMemberProfile .member-status-card h4{padding:.7rem .8rem;border-inline-start:3px solid var(--primary);font-size:.875rem;line-height:1.45}
+#labMemberProfile .member-status-card[data-work-stage*=review i] h4,#labMemberProfile .member-status-card[data-work-stage*=revision i] h4{border-inline-start-color:var(--orange)}
+#labMemberProfile .member-status-card[data-work-stage*=accepted i] h4,#labMemberProfile .member-status-card[data-work-stage*=published i] h4{border-inline-start-color:var(--green)}
+#labMemberProfile .member-status-card[data-work-stage*=rejected i] h4{border-inline-start-color:var(--passed-ink)}
+@media(min-width:1100px){#view:has(#calendarDayDetails){grid-template-columns:190px minmax(0,1fr) minmax(220px,250px)}.calendar-legend li{white-space:normal}}
+@media(min-width:1101px){.event-table{table-layout:fixed}.event-table th:nth-child(1){width:38%}.event-table th:nth-child(2){width:14%}.event-table th:nth-child(3){width:12%}.event-table th:nth-child(4){width:16%}.event-table th:nth-child(5){width:20%}}
+@media(max-width:1100px){.event-table thead{background:transparent}.event-table tbody td{padding:0}.event-table td::before{font-size:.75rem;margin-bottom:3px;color:var(--muted)}}
+@media(min-width:401px) and (max-width:1099px){.calendar-controls+.calendar-legend{grid-template-columns:repeat(2,minmax(0,1fr))}}
+@media(max-width:850px){.calendar-controls{padding:10px}.calendar-navigation{width:100%}.calendar-navigation .calendar-period-title{flex:1}.calendar-actions{gap:8px}.calendar-view-label{flex:1}.calendar-controls .calendar-view-label select{flex:1}.calendar-scope-context{font-size:.75rem}}
+@media(max-width:400px){.calendar-period-title .workspace-heading-icon{display:none}.calendar-navigation .calendar-jump{width:100%;grid-template-columns:auto minmax(0,1fr);align-items:center}.calendar-navigation .calendar-jump input{width:100%}.collection-overview #eventOrderContext{flex:1 1 100%}}
 /* Category cues and readable detail levels in the existing lab dashboard. */
 .lab-metrics .lab-filter{position:relative;border:1px solid var(--line);border-radius:12px;padding:12px 14px;gap:7px;box-shadow:none}
 .lab-metrics .metric-heading{display:flex;align-items:center;gap:8px;min-width:0}

@@ -295,6 +295,7 @@ module.exports = async function checkSharedWorkspace(browser,origin) {
     assert.ok(Math.min(...contrast)>=4.5);
     console.log('PASS dark dashboard label contrast, minimum '+Math.min(...contrast).toFixed(1)+':1');
     await require('./dashboard-design.cjs')(owner,records,measureContrast);
+    await require('./workspace-design.cjs')(owner,records,measureContrast);
 
 
     for (let n = 0; n < 6; n++) records.labAnnouncements[n] = {title:'Lab notice ' + n,authorId:'owner',createdAt:n+1};

@@ -1,0 +1,68 @@
+const assert=require('node:assert/strict'),path=require('node:path'),os=require('node:os');
+module.exports=async function workspaceDesign(page,records,measureContrast){
+  const date=await page.evaluate(()=>{const d=new Date();return[d.getFullYear(),String(d.getMonth()+1).padStart(2,'0'),String(d.getDate()).padStart(2,'0')].join('-')});
+  const longTitle='Workspace design check: '+('A multidisciplinary research conference with a long and descriptive title. ').repeat(3);
+  records.labEvents.workspaceDesign={title:longTitle,type:'Conference',authorId:'owner',createdAt:123,date,startDate:date,endDate:date,city:'Varanasi',country:'India',deadlines:[{id:'design-date',type:'Abstract submission',date,status:'Pending'}]};
+  await page.evaluate(()=>dispatchEvent(new Event('labEvents')));
+  const go=async route=>{await page.evaluate(route=>location.hash=route,route)};
+  const theme=async mode=>page.evaluate(mode=>{if(document.body.classList.contains('dark')!==(mode==='dark'))document.getElementById('themeToggle').click()},mode);
+  for(const width of [320,390,1024,1440])for(const mode of ['light','dark']){
+    await page.setViewportSize({width,height:900});await theme(mode);
+    await go('events');await page.locator('#eventOrderContext').waitFor();
+    assert.equal(await page.locator('input[type=search]:visible').count(),1);
+    await page.locator('#globalSearch').fill('Workspace design check:');
+    await page.locator('#eventCount').getByText('1 event',{exact:true}).waitFor();
+    assert.equal(await page.locator('#eventRows tr').count(),1);
+    const sort=page.locator('[data-sort-column=title]');await sort.click();
+    await sort.press('Enter');
+    await page.locator('#eventOrderContext').getByText(/Sorted by Event title.*Z–A.*Search applied/).waitFor();
+    assert.equal(await sort.locator('..').getAttribute('aria-sort'),'descending');
+    const row=page.locator('#eventRows tr');
+    assert.ok(await row.locator('.shared-event-open').evaluate(el=>el.scrollWidth<=el.clientWidth+1),'All events title wraps at '+width);
+    assert.ok(await row.locator('.event-type-label').evaluate(el=>el.getBoundingClientRect().height<30),'Short type names stay on one line at '+width);
+    const ratios=await measureContrast('.collection-overview p,.event-type-label,.event-column-sort,.event-column-sort span');
+    assert.ok(Math.min(...ratios)>=4.5,'All events contrast '+width+' '+mode);
+    await row.getByRole('button',{name:longTitle,exact:true}).click();
+    await page.locator('#detailDialog[open]').waitFor();await page.keyboard.press('Escape');
+    assert.ok(await page.evaluate(()=>document.documentElement.scrollWidth<=innerWidth+1),'All events overflow '+width+' '+mode);
+    if(width===390||width===1440)await page.screenshot({path:path.join(os.tmpdir(),'trog-events-design-'+width+'-'+mode+'.png'),fullPage:true});
+    await page.locator('#globalSearch').fill('');
+    await go('calendar');await page.locator('#calendarScopeContext').waitFor();
+    await page.locator('#calendarView').selectOption('month');await page.locator('#calendarJumpDate').fill(date);await page.locator('#calendarJumpDate').dispatchEvent('change');
+    for(const view of ['month','week','day','agenda','year']){
+      await page.locator('#calendarView').selectOption(view);
+      const context=page.locator('#calendarScopeContext');await context.getByText(/\d+ events? · \d+ deadlines?/).waitFor();
+      assert.ok(await context.evaluate(el=>el.scrollWidth<=el.clientWidth+1));
+      assert.ok(await page.evaluate(()=>document.documentElement.scrollWidth<=innerWidth+1),'Calendar '+view+' overflow '+width+' '+mode);
+    }
+    await page.locator('#calendarView').selectOption('month');
+    await page.getByRole('button',{name:'Select date '+date,exact:true}).click();
+    await page.locator('#calendarDayDetails h2').waitFor();
+    await page.locator('#calendarDayDetails').getByRole('button',{name:new RegExp('Workspace design check:')}).first().click();
+    await page.locator('#detailDialog[open]').waitFor();await page.keyboard.press('Escape');
+    const contrasts=await measureContrast('.calendar-scope-context,.calendar-legend li,.calendar-period-title,#calendarDayDetails h2,.calendar-day-count');
+    assert.ok(Math.min(...contrasts)>=4.5,'Calendar contrast '+width+' '+mode);
+    assert.equal(await page.locator('.calendar-legend li').count(),6);
+    await page.locator('.calendar-order summary').click();
+    await page.locator('#calendarContributor').selectOption('member:owner');
+    await page.locator('#calendarScopeContext').getByText(/Added by Test owner/).waitFor();
+    await page.locator('#calendarContributor').selectOption('all');
+    await page.keyboard.press('Escape');
+    await page.locator('.calendar-tools:not(.calendar-order) summary').click();
+    await page.getByRole('button',{name:'Import calendar (.ics)',exact:true}).waitFor();
+    await page.keyboard.press('Escape');
+    if(width===390||width===1440)await page.screenshot({path:path.join(os.tmpdir(),'trog-calendar-design-'+width+'-'+mode+'.png'),fullPage:true});
+    await go('members/owner');await page.locator('#labMemberProfile').waitFor();
+    assert.equal(await page.locator('.lab-directory [aria-current=page]').count(),1);
+    assert.equal(await page.locator('.member-selected-mark svg').count(),1);
+    assert.equal(await page.locator('.member-work-columns h3 .workspace-heading-icon').count(),2);
+    const portfolioRatios=await measureContrast('.lab-directory .author-name,.member-work-columns h3,.member-profile-events h3');
+    assert.ok(Math.min(...portfolioRatios)>=4.5,'Portfolio heading/name contrast '+width+' '+mode);
+    assert.ok(await page.evaluate(()=>document.documentElement.scrollWidth<=innerWidth+1),'Portfolio overflow '+width+' '+mode);
+    await page.locator('[data-profile-uid=member]').click();await page.locator('#labMemberProfile[data-uid=member]').waitFor();
+    assert.equal(await page.locator('.lab-directory [aria-current=page]').getAttribute('data-profile-uid'),'member');
+  }
+  delete records.labEvents.workspaceDesign;await page.evaluate(()=>dispatchEvent(new Event('labEvents')));
+  await page.setViewportSize({width:1440,height:900});await go('lab');await page.locator('#addLabEvent').waitFor();
+  console.log('PASS All events, all five calendar views and portfolio design at four widths in both themes, including sorting, details, filters, counts and contrast');
+};
