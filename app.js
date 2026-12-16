@@ -2,7 +2,7 @@ import { all, put, remove, saveMergedEvent, isBinned, changePersonalBin, applyPe
 import { eventSourceUrl, requestGeminiEventDraft, requestGeminiLinkDraft, verifiedScanAdmin } from './image-event-scan.js?v=26.12.01-1';
 import { combineEventDetails, mergePersonalEvents, omitMergedCopies } from './event-merge.js';
 const $=s=>document.querySelector(s),view=$('#view'),today=new Date();today.setHours(0,0,0,0);let events=[],submissions=[],route='lab',month=new Date(today.getFullYear(),today.getMonth(),1),search='',googleClientId=localStorage.getItem('academic-desk-google-client-id')||'',googleTokenClient,deadlineTypeFilter='',deadlineQuickFilter='all',autoDriveSync=localStorage.getItem('academic-desk-auto-drive-sync')==='true',syncTimer;
-const APP_VERSION='TROG Desk v26.12.15';
+const APP_VERSION='TROG Desk v26.12.16';
 
 // Installation stays available before sign-in and on every route.
 let installPrompt;
@@ -1213,7 +1213,7 @@ function labMemberDirectory() {
     }
     view.innerHTML = '<section class="panel" id="labMemberProfile">' +
       memberNavigation(members, selected.id) +
-      '<div class="member-achievements"></div><div class="member-profile-manuscripts"></div><div class="member-profile-events"></div></section>';
+      '<div class="member-phd-reviews"></div><div class="member-achievements"></div><div class="member-profile-manuscripts"></div><div class="member-profile-events"></div></section>';
     view.firstElementChild.dataset.uid = selected.id;
     refreshMemberProfile();
     return;
@@ -1301,6 +1301,24 @@ function refreshMemberProfile() {
   const root = $('#labMemberProfile');
   if (root) preserveUiFocus(root,paintMemberProfile);
 }
+const openPhdReviews = new Set();
+function phdReviewMarkup(member) {
+  const progress=member.phdProgress;
+  if(!progress || !Array.isArray(progress.milestones))return '';
+  const rows=progress.milestones.map(item=>{
+    const date=validDate(item.date) ? '<time datetime="'+esc(item.date)+'">'+esc(fmt(item.date))+'</time>' : 'Not supplied';
+    const alternatives=(item.candidateDates || []).filter(validDate).map(fmt).join(' or ');
+    return '<tr><th scope="row">'+esc(item.label)+'</th><td>'+ (item.needsConfirmation
+      ? '<span class="phd-date-unconfirmed">'+esc(alternatives || 'Date not confirmed')+' · please confirm</span>' : date) +
+      (item.note ? '<small>'+esc(item.note)+'</small>' : '')+'</td></tr>';
+  }).join('');
+  const score=progress.cumulativeScore;
+  return '<details class="phd-reviews"'+(openPhdReviews.has(member.id)?' open':'')+'><summary><strong>PhD reviews &amp; coursework</strong>'+
+    (score ? '<span>Reported '+esc(score.label || 'CPI')+': <b>'+esc(score.value)+'</b></span>' : '')+'</summary>'+
+    '<p class="muted">Biannual RPEC progress reviews, Comprehensive Exam and State of the Art (SOTA).</p>'+
+    '<table class="phd-review-table"><caption class="sr-only">Recorded PhD review and examination dates</caption><thead><tr><th scope="col">Review / exam</th><th scope="col">Date</th></tr></thead><tbody>'+rows+'</tbody></table>'+
+    (score ? '<p class="muted phd-score-note">'+esc(score.note || '')+'</p>' : '<p class="muted">Cumulative CGPA / CPI not supplied.</p>')+'</details>';
+}
 function paintMemberProfile() {
   const dialog = $('#labMemberProfile');
   if (!dialog) return;
@@ -1308,6 +1326,9 @@ function paintMemberProfile() {
   const member = labState.members.find(item => item.id === uid);
   if (!member) { labMemberDirectory(); return; }
   dialog.setAttribute('aria-label', member.displayName);
+  dialog.querySelector('.member-phd-reviews').innerHTML=phdReviewMarkup(member);
+  const reviews=dialog.querySelector('.phd-reviews');
+  if(reviews)reviews.ontoggle=()=>{if(reviews.open)openPhdReviews.add(uid);else openPhdReviews.delete(uid);};
   const untracked = 'No status';
   const groups = new Map([...memberEventStatuses, untracked].map(label => [submissionLabel(label), []]));
   const items = sharedResearchItems(uid);

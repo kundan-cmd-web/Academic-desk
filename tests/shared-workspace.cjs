@@ -77,6 +77,14 @@ module.exports = async function checkSharedWorkspace(browser,origin) {
       }
     }
     const [owner,member]=clients;
+    records.labMembers.member.phdProgress={milestones:[
+      {label:'RPEC 1',date:'2024-04-03'},
+      {label:'Comprehensive Exam',date:'2024-12-12'},
+      {label:'SOTA',date:''},
+      {label:'RPEC date to confirm',date:'',candidateDates:['2024-04-03','2024-05-03'],needsConfirmation:true}],
+      cumulativeScore:{label:'CPI',value:'9.20',note:'Latest supplied cumulative value; not a new CGPA calculation.'}};
+    await owner.evaluate(()=>dispatchEvent(new Event('labMembers')));
+
     const greeting=owner.getByRole('region',{name:'Encouragement from TROG',exact:true});
     await greeting.waitFor();
     const openingMessage=await greeting.locator('p').innerText();
@@ -334,6 +342,21 @@ module.exports = async function checkSharedWorkspace(browser,origin) {
     assert.match(owner.url(), /#members\/member$/);
     assert.equal(await owner.getByRole('button',{name:'Add entry'}).count(),0);
     const profile = owner.getByRole('region',{name:'Test member',exact:true});
+    const reviews=profile.locator('.phd-reviews');
+    await reviews.locator('summary').click();
+    await reviews.getByText('9.20',{exact:true}).waitFor();
+    await reviews.getByRole('row').filter({hasText:'Comprehensive Exam'}).locator('time[datetime="2024-12-12"]').waitFor();
+    await reviews.getByRole('row').filter({hasText:'SOTA'}).getByText('Not supplied',{exact:true}).waitFor();
+    await reviews.locator('.phd-date-unconfirmed').getByText(/2024.*or.*2024.*confirm/).waitFor();
+    assert.equal(await profile.locator('.member-achievements').getByText('RPEC 1',{exact:true}).count(),0);
+    await owner.evaluate(()=>dispatchEvent(new Event('labMembers')));
+    await owner.locator('#labMemberProfile .phd-reviews[open]').waitFor();
+    for(const width of [320,390]) {
+      await owner.setViewportSize({width,height:844});
+      assert.ok(await reviews.evaluate(el=>el.scrollWidth<=el.clientWidth+1));
+    }
+    await owner.setViewportSize({width:1440,height:900});
+
     await profile.getByRole('heading',{name:'Conference Paper Submitted (1)',exact:true}).waitFor();
     assert.equal(await profile.locator('.member-profile-events').getByRole('button',{name:'Two-session test'}).count(),1);
     await memberCalendar.getByRole('button',{name:'Details'}).click();
