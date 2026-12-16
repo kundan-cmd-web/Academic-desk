@@ -159,6 +159,9 @@ module.exports = async function checkSharedWorkspace(browser,origin) {
     assert.equal(savedWorkflow.stage,'Conference Paper Submitted');
 
     assert.equal(await publicManuscript.getByRole('button',{name:'Edit',exact:true}).count(),1);
+    assert.equal(await publicManuscript.getByRole('button',{name:'Details',exact:true}).count(),0);
+    assert.equal(await publicManuscript.getByRole('button',{name:'Edit',exact:true}).locator('svg').count(),1);
+    assert.equal(await publicManuscript.getByRole('button',{name:'Move to Bin',exact:true}).locator('svg').count(),1);
     await member.locator('.pipeline-row').filter({hasText:'Shared research manuscript'}).getByRole('button',{name:'Edit',exact:true}).click();
     manuscript=member.getByRole('dialog',{name:'Edit manuscript',exact:true});
     await manuscript.getByLabel('Submission stage',{exact:true}).selectOption('Conference Paper Accepted');
@@ -166,7 +169,8 @@ module.exports = async function checkSharedWorkspace(browser,origin) {
     const achievedManuscript = owner.locator('.member-achievements .pipeline-row').filter({hasText:'Shared research manuscript'});
     await achievedManuscript.getByText(/Conference Paper Accepted/).waitFor();
     await achievedManuscript.getByText('By Test member',{exact:true}).waitFor();
-    await achievedManuscript.getByRole('button',{name:'Details',exact:true}).click();
+    await achievedManuscript.getByRole('button',{name:'Shared research manuscript',exact:true}).focus();
+    await owner.keyboard.press('Enter');
     const details = owner.getByRole('dialog',{name:'Manuscript details',exact:true});
     await details.getByRole('heading',{name:'Shared research manuscript',exact:true}).waitFor();
     assert.equal(await details.locator('input,select,textarea').count(),0);
@@ -312,14 +316,17 @@ module.exports = async function checkSharedWorkspace(browser,origin) {
     const calendar = owner.locator('#lab-common-calendar');
     const direct = calendar.locator('.lab-item').filter({hasText:'Two-session test'});
     const memberCalendar = member.locator('#lab-common-calendar .lab-item').filter({hasText:'Two-session test'});
-    await direct.getByRole('button',{name:'+ Deadline',exact:true}).click();
+    assert.equal(await direct.getByRole('button',{name:'+ Deadline',exact:true}).count(),0);
+    assert.equal(await direct.getByRole('button',{name:'Details',exact:true}).count(),0);
+    await direct.getByRole('button',{name:'Two-session test',exact:true}).click();
+    await owner.locator('#detailDialog').getByRole('button',{name:'Add deadline',exact:true}).click();
     const deadlineEditor = owner.getByRole('dialog',{name:'Add deadline',exact:true});
     await deadlineEditor.getByLabel('Deadline type').selectOption('Grant application');
     await deadlineEditor.getByLabel('Due date').fill('2099-06-15');
     await deadlineEditor.getByRole('button',{name:'Cancel',exact:true}).click();
 
     for (const [page, row, status] of [[owner,direct,'Targeting'],[member,memberCalendar,'Conference Paper Submitted']]) {
-      await row.getByRole('button',{name:'Details'}).click();
+      await row.getByRole('button',{name:'Two-session test',exact:true}).click();
       await page.getByLabel('Work type',{exact:true}).selectOption(status==='Targeting'?'Planning':'Conference Paper');
       await page.getByLabel('My event status').selectOption(status);
       await page.getByRole('button',{name:'Save my status'}).click();
@@ -357,7 +364,7 @@ module.exports = async function checkSharedWorkspace(browser,origin) {
     assert.equal(await reviews.getByText('Hidden source note',{exact:true}).count(),0);
     assert.equal(await reviews.getByText('Biannual RPEC progress reviews, Comprehensive Exam and State of the Art (SOTA).',{exact:true}).count(),0);
     await reviews.getByRole('row').filter({hasText:'Date of Registration'}).locator('time[datetime="2023-07-20"]').waitFor();
-    assert.deepEqual((await reviews.locator('tbody th').allTextContents()).slice(0,6),['Date of Registration','Compre','SOTA','RPEC 1','RPEC 2','RPEC 10']);
+    assert.deepEqual((await reviews.locator('tbody th').allTextContents()).slice(0,6),['Date of Registration','Comprehensive Exam','SOTA','RPEC 1','RPEC 2','RPEC 10']);
     await reviews.getByRole('row').filter({hasText:'Compre'}).locator('time[datetime="2024-12-12"]').waitFor();
     await reviews.getByRole('row').filter({hasText:'SOTA'}).getByText('Not supplied',{exact:true}).waitFor();
     await reviews.locator('.phd-date-unconfirmed').getByText(/2024.*or.*2024.*confirm/).waitFor();
@@ -383,7 +390,7 @@ module.exports = async function checkSharedWorkspace(browser,origin) {
 
     await profile.getByRole('heading',{name:'Conference Paper Submitted (1)',exact:true}).waitFor();
     assert.equal(await profile.locator('.member-profile-events').getByRole('button',{name:'Two-session test'}).count(),1);
-    await memberCalendar.getByRole('button',{name:'Details'}).click();
+    await memberCalendar.getByRole('button',{name:'Two-session test',exact:true}).click();
     await member.getByLabel('Work type',{exact:true}).selectOption('Planning');
     await member.getByLabel('My event status').selectOption('Needs review');
     await member.getByRole('button',{name:'Save my status'}).click();
@@ -525,7 +532,7 @@ module.exports = async function checkSharedWorkspace(browser,origin) {
     const original = records.labEvents['personal-member-audit-personal'];
     assert.equal(original.sourceCreatedAt,personalCreatedAt);
     assert.ok(original.createdAt > personalCreatedAt);
-    await calendar.locator('.lab-item').filter({hasText:'Shared personal event'}).getByRole('button',{name:'Details'}).click();
+    await calendar.locator('.lab-item').filter({hasText:'Shared personal event'}).getByRole('button',{name:'Shared personal event',exact:true}).click();
     await owner.locator('#detailDialog').getByText('Shared with lab',{exact:true}).waitFor();
     await owner.keyboard.press('Escape');
     await share(handleShare());
@@ -606,7 +613,7 @@ module.exports = async function checkSharedWorkspace(browser,origin) {
         await attribution.waitFor();
         assert.ok(await owner.evaluate(()=>document.documentElement.scrollWidth<=innerWidth+1),theme+' mobile page overflow at '+width);
         const fits=await owner.locator('#lab-research-activity .pipeline-row').evaluateAll(rows=>rows.every(row=>{
-          const text=row.querySelector('.research-attribution'),title=row.querySelector('b'),actions=row.querySelector('.actions');
+          const text=row.querySelector('.research-attribution'),title=row.querySelector('[data-manuscript-view]'),actions=row.querySelector('.actions');
           if(!text)return true;
           const a=text.getBoundingClientRect(),b=title.getBoundingClientRect(),r=row.getBoundingClientRect(),c=actions.getBoundingClientRect();
           return a.left>=r.left&&a.right<=r.right+1&&a.bottom<=b.top+1&&text.scrollWidth<=text.clientWidth+1&&
@@ -614,9 +621,9 @@ module.exports = async function checkSharedWorkspace(browser,origin) {
         }));
         assert.ok(fits,theme+' achievement names/title/actions overlap at '+width);
         const buttons=await owner.locator('#lab-research-activity .pipeline-row').evaluateAll(rows=>rows.map(row=>{
-          const details=row.querySelector('[data-manuscript-view]');return details?.getBoundingClientRect().left;
+          const edit=row.querySelector('[data-manuscript-edit]');return edit?.getBoundingClientRect().left;
         }).filter(x=>x!==undefined));
-        assert.ok(buttons.length>=4&&Math.max(...buttons)-Math.min(...buttons)<2,'Dashboard Details column at '+width+' '+theme);
+        assert.ok(buttons.length>=4&&Math.max(...buttons)-Math.min(...buttons)<2,'Dashboard Edit icon column at '+width+' '+theme);
 
         const ratios=await measureContrast('#installApp,#lab-research-activity .research-attribution');
         assert.ok(ratios.length>1&&Math.min(...ratios)>=4.5,theme+' install/name contrast at '+width);
@@ -648,10 +655,10 @@ module.exports = async function checkSharedWorkspace(browser,origin) {
         assert.equal(await client.locator('.member-profile-manuscripts').getByText('Milestone '+stage,{exact:true}).count(),0);
       }
       const portfolioColumns=await client.locator('.member-achievements .pipeline-row').evaluateAll(rows=>{
-        const xs=rows.map(row=>row.querySelector('[data-manuscript-view]')?.getBoundingClientRect().left).filter(x=>x!==undefined);
+        const xs=rows.map(row=>row.querySelector('[data-manuscript-edit]')?.getBoundingClientRect().left).filter(x=>x!==undefined);
         return xs.length>=4&&Math.max(...xs)-Math.min(...xs)<2;
       });
-      assert.ok(portfolioColumns,'Long and short portfolio titles must keep Details in the same column');
+      assert.ok(portfolioColumns,'Long and short portfolio titles must keep Edit icons in the same column');
       if(client===owner)for(const theme of ['light','dark']) {
         if(await owner.locator('body').evaluate(body=>body.classList.contains('dark'))!==(theme==='dark'))await owner.locator('#themeToggle').click();
         await owner.locator('.member-achievements').screenshot({path:require('node:path').join(require('node:os').tmpdir(),'trog-portfolio-actions-'+theme+'.png')});
@@ -662,7 +669,7 @@ module.exports = async function checkSharedWorkspace(browser,origin) {
       await client.locator('.member-achievements .pipeline-row').filter({hasText:'Coauthored conference paper'}).getByText(/Presented & Published.*May 2024/).waitFor();
       await client.locator('.member-achievements .pipeline-row').filter({hasText:'Coauthored conference paper'}).getByText(/By .*Test owner/).waitFor();
       const aligned=await client.locator('.member-achievements .pipeline-row').evaluateAll(rows=>{
-        const values=rows.map(row=>row.querySelector('[data-manuscript-view]')?.getBoundingClientRect().left).filter(x=>x!==undefined);
+        const values=rows.map(row=>row.querySelector('[data-manuscript-edit]')?.getBoundingClientRect().left).filter(x=>x!==undefined);
         return values.length>0&&Math.max(...values)-Math.min(...values)<2;
       });
       assert.ok(aligned,'Portfolio action buttons must share a column');

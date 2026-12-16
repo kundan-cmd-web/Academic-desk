@@ -3,6 +3,11 @@ import { eventSourceUrl, requestGeminiEventDraft, requestGeminiLinkDraft, verifi
 import { combineEventDetails, mergePersonalEvents, omitMergedCopies } from './event-merge.js';
 const $=s=>document.querySelector(s),view=$('#view'),today=new Date();today.setHours(0,0,0,0);let events=[],submissions=[],route='lab',month=new Date(today.getFullYear(),today.getMonth(),1),search='',googleClientId=localStorage.getItem('academic-desk-google-client-id')||'',googleTokenClient,deadlineTypeFilter='',deadlineQuickFilter='all',autoDriveSync=localStorage.getItem('academic-desk-auto-drive-sync')==='true',syncTimer;
 const APP_VERSION='TROG Desk v26.12.16';
+function recordActionIcon(action) {
+  const path=action==='edit' ? '<path d="m16 3 5 5-12 12-6 1 1-6L16 3Z M14 5l5 5"/>'
+    : '<path d="M3 6h18 M9 6V3h6v3 M5 6l1 15h12l1-15 M10 10v7 M14 10v7"/>';
+  return '<svg aria-hidden="true" focusable="false" width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round">'+path+'</svg>';
+}
 
 // Installation stays available before sign-in and on every route.
 let installPrompt;
@@ -336,7 +341,7 @@ function eventList(fn=()=>true){view.innerHTML=`<div class="toolbar event-list-t
         <td role="cell" data-label="Type">${esc(type)}</td>
         <td role="cell" data-label="Location">${esc(location || 'Not set')}</td>
         <td role="cell" data-label="Next date">${deadline ? `<span class="deadline ${urgency(deadline.date)}">${fmt(deadline.date)}</span><div class="muted">${esc(deadline.type)}</div>` : '—'}</td>
-        <td role="cell">${shared ? '<span class="muted">Lab workspace</span>' : `<div class="actions"><button class="small edit" data-id="${key}">Edit</button><button class="small duplicate" data-id="${key}">Duplicate</button><button class="small danger delete" data-id="${key}">Move to Bin</button></div>`}</td></tr>`;
+        <td role="cell">${shared ? '<span class="muted">Lab workspace</span>' : `<div class="actions"><button class="small edit record-action-icon" aria-label="Edit" title="Edit" data-id="${key}">${recordActionIcon('edit')}</button><button class="small duplicate" data-id="${key}">Duplicate</button><button class="small danger delete record-action-icon" aria-label="Move to Bin" title="Move to Bin" data-id="${key}">${recordActionIcon('bin')}</button></div>`}</td></tr>`;
     }).join('') || '<tr><td colspan="5" class="empty">No events match this view.</td></tr>';
     $('#eventRows').querySelectorAll('.shared-event-open').forEach(button => button.onclick = () => {
       const record = labState.events.find(event => event.id === button.dataset.id);
@@ -853,10 +858,10 @@ let baseSubmissionList = submissionList;
 submissionList = () => {
   baseSubmissionList();
   document.querySelectorAll('.submission-delete').forEach(button => {
-    button.textContent = 'Move to Bin';
+    button.classList.add('record-action-icon');button.setAttribute('aria-label','Move to Bin');button.title='Move to Bin';button.innerHTML=recordActionIcon('bin');
     button.onclick = () => updatePersonalBin('submissions', button.dataset.id, 'move', button);
   });
-  document.querySelectorAll('.stage-select').forEach(select=>{let edit=document.createElement('button');edit.className='small submission-edit';edit.textContent='Edit';edit.onclick=async()=>{let submission=submissions.find(x=>x.id===select.dataset.id),title=prompt('Manuscript title',submission.title);if(title===null||!title.trim())return;let eventTitle=prompt('Related conference or journal (optional)',submission.eventTitle||'');if(eventTitle===null)return;submission.title=title.trim();submission.eventTitle=eventTitle.trim();submission.updated=dateIso(new Date());submission.updatedAt=Date.now();await put('submissions',submission);scheduleCloudSync();render()};select.parentElement.append(edit)})}
+  document.querySelectorAll('.stage-select').forEach(select=>{let edit=document.createElement('button');edit.className='small submission-edit record-action-icon';edit.setAttribute('aria-label','Edit');edit.title='Edit';edit.innerHTML=recordActionIcon('edit');edit.onclick=async()=>{let submission=submissions.find(x=>x.id===select.dataset.id),title=prompt('Manuscript title',submission.title);if(title===null||!title.trim())return;let eventTitle=prompt('Related conference or journal (optional)',submission.eventTitle||'');if(eventTitle===null)return;submission.title=title.trim();submission.eventTitle=eventTitle.trim();submission.updated=dateIso(new Date());submission.updatedAt=Date.now();await put('submissions',submission);scheduleCloudSync();render()};select.parentElement.append(edit)})}
 function loadOcr(){return new Promise((resolve,reject)=>{if(window.Tesseract)return resolve(window.Tesseract);let script=document.createElement('script');script.src='https://cdn.jsdelivr.net/npm/tesseract.js@5/dist/tesseract.min.js';script.onload=()=>resolve(window.Tesseract);script.onerror=()=>reject(Error('OCR could not load. Connect once to the internet, then try again.'));document.head.append(script)})}let baseDashboard=dashboard;dashboard=()=>{baseDashboard();let tools=$('.dashboard-tools');if(tools){let button=document.createElement('button');button.className='secondary';button.textContent='Scan image';button.onclick=scanImage;tools.prepend(button)}};let visualPolish=document.createElement('style');visualPolish.textContent='.dashboard-tools{justify-content:flex-end}.panel,.card{transition:transform .18s ease,box-shadow .18s ease}.card:hover,.panel:hover{box-shadow:0 12px 30px #173ea51c}.dashboard-tools button{white-space:nowrap}@media(max-width:560px){.dashboard-tools{justify-content:stretch}.dashboard-tools button{flex:1}}';document.head.append(visualPolish)
 
 // Shared Lab Workspace. Personal events remain only in IndexedDB; these records
@@ -1319,7 +1324,7 @@ function phdReviewMarkup(member) {
   const rows=[...progress.milestones].sort((a,b)=>order(a.label)-order(b.label)).map(item=>{
     const date=validDate(item.date) ? '<time datetime="'+esc(item.date)+'">'+esc(fmt(item.date))+'</time>' : 'Not supplied';
     const alternatives=(item.candidateDates || []).filter(validDate).map(fmt).join(' or ');
-    const label=/^compre/i.test(item.label) ? '<abbr title="Comprehensive Exam">Compre</abbr>' : esc(item.label);
+    const label=/^compre/i.test(item.label) ? 'Comprehensive Exam' : esc(item.label);
     return '<tr><th scope="row">'+label+'</th><td>'+ (item.needsConfirmation
       ? '<span class="phd-date-unconfirmed">'+esc(alternatives || 'Date not confirmed')+' · please confirm</span>' : date) +
       '</td></tr>';
@@ -1465,11 +1470,11 @@ function refreshArchive() {
   const filter = $('#labArchiveFilter').value;
   const entries = archivedLabEvents().filter(entry => filter === 'all' || entry.reasons.has(filter));
   const progressText = entry => entry.progress.map(item => `${sharedMemberName(item.authorId)} · ${submissionLabel(item.status)}`).join(' · ');
-  list.innerHTML = entries.map((entry, index) => `<div class="lab-item"><div class="lab-item-content"><b>${esc(entry.event.title || 'Untitled event')}</b>
+  list.innerHTML = entries.map((entry, index) => `<div class="lab-item"><div class="lab-item-content"><button type="button" class="research-title-button" data-archive-index="${index}">${esc(entry.event.title || 'Untitled event')}</button>
     <p class="muted">${esc([...entry.reasons.values()].join(' · '))}</p>
     ${entry.source ? `<p class="muted"><a href="${esc(entry.source.url)}" target="_blank" rel="noopener">Organizer’s abstract deadline · ${esc(fmt(entry.source.date))}</a></p>` : ''}
     ${entry.progress.length ? `<p class="muted">${esc(progressText(entry))}</p>` : ''}</div>
-    <div class="actions"><button type="button" class="secondary" data-archive-index="${index}">View event</button></div></div>`).join('') ||
+    </div>`).join('') ||
     '<p class="empty">No archived events match this filter.</p>';
   list.querySelectorAll('[data-archive-index]').forEach(button => button.onclick = () => {
     // Keep the archive open so closing the event details returns to the same filter.
@@ -1643,15 +1648,15 @@ function labRecordRow(record, kind) {
   const description = esc([dateLabel, kind === 'update' ? submissionLabel(record.stage) : '', record.description || record.note ||
     (!dateLabel ? record.dueDate || record.date : '')].filter(Boolean).join(' · '));
   const key = esc(record.id);
-  const details = kind === 'event' ? '<button class="small lab-details" data-id="' + key + '">Details</button>' : '';
+  const titleMarkup = kind === 'event' ? '<button type="button" class="research-title-button lab-details" title="View details" data-id="' + key + '">' + title + '</button>' : '<b>' + title + '</b>';
   const edit = canManageLabRecord(record)
-    ? '<button class="small lab-edit" data-kind="' + kind + '" data-id="' + key + '">Edit</button>' +
-      '<button class="small danger lab-delete" data-kind="' + kind + '" data-id="' + key + '">Move to Bin</button>' : '';
-  return '<div class="lab-item"><div class="lab-item-content"><b>' + title + '</b>' + (description ? '<p class="muted">' + description + '</p>' : '') +
+    ? '<button type="button" class="small lab-edit record-action-icon" aria-label="Edit" title="Edit" data-kind="' + kind + '" data-id="' + key + '">' + recordActionIcon('edit') + '</button>' +
+      '<button type="button" class="small danger lab-delete record-action-icon" aria-label="Move to Bin" title="Move to Bin" data-kind="' + kind + '" data-id="' + key + '">' + recordActionIcon('bin') + '</button>' : '';
+  return '<div class="lab-item"><div class="lab-item-content">' + titleMarkup + (description ? '<p class="muted">' + description + '</p>' : '') +
     labAuthorBadge(record.authorId, record.authorName) + (kind === 'event' ? dashboardMemberTags(record) : '') +
     (kind === 'event' ? '<div class="lab-event-dates muted">' + sharedEventDates(record)
       .map(([label,date]) => '<span>' + esc(label + ' · ' + date) + '</span>').join('') + '</div>' : '') +
-    '</div>' + (details || edit ? '<div class="actions">' + details + edit + '</div>' : '') + '</div>';
+    '</div>' + (edit ? '<div class="actions">' + edit + '</div>' : '') + '</div>';
 }
 
 function renderLabAdministration() {
@@ -2229,6 +2234,14 @@ function showSharedDetails(event, {showAuthor = true} = {}) {
       </select></label><button class="primary" type="submit">Save my status</button></form>
       <p class="muted">Your status is visible to the lab.</p><p role="status"></p></section>` : ''}`;
   if (trackProgress) bindSharedProgress(event);
+  if(isLabEvent && canManageLabRecord(event)) {
+    const footer=document.createElement('div');footer.className='modal-footer';
+    const edit=document.createElement('button');edit.type='button';edit.className='secondary';edit.textContent='Edit event';
+    edit.onclick=()=>{$('#detailDialog').close();openLabForm(labSections.find(section=>section.type==='event'),event);};
+    const deadline=document.createElement('button');deadline.type='button';deadline.className='secondary';deadline.textContent='Add deadline';
+    deadline.onclick=()=>{$('#detailDialog').close();openSharedDeadlineForm(event);};
+    footer.append(edit,deadline);$('#detailContent').append(footer);
+  }
   $('#detailDialog').showModal();
 }
 const paintLabOverview = paintLab;
@@ -2536,19 +2549,6 @@ function openSharedDeadlineForm(event) {
   };
   document.body.append(dialog); dialog.showModal();
 }
-const paintLabSubmissionActions = paintLab;
-paintLab = () => {
-  paintLabSubmissionActions();
-  if (route !== 'lab') return;
-  document.querySelectorAll('.lab-edit[data-kind="event"]').forEach(button => {
-    const event = labState.events.find(item => item.id === button.dataset.id);
-    if (!event) return;
-    const add = document.createElement('button');
-    add.className = 'small'; add.textContent = '+ Deadline';
-    add.onclick = () => openSharedDeadlineForm(event);
-    button.before(add);
-  });
-};
 // The deadline tracker operates on this browser's personal events.
 function deadlineStatusLabel(status) {
   return status === 'Completed' ? 'Marked complete' : status || 'Pending';
@@ -3301,10 +3301,9 @@ function manuscriptMilestoneLabel(record) {
 function manuscriptRows(records, showAuthor = false) {
   return records.length ? '<div class="pipeline">' + [...records].sort((a,b)=>(b.updatedAt || 0)-(a.updatedAt || 0)).map(record =>
     '<div class="pipeline-row"><div>' + (showAuthor || record.coauthorIds?.length ? '<p class="muted research-attribution">By ' + esc(manuscriptAuthors(record)) + '</p>' : '') +
-    '<b>' + esc(record.title) + '</b><p class="muted">' + esc(record.eventTitle || 'Standalone manuscript') +
-    ' · ' + esc(manuscriptMilestoneLabel(record)) + '</p></div><div class="actions"><button class="secondary" data-manuscript-view="' + esc(record.id) +
-    '">Details</button>' + (canManageLabRecord(record) ? '<button class="secondary" data-manuscript-edit="' + esc(record.id) +
-    '">Edit</button><button class="secondary danger" data-manuscript-bin="' + esc(record.id) + '">Move to Bin</button>' : '') + '</div></div>').join('') + '</div>' :
+    '<button type="button" class="research-title-button" title="View details" data-manuscript-view="' + esc(record.id) + '">' + esc(record.title) + '</button><p class="muted">' + esc(record.eventTitle || 'Standalone manuscript') +
+    ' · ' + esc(manuscriptMilestoneLabel(record)) + '</p></div>' + (canManageLabRecord(record) ? '<div class="actions"><button type="button" class="secondary record-action-icon" aria-label="Edit" title="Edit" data-manuscript-edit="' + esc(record.id) +
+    '">' + recordActionIcon('edit') + '</button><button type="button" class="secondary danger record-action-icon" aria-label="Move to Bin" title="Move to Bin" data-manuscript-bin="' + esc(record.id) + '">' + recordActionIcon('bin') + '</button></div>' : '') + '</div>').join('') + '</div>' :
     '<p class="empty">No shared manuscripts yet.</p>';
 }
 function bindManuscriptRows(root) {
@@ -3404,8 +3403,8 @@ submissionList = () => {
     '<button class="secondary" id="retryManuscriptSharing">Retry sharing local manuscripts</button>' +
     manuscriptRows(own) + '<a href="#members">Browse everyone’s portfolios</a></section>' +
     '<section class="panel"><h2>My shared lab submissions</h2>' +
-    (linked.length ? linked.map(({event,progress})=>'<div class="pipeline-row"><div><b>'+esc(event.title)+'</b><p class="muted">'+esc(submissionLabel(progress.status))+
-      '</p></div><div class="actions"><button class="secondary" data-linked-event="'+esc(event.id)+'">View / update status</button></div></div>').join('') :
+    (linked.length ? linked.map(({event,progress})=>'<div class="pipeline-row"><div><button type="button" class="research-title-button" data-linked-event="'+esc(event.id)+'">'+esc(event.title)+'</button><p class="muted">'+esc(submissionLabel(progress.status))+
+      '</p></div></div>').join('') :
       '<p class="empty">Track a shared event to see your submission here.</p>') + '</section>';
   $('#addSharedManuscript').onclick=()=>openManuscriptForm();
   $('#retryManuscriptSharing').onclick=()=>publishLocalManuscripts();
