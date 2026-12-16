@@ -1305,7 +1305,13 @@ const openPhdReviews = new Set();
 function phdReviewMarkup(member) {
   const progress=member.phdProgress;
   if(!progress || !Array.isArray(progress.milestones))return '';
-  const rows=progress.milestones.map(item=>{
+  const order=label=>{
+    if(/^compre/i.test(label))return 0;
+    if(/^(sota|state[ -]of[ -](the[ -])?art)/i.test(label))return 1;
+    const rpec=/^rpec[\s-]*(\d+)\b/i.exec(label);
+    return rpec ? 1+Number(rpec[1]) : Number.MAX_SAFE_INTEGER;
+  };
+  const rows=[...progress.milestones].sort((a,b)=>order(a.label)-order(b.label)).map(item=>{
     const date=validDate(item.date) ? '<time datetime="'+esc(item.date)+'">'+esc(fmt(item.date))+'</time>' : 'Not supplied';
     const alternatives=(item.candidateDates || []).filter(validDate).map(fmt).join(' or ');
     return '<tr><th scope="row">'+esc(item.label)+'</th><td>'+ (item.needsConfirmation
@@ -1317,7 +1323,7 @@ function phdReviewMarkup(member) {
     (score ? '<span>Reported '+esc(score.label || 'CPI')+': <b>'+esc(score.value)+'</b></span>' : '')+'</summary>'+
     '<p class="muted">Biannual RPEC progress reviews, Comprehensive Exam and State of the Art (SOTA).</p>'+
     '<table class="phd-review-table"><caption class="sr-only">Recorded PhD review and examination dates</caption><thead><tr><th scope="col">Review / exam</th><th scope="col">Date</th></tr></thead><tbody>'+rows+'</tbody></table>'+
-    (score ? '<p class="muted phd-score-note">'+esc(score.note || '')+'</p>' : '<p class="muted">Cumulative CGPA / CPI not supplied.</p>')+'</details>';
+    (score ? '' : '<p class="muted">Cumulative CGPA / CPI not supplied.</p>')+'</details>';
 }
 function paintMemberProfile() {
   const dialog = $('#labMemberProfile');
@@ -1328,7 +1334,10 @@ function paintMemberProfile() {
   dialog.setAttribute('aria-label', member.displayName);
   dialog.querySelector('.member-phd-reviews').innerHTML=phdReviewMarkup(member);
   const reviews=dialog.querySelector('.phd-reviews');
-  if(reviews)reviews.ontoggle=()=>{if(reviews.open)openPhdReviews.add(uid);else openPhdReviews.delete(uid);};
+  if(reviews){
+    reviews.querySelector('summary').addEventListener('click',()=>{if(!reviews.open)openPhdReviews.add(uid);else openPhdReviews.delete(uid);});
+    reviews.ontoggle=()=>{if(!reviews.isConnected)return;if(reviews.open)openPhdReviews.add(uid);else openPhdReviews.delete(uid);};
+  }
   const untracked = 'No status';
   const groups = new Map([...memberEventStatuses, untracked].map(label => [submissionLabel(label), []]));
   const items = sharedResearchItems(uid);

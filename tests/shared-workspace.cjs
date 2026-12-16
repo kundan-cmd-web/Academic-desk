@@ -78,6 +78,8 @@ module.exports = async function checkSharedWorkspace(browser,origin) {
     }
     const [owner,member]=clients;
     records.labMembers.member.phdProgress={milestones:[
+      {label:'RPEC 10',date:'2029-05-03'},
+      {label:'RPEC 2',date:'2024-12-12'},
       {label:'RPEC 1',date:'2024-04-03'},
       {label:'Comprehensive Exam',date:'2024-12-12'},
       {label:'SOTA',date:''},
@@ -345,6 +347,8 @@ module.exports = async function checkSharedWorkspace(browser,origin) {
     const reviews=profile.locator('.phd-reviews');
     await reviews.locator('summary').click();
     await reviews.getByText('9.20',{exact:true}).waitFor();
+    assert.equal(await reviews.locator('.phd-score-note').count(),0);
+    assert.deepEqual((await reviews.locator('tbody th').allTextContents()).slice(0,5),['Comprehensive Exam','SOTA','RPEC 1','RPEC 2','RPEC 10']);
     await reviews.getByRole('row').filter({hasText:'Comprehensive Exam'}).locator('time[datetime="2024-12-12"]').waitFor();
     await reviews.getByRole('row').filter({hasText:'SOTA'}).getByText('Not supplied',{exact:true}).waitFor();
     await reviews.locator('.phd-date-unconfirmed').getByText(/2024.*or.*2024.*confirm/).waitFor();
