@@ -357,16 +357,27 @@ module.exports = async function checkSharedWorkspace(browser,origin) {
     assert.equal(await reviews.getByText('Hidden source note',{exact:true}).count(),0);
     assert.equal(await reviews.getByText('Biannual RPEC progress reviews, Comprehensive Exam and State of the Art (SOTA).',{exact:true}).count(),0);
     await reviews.getByRole('row').filter({hasText:'Date of Registration'}).locator('time[datetime="2023-07-20"]').waitFor();
-    assert.deepEqual((await reviews.locator('tbody th').allTextContents()).slice(0,6),['Date of Registration','Comprehensive Exam','SOTA','RPEC 1','RPEC 2','RPEC 10']);
-    await reviews.getByRole('row').filter({hasText:'Comprehensive Exam'}).locator('time[datetime="2024-12-12"]').waitFor();
+    assert.deepEqual((await reviews.locator('tbody th').allTextContents()).slice(0,6),['Date of Registration','Compre','SOTA','RPEC 1','RPEC 2','RPEC 10']);
+    await reviews.getByRole('row').filter({hasText:'Compre'}).locator('time[datetime="2024-12-12"]').waitFor();
     await reviews.getByRole('row').filter({hasText:'SOTA'}).getByText('Not supplied',{exact:true}).waitFor();
     await reviews.locator('.phd-date-unconfirmed').getByText(/2024.*or.*2024.*confirm/).waitFor();
     assert.equal(await profile.locator('.member-achievements').getByText('RPEC 1',{exact:true}).count(),0);
     await owner.evaluate(()=>dispatchEvent(new Event('labMembers')));
     await owner.locator('#labMemberProfile .phd-reviews[open]').waitFor();
-    for(const width of [320,390]) {
+    for(const width of [320,390,1024,1440]) {
       await owner.setViewportSize({width,height:844});
-      assert.ok(await reviews.evaluate(el=>el.scrollWidth<=el.clientWidth+1));
+      for(const theme of ['light','dark']) {
+        if(await owner.locator('body').evaluate(body=>body.classList.contains('dark'))!==(theme==='dark'))await owner.locator('#themeToggle').click();
+        assert.ok(await reviews.evaluate(el=>el.scrollWidth<=el.clientWidth+1));
+        const positions=await reviews.evaluate(el=>{
+          const a=el.querySelector('.phd-milestone-panel').getBoundingClientRect(),b=el.querySelector('.rpec-committee').getBoundingClientRect();
+          return {side:b.left>=a.right-1&&Math.abs(b.top-a.top)<2,stack:b.top>=a.bottom-1};
+        });
+        assert.ok(width>1000?positions.side:positions.stack,'PhD sections at '+width+' in '+theme);
+        const ratios=await measureContrast('.phd-milestone-panel h4,.rpec-committee h4,.rpec-committee dd strong,.rpec-committee dd span');
+        assert.ok(ratios.length>=5&&Math.min(...ratios)>=4.5);
+        if(width===320||width===1440)await reviews.screenshot({path:require('node:path').join(require('node:os').tmpdir(),'trog-phd-layout-'+width+'-'+theme+'.png')});
+      }
     }
     await owner.setViewportSize({width:1440,height:900});
 

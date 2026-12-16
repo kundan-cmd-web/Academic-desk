@@ -1315,7 +1315,8 @@ function phdReviewMarkup(member) {
   const rows=[...progress.milestones].sort((a,b)=>order(a.label)-order(b.label)).map(item=>{
     const date=validDate(item.date) ? '<time datetime="'+esc(item.date)+'">'+esc(fmt(item.date))+'</time>' : 'Not supplied';
     const alternatives=(item.candidateDates || []).filter(validDate).map(fmt).join(' or ');
-    return '<tr><th scope="row">'+esc(item.label)+'</th><td>'+ (item.needsConfirmation
+    const label=/^compre/i.test(item.label) ? '<abbr title="Comprehensive Exam">Compre</abbr>' : esc(item.label);
+    return '<tr><th scope="row">'+label+'</th><td>'+ (item.needsConfirmation
       ? '<span class="phd-date-unconfirmed">'+esc(alternatives || 'Date not confirmed')+' · please confirm</span>' : date) +
       '</td></tr>';
   }).join('');
@@ -1325,8 +1326,9 @@ function phdReviewMarkup(member) {
     committee.map(person=>'<div><dt>'+esc(person.role)+'</dt><dd><strong>'+esc(person.name)+'</strong><span>'+esc(person.department)+'</span></dd></div>').join('')+'</dl></section>' : '';
   return '<details class="phd-reviews"'+(openPhdReviews.has(member.id)?' open':'')+'><summary><strong>PhD reviews &amp; coursework</strong>'+
     (score ? '<span>Reported '+esc(score.label || 'CPI')+': <b>'+esc(score.value)+'</b></span>' : '')+'</summary>'+
-    (rows ? '<table class="phd-review-table"><caption class="sr-only">Recorded PhD registration, review and examination dates</caption><thead><tr><th scope="col">Milestone</th><th scope="col">Date</th></tr></thead><tbody>'+rows+'</tbody></table>' : '')+
-    committeeMarkup+(score || !rows ? '' : '<p class="muted">Cumulative CGPA / CPI not supplied.</p>')+'</details>';
+    '<div class="phd-review-layout'+(rows && committee.length ? ' has-both' : '')+'">'+
+    (rows ? '<section class="phd-milestone-panel" aria-label="Milestones and dates"><h4>Milestones &amp; dates</h4><table class="phd-review-table"><caption class="sr-only">Recorded PhD registration, review and examination dates</caption><thead><tr><th scope="col">Milestone</th><th scope="col">Date</th></tr></thead><tbody>'+rows+'</tbody></table></section>' : '')+
+    committeeMarkup+'</div>'+(score || !rows ? '' : '<p class="muted">Cumulative CGPA / CPI not supplied.</p>')+'</details>';
 }
 function paintMemberProfile() {
   const dialog = $('#labMemberProfile');
