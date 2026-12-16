@@ -1249,7 +1249,7 @@ function labMemberDirectory() {
     }
     view.innerHTML = '<section class="panel" id="labMemberProfile">' +
       memberNavigation(members, selected.id) +
-      '<div class="member-phd-reviews"></div><div class="member-achievements"></div><div class="member-profile-manuscripts"></div><div class="member-profile-events"></div></section>';
+      '<div class="member-phd-reviews"></div><div class="member-work-columns"><div class="member-achievements"></div><div class="member-profile-manuscripts"></div></div><div class="member-profile-events"></div></section>';
     view.firstElementChild.dataset.uid = selected.id;
     refreshMemberProfile();
     return;
@@ -1324,6 +1324,15 @@ function bindResearchDetails(root) {
     if (record) showActivityDetails(record);
   });
   bindManuscriptRows(root);
+  bindLabRecordActions(root);
+}
+function bindLabRecordActions(root) {
+  root.querySelectorAll('.lab-edit').forEach(button=>button.onclick=()=>{
+    const section=labSections.find(item=>item.type===button.dataset.kind);
+    const record=section&&labState[section.records].find(item=>item.id===button.dataset.id);
+    if(record&&canManageLabRecord(record))openLabForm(section,record);
+  });
+  root.querySelectorAll('.lab-delete').forEach(button=>button.onclick=()=>moveSharedToBin(button.dataset.kind,button.dataset.id,button));
 }
 function showActivityDetails(record) {
   const dialog = document.createElement('dialog');
@@ -1853,12 +1862,8 @@ function bindLabControls(){let {db,doc,deleteDoc,updateDoc}=labSdk;$('#saveLabNa
     if (action) action.onclick = () => openLabForm(section);
   }
   $('#addLabMember')?.addEventListener('click',openAddLabMember);
-  document.querySelectorAll('.lab-edit').forEach(button => button.onclick = () => {
-    const section = labSections.find(item => item.type === button.dataset.kind);
-    const record = labState[section.records].find(item => item.id === button.dataset.id);
-    if (record) openLabForm(section, record);
-  });
-  document.querySelectorAll('.lab-delete').forEach(button=>button.onclick=()=>moveSharedToBin(button.dataset.kind,button.dataset.id,button));document.querySelectorAll('.save-member').forEach(button=>button.onclick=async()=>{let displayName=document.querySelector(`[data-member-name="${CSS.escape(button.dataset.id)}"]`).value.trim();if(displayName)await updateDoc(doc(db,'labMembers',button.dataset.id),{displayName,updatedAt:Date.now()})});document.querySelectorAll('.delete-member').forEach(button=>button.onclick=async()=>{if(confirm('Remove this guest from the lab workspace? Their shared records remain available for review.'))await deleteDoc(doc(db,'labMembers',button.dataset.id))})}
+  bindLabRecordActions(view);
+  document.querySelectorAll('.save-member').forEach(button=>button.onclick=async()=>{let displayName=document.querySelector(`[data-member-name="${CSS.escape(button.dataset.id)}"]`).value.trim();if(displayName)await updateDoc(doc(db,'labMembers',button.dataset.id),{displayName,updatedAt:Date.now()})});document.querySelectorAll('.delete-member').forEach(button=>button.onclick=async()=>{if(confirm('Remove this guest from the lab workspace? Their shared records remain available for review.'))await deleteDoc(doc(db,'labMembers',button.dataset.id))})}
 const labFormCopy = {
   event:['Add shared event','Event title','Share event','Conference, workshop or lab meeting'],
   reminder:['Add lab reminder','Reminder title','Save reminder','What needs attention?'],

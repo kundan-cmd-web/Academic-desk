@@ -682,3 +682,17 @@ body.dark { --trog-navy:#a7bfe4; --trog-green:#a2c098; --trog-terracotta:#e6a18b
 .access-locked #personalBackupIndicator{display:none!important}
 .access-gate{max-width:36rem;margin:24px auto;display:grid;gap:16px}.access-gate .primary{justify-self:start;min-height:44px}
 @media(max-width:850px){.access-locked .topbar{grid-template-columns:minmax(0,1fr)}}
+.member-work-columns{display:grid;grid-template-columns:minmax(0,1fr);gap:16px;align-items:start;margin:16px 0}
+.member-work-columns>*{min-width:0;margin:0}
+.member-work-columns .section-head{flex-wrap:wrap;align-items:flex-start}
+#labMemberProfile .member-work-columns .section-head h3{margin:0}
+.member-work-columns .member-profile-manuscripts{padding:0;overflow:hidden;background:var(--panel)}
+.member-work-columns .member-profile-manuscripts>.section-head{margin:0;border-radius:0;padding:.6rem .8rem}
+.member-work-columns .member-profile-manuscripts>.muted{padding:.75rem .8rem 0}
+.member-work-columns .member-profile-manuscripts>.pipeline{margin:.75rem}
+.member-work-columns .member-achievements>.lab-item{padding:10px}
+@media(min-width:1200px){
+  .member-work-columns{grid-template-columns:repeat(2,minmax(0,1fr))}
+  .member-work-columns .section-head{min-height:62px}
+  .member-work-columns :is(.lab-item,.pipeline-row):has(>.actions){grid-template-columns:minmax(0,1fr) var(--record-actions-width,16rem)}
+}

@@ -16,6 +16,7 @@ module.exports = async function checkSharedWorkspace(browser,origin) {
     export const getAdditionalUserInfo=()=>({isNewUser:false}), reauthenticateWithPopup=async()=>{},deleteUser=async()=>{auth.currentUser=null;sessionStorage.removeItem('test-google-session');changed();};
     export async function signOut(){auth.currentUser=null;sessionStorage.removeItem('test-google-session');changed();}`;
   const firestore = `export const persistentLocalCache=()=>({}),persistentMultipleTabManager=()=>({}),initializeFirestore=()=>({});
+    export const deleteField=()=>({__testDeleteField:true});
     export const collection=(_,path)=>({path}),doc=(_,path,id)=>({path,id});
     const snap=(id,value)=>({id,exists:()=>!!value,data:()=>value,metadata:{fromCache:false,hasPendingWrites:false}});
     export const getDoc=async r=>snap(r.id,await testRead(r.path,r.id));
@@ -51,6 +52,7 @@ module.exports = async function checkSharedWorkspace(browser,origin) {
       await page.exposeFunction('testCreate',async(collection,data,key)=>{
         const id = key || String(Object.keys(records[collection]).length+1);
         records[collection][id]={...records[collection][id],...data};
+        for(const [field,value]of Object.entries(data))if(value?.__testDeleteField)delete records[collection][id][field];
         await Promise.all(clients.map(p=>p.evaluate(path=>dispatchEvent(new Event(path)),collection)));
         return {id};
       });
@@ -561,6 +563,7 @@ module.exports = async function checkSharedWorkspace(browser,origin) {
     await owner.locator('.member-achievements').getByText('New Add academic activity',{exact:true}).waitFor();
     assert.equal(await owner.locator('.member-achievements .portfolio-progress').count(),0);
     await owner.locator('.member-achievements').getByRole('heading',{name:/Achievements & academic activity/}).waitFor();
+    await require('./portfolio-actions.cjs')(owner,member,records);
 
     await owner.locator('#nav a[href="#lab"]').click();
     await member.locator('#nav a[href="#lab"]').click();
