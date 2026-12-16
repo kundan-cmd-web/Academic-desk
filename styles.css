@@ -677,3 +677,8 @@ body.dark { --trog-navy:#a7bfe4; --trog-green:#a2c098; --trog-terracotta:#e6a18b
 .paper-task{display:grid;grid-template-columns:24px minmax(0,1fr) 44px;gap:6px;align-items:center;margin:8px 0}.paper-task [type=text]{min-width:0}.paper-task button{min-width:44px;min-height:44px}
 .paper-plan-summary{overflow-wrap:anywhere}.paper-plan ul{margin:8px 0;padding-left:22px}.paper-plan li{padding:4px 0;overflow-wrap:anywhere}
 @media(max-width:700px),(pointer:coarse){.filter-chip,.calendar-workflow-filters summary,.reminder-source-link{min-height:44px}}
+.access-locked #nav,.access-locked #menuButton,.access-locked .top-actions>:not(#installApp):not(.theme-control){display:none!important}
+.access-locked #view>:not(.access-gate),.access-locked dialog:not(#installHelp){display:none!important}
+.access-locked #personalBackupIndicator{display:none!important}
+.access-gate{max-width:36rem;margin:24px auto;display:grid;gap:16px}.access-gate .primary{justify-self:start;min-height:44px}
+@media(max-width:850px){.access-locked .topbar{grid-template-columns:minmax(0,1fr)}}

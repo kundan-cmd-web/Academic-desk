@@ -2,22 +2,24 @@ const assert = require('node:assert/strict');
 
 // In-memory provider adapter for UI integration tests. No production project receives requests.
 module.exports = async function checkSharedWorkspace(browser,origin) {
-  const records = {labGoogleAccess:{"member@example.test":{memberId:"member"}},labSettings:{admin:{uid:'owner'}},labMembers:{owner:{displayName:'Test owner'},member:{displayName:'Test member'}},labEvents:{
+  const records = {labGoogleAccess:{"owner@example.test":{memberId:"owner"},"member@example.test":{memberId:"member"}},labSettings:{admin:{uid:'owner'}},labMembers:{owner:{displayName:'Test owner'},member:{displayName:'Test member'}},labEvents:{
     legacy:{title:'Old shared copy',sourcePersonalId:'old-personal',authorId:'owner',createdAt:Date.UTC(2026,9,15)},
   },labAnnouncements:{},labReminders:{},labUpdates:{}};
   const clients = [];
   const failures = [];
   const lookup = (collection,id) => id ? records[collection][id] || null : Object.entries(records[collection]);
   const app = 'export const initializeApp=()=>({});';
-  const auth = `const auth={currentUser:null,authStateReady:async()=>{}};
-    export const getAuth=()=>auth, onAuthStateChanged=()=>{}, GoogleAuthProvider=class {setCustomParameters(params){this.params=params;}};
-    export async function signInWithPopup(identity,provider){ if(provider.params.prompt!=="select_account")throw Error("Account picker missing"); auth.currentUser={uid:window.testUid==="member"?"new-google-uid":window.testUid,emailVerified:true,email:window.testUid+"@example.test"};return {user:auth.currentUser}; }
-    export const getAdditionalUserInfo=()=>({isNewUser:false}), reauthenticateWithPopup=async()=>{},deleteUser=async()=>{auth.currentUser=null;};
-    export async function signOut(){auth.currentUser=null;}`;
+  const auth = `const auth={currentUser:JSON.parse(sessionStorage.getItem('test-google-session')||'null'),authStateReady:async()=>{}};
+    const listeners=[];const changed=()=>listeners.forEach(callback=>callback(auth.currentUser));
+    export const getAuth=()=>auth, onAuthStateChanged=(_,callback)=>{listeners.push(callback);queueMicrotask(()=>callback(auth.currentUser));return()=>{};}, GoogleAuthProvider=class {setCustomParameters(params){this.params=params;}};
+    export async function signInWithPopup(identity,provider){ if(provider.params.prompt!=="select_account")throw Error("Account picker missing"); auth.currentUser={uid:window.testUid==="member"?"new-google-uid":window.testUid,emailVerified:window.testAuthVariant!=='unverified',email:window.testUid+"@example.test",isAnonymous:window.testAuthVariant==='anonymous',providerData:[{providerId:window.testAuthVariant==='password'?'password':'google.com'}]};changed();return {user:auth.currentUser}; }
+    export const getAdditionalUserInfo=()=>({isNewUser:false}), reauthenticateWithPopup=async()=>{},deleteUser=async()=>{auth.currentUser=null;sessionStorage.removeItem('test-google-session');changed();};
+    export async function signOut(){auth.currentUser=null;sessionStorage.removeItem('test-google-session');changed();}`;
   const firestore = `export const persistentLocalCache=()=>({}),persistentMultipleTabManager=()=>({}),initializeFirestore=()=>({});
     export const collection=(_,path)=>({path}),doc=(_,path,id)=>({path,id});
     const snap=(id,value)=>({id,exists:()=>!!value,data:()=>value,metadata:{fromCache:false,hasPendingWrites:false}});
-    export const getDoc=async r=>snap(r.id,await testRead(r.path,r.id)),getDocFromServer=getDoc;
+    export const getDoc=async r=>snap(r.id,await testRead(r.path,r.id));
+    export const getDocFromServer=async r=>{if(!navigator.onLine)throw Error('No server while offline');return getDoc(r);};
     export function onSnapshot(ref,options,listener){
       const callback=typeof options==='function'?options:listener;
       let active=true;
@@ -45,7 +47,7 @@ module.exports = async function checkSharedWorkspace(browser,origin) {
       page.on('pageerror',e=>failures.push(e.message));
       await page.addInitScript(uid=>window.testUid=uid,uid);
       await page.exposeFunction('testRead',lookup);
-      await page.exposeFunction('testRemove',(collection,id)=>{delete records[collection][id]});
+      await page.exposeFunction('testRemove',async(collection,id)=>{delete records[collection][id];await Promise.all(clients.map(client=>client.evaluate(path=>dispatchEvent(new Event(path)),collection)));});
       await page.exposeFunction('testCreate',async(collection,data,key)=>{
         const id = key || String(Object.keys(records[collection]).length+1);
         records[collection][id]={...records[collection][id],...data};
@@ -66,10 +68,25 @@ module.exports = async function checkSharedWorkspace(browser,origin) {
       if(uid==='outside'){
         await page.locator('#labSignInStatus').getByText(/outside the lab roster/).waitFor();
         assert.equal(await page.locator('#addLabEvent').count(),0);
-        await page.getByRole('link',{name:'Open personal events'}).click();
-        await page.locator('#eventRows').waitFor();
+        for(const target of ['events','calendar','submissions','members','bin','settings','backup','privacy']){
+          await page.goto(origin+'/#'+target);await page.locator('#googleLabSignIn').waitFor();
+          assert.equal(await page.locator('#eventRows,#eventForm:visible,#labMemberProfile,#personalBin').count(),0);
+          assert.ok(await page.locator('#quickAdd').isHidden());
+        }
+        for(const width of [320,390,1440])for(const theme of ['light','dark']){
+          await page.setViewportSize({width,height:844});await page.evaluate(theme=>{if(document.body.classList.contains('dark')!==(theme==='dark'))document.getElementById('themeToggle').click();},theme);
+          assert.ok(await page.evaluate(()=>document.documentElement.scrollWidth<=innerWidth+1));
+          assert.ok(await page.locator('#pageTitle').evaluate(title=>title.getBoundingClientRect().width>100));
+          if(width===320)await page.screenshot({path:require('node:path').join(require('node:os').tmpdir(),'trog-access-gate-'+theme+'.png')});
+        }
+        for(const variant of ['unverified','password','anonymous']){
+          await page.evaluate(variant=>{window.testUid='owner';window.testAuthVariant=variant;},variant);
+          await page.locator('#googleLabSignIn').click();
+          await page.locator('#labSignInStatus').getByText(/verified Google account/).waitFor();
+          assert.equal(await page.locator('#addLabEvent,#addLabMember').count(),0);
+        }
         await page.goto(origin+'/#lab');
-        await page.evaluate(()=>window.testUid='member');
+        await page.evaluate(()=>{window.testUid='member';window.testAuthVariant='';});
         await page.locator('#googleLabSignIn').click();
         await page.locator('#addLabEvent').waitFor();
       } else {
@@ -121,8 +138,22 @@ module.exports = async function checkSharedWorkspace(browser,origin) {
     await enrolment.getByLabel('Google account email',{exact:true}).fill('new@example.test');
     await enrolment.getByRole('button',{name:'Add member',exact:true}).click();
     await enrolment.getByRole('status').getByText(/already on the lab roster/).waitFor();
-    assert.equal(records.labMembers[newId].displayName,'New test colleague');
     await enrolment.getByRole('button',{name:'Close member form',exact:true}).click();
+    const nameField=owner.locator('[data-member-name="'+newId+'"]');
+    await nameField.fill('Updated test colleague');
+    await nameField.locator('..').locator('..').getByRole('button',{name:'Save',exact:true}).click();
+    await owner.waitForFunction(id=>document.querySelector('[data-member-name="'+id+'"]').value==='Updated test colleague',newId);
+    assert.equal(records.labMembers[newId].displayName,'Updated test colleague');
+    owner.once('dialog',dialog=>dialog.accept());
+    await nameField.locator('..').locator('..').getByRole('button',{name:'Remove',exact:true}).click();
+    await nameField.waitFor({state:'detached'});
+    assert.equal(records.labMembers[newId],undefined);
+    assert.equal(records.labGoogleAccess['new@example.test'].memberId,newId);
+    const removedClient=clients[2];
+    await removedClient.locator('.compact-profile summary').click();await removedClient.getByRole('button',{name:'Sign out of lab'}).click();
+    await removedClient.evaluate(()=>window.testUid='new');await removedClient.locator('#googleLabSignIn').click();
+    await removedClient.locator('#labSignInStatus').getByText(/outside the lab roster/).waitFor();
+    await removedClient.evaluate(()=>window.testUid='member');await removedClient.locator('#googleLabSignIn').click();await removedClient.locator('#addLabEvent').waitFor();
     await owner.locator('#nav a[href="#members"]').click();
     await owner.locator('[data-profile-uid="member"]').click();
     await owner.locator('.member-profile-manuscripts').getByText('Existing member manuscript',{exact:true}).waitFor();
@@ -768,6 +799,13 @@ module.exports = async function checkSharedWorkspace(browser,origin) {
       assert.equal(await client.locator('#lab-research-activity').getByText('Coauthored conference paper',{exact:true}).count(),1);
     }
     await require('./workflow-upgrades.cjs')(owner,member,records);
+    await member.evaluate(async()=>{const {getAuth}=await import('https://www.gstatic.com/firebasejs/10.13.2/firebase-auth.js');sessionStorage.setItem('test-google-session',JSON.stringify(getAuth().currentUser));sessionStorage.setItem('test-offline-session','true');});
+    await member.addInitScript(()=>Object.defineProperty(Navigator.prototype,'onLine',{configurable:true,get:()=>!sessionStorage.getItem('test-offline-session')}));
+    await member.reload();await member.locator('#addLabEvent').waitFor();
+    await member.locator('#syncText').getByText(/Offline.*cached lab data/).waitFor();
+    await member.evaluate(()=>{sessionStorage.removeItem('test-offline-session');dispatchEvent(new Event('online'));});
+    await member.locator('#addLabEvent').waitFor();
+    console.log('PASS production route gate, denied unverified/non-Google sessions, administrator add/rename/remove, removed-account rejection and cached verified-session authorization');
     await member.locator('.compact-profile summary').click();
     await member.getByRole('button',{name:'Sign out of lab'}).click();
     await member.locator('#googleLabSignIn').waitFor();
@@ -777,7 +815,7 @@ module.exports = async function checkSharedWorkspace(browser,origin) {
     await member.locator('a[href="#privacy"]').click();
     member.once('dialog',d=>d.accept());
     await member.getByRole('button',{name:'Delete my lab account'}).click();
-    await member.locator('#privacyStatus').getByText(/was deleted/).waitFor();
+    await member.locator('#labSignInStatus').getByText(/was deleted/).waitFor();
     assert.equal(records.labMembers.member,undefined);
     assert.ok(records.labMembers.owner);
     assert.deepEqual(failures,[]);

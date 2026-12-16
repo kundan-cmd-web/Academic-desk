@@ -864,6 +864,7 @@ function refreshSyncIndicators() {
     (lastLabAck?' · Last server confirmation '+time(lastLabAck):'')
     : navigator.onLine?'Personal events stay on this device unless shared or synced.':'Offline · personal data stays on this device.';
   label.dataset.syncState=state.state;label.setAttribute('role','status');
+  if(typeof hasAppAccess==='function'&&!hasAppAccess())label.textContent='Verified Google sign-in required.';
   let backup=$('#personalBackupIndicator');
   if(!backup){backup=document.createElement('a');backup.id='personalBackupIndicator';backup.className='backup-status';backup.href='#backup';label.after(backup);}
   backup.hidden=!labAdmin||!googleClientId;
@@ -894,7 +895,7 @@ function loadLabSdk() {
   labSdkLoading ||= initializeLabSdk().finally(() => { labSdkLoading = null; });
   return labSdkLoading;
 }
-async function initializeLabSdk(){let config=await import('./lab-config.js');if(!config.labFirebaseConfig.apiKey||!config.labFirebaseConfig.appId)throw Error('The shared workspace is being configured. Please refresh in a minute.');let [app,auth,store]=await Promise.all([import('https://www.gstatic.com/firebasejs/10.13.2/firebase-app.js'),import('https://www.gstatic.com/firebasejs/10.13.2/firebase-auth.js'),import('https://www.gstatic.com/firebasejs/10.13.2/firebase-firestore.js')]);if(navigator.serviceWorker&&!navigator.serviceWorker.controller)navigator.serviceWorker.ready.then(reg=>reg.active?.postMessage('cache-lab-sdk'));let firebase=app.initializeApp(config.labFirebaseConfig),database=store.initializeFirestore(firebase,{localCache:store.persistentLocalCache({tabManager:store.persistentMultipleTabManager()})});let identity=auth.getAuth(firebase);await identity.authStateReady();labUser=identity.currentUser;auth.onAuthStateChanged(identity,user=>{if(labUser && user?.uid!==labUser.uid){clearLabSession();location.reload()}});labSdk={...store,db:database,auth:identity,authApi:auth};return labSdk}
+async function initializeLabSdk(){let config=await import('./lab-config.js');if(!config.labFirebaseConfig.apiKey||!config.labFirebaseConfig.appId)throw Error('The shared workspace is being configured. Please refresh in a minute.');let [app,auth,store]=await Promise.all([import('https://www.gstatic.com/firebasejs/10.13.2/firebase-app.js'),import('https://www.gstatic.com/firebasejs/10.13.2/firebase-auth.js'),import('https://www.gstatic.com/firebasejs/10.13.2/firebase-firestore.js')]);if(navigator.serviceWorker&&!navigator.serviceWorker.controller)navigator.serviceWorker.ready.then(reg=>reg.active?.postMessage('cache-lab-sdk'));let firebase=app.initializeApp(config.labFirebaseConfig),database=store.initializeFirestore(firebase,{localCache:store.persistentLocalCache({tabManager:store.persistentMultipleTabManager()})});let identity=auth.getAuth(firebase);await identity.authStateReady();labUser=identity.currentUser;auth.onAuthStateChanged(identity,user=>{if(labUser && user?.uid!==labUser.uid){clearLabSession();render()}});labSdk={...store,db:database,auth:identity,authApi:auth};return labSdk}
 function labWorkspace(){if(labUnsubscribers.length&&!labState.syncError){paintLab();return}view.innerHTML='<section class="panel"><h2>Shared Lab Workspace</h2><p class="muted">Connecting your guest workspace…</p></section>';startLab().catch(error=>{if(route!=='lab')return;view.innerHTML=`<section class="panel"><h2>Shared Lab Workspace</h2><p class="muted">${labEsc(error.message||'The workspace is unavailable while offline.')}</p><button class="secondary" id="retryLab">Retry</button></section>`;$('#retryLab').onclick=()=>labWorkspace();if(labSdk?.auth.currentUser&&(!labSdk.auth.currentUser.isAnonymous||error.code==='lab/not-rostered')){const other=document.createElement('button');other.className='secondary';other.textContent='Use another account';other.onclick=signOutLab;view.querySelector('.panel').append(other)}const personal=document.createElement('a');personal.href='#events';personal.textContent='Open personal events';view.querySelector('.panel').append(personal)})}
 let connectingLab;
 let labPaintFrame;
@@ -918,6 +919,8 @@ function startLab() {
 let labProfileId;
 function currentMemberId() { return labProfileId || labUser?.uid; }
 async function resolveRosterProfile(sdk, user, serverOnly = false) {
+  if(!user?.emailVerified || user.isAnonymous || !user.email || !user.providerData?.some(provider=>provider.providerId==='google.com'))
+    throw Object.assign(Error('Sign in with a verified Google account on the lab roster.'),{code:'lab/not-rostered'});
   async function read(collection, id) {
     const ref = sdk.doc(sdk.db, collection, id);
     if (serverOnly) return sdk.getDocFromServer(ref);
@@ -925,11 +928,11 @@ async function resolveRosterProfile(sdk, user, serverOnly = false) {
     if (!snapshot.exists() && snapshot.metadata?.fromCache) return sdk.getDocFromServer(ref);
     return snapshot;
   }
-  const direct = await read('labMembers', user.uid);
-  if (direct.exists() || !user.emailVerified || !user.email) return direct;
   const access = await read('labGoogleAccess', user.email.trim().toLowerCase());
   const memberId = access.exists() && access.data().memberId;
-  return memberId ? read('labMembers', memberId) : direct;
+  if(!memberId)return access;
+  try{return await read('labMembers',memberId);}
+  catch(error){if(error.code==='permission-denied')throw Object.assign(Error(rosterMessage(user)),{code:'lab/not-rostered'});throw error;}
 }
 async function connectLab() {
   const sdk = await loadLabSdk();
@@ -3174,7 +3177,7 @@ document.head.append(profileStyle);
 // Link on the original browser so Firebase retains the existing member ID.
 function rosterMessage(user) {
   const account = user.email || (user.isAnonymous ? 'This guest session' : 'This account');
-  return account + ' is outside the lab roster. On the device where your lab opens, tap your profile. If you see Link Google account, link it there first. Then choose that same Google account here.';
+  return account + ' is outside the lab roster. Ask your administrator to approve this Google account, then sign in again.';
 }
 function labGoogleProvider(sdk) {
   const provider = new sdk.authApi.GoogleAuthProvider();
@@ -3248,6 +3251,7 @@ paintLab = () => {
   };
 };
 function clearLabSession() {
+  if(typeof lockAppAccess==='function')lockAppAccess();
   labProfileId = null;
   labUnsubscribers.splice(0).forEach(stop => stop());
   for (const key of ['events','members','reminders','announcements','updates','eventProgress','manuscripts']) labState[key] = [];
@@ -3312,8 +3316,8 @@ function privacyPage() {
         }
         await labSdk.authApi.deleteUser(user);
         clearLabSession();
-        privacyPage();
-        $('#privacyStatus').textContent = 'Your lab account was deleted.';
+        if(typeof paintAccessGate==='function'){appAccessError='Your lab account was deleted.';paintAccessGate();}
+        else {privacyPage();$('#privacyStatus').textContent='Your lab account was deleted.';}
       } catch (error) {
         const message = removed ? 'Your roster entry was removed. Retry to finish deleting the sign-in account, or contact the administrator.' : error.message || 'Account deletion could not finish.';
         const status = $('#privacyStatus');
@@ -3770,6 +3774,73 @@ privacyPage = () => {
 };
 const renderWithSyncStatus=render;
 render=()=>{renderWithSyncStatus();refreshSyncIndicators();};
+// BEGIN VERIFIED ACCESS GATE
+// This gate is always included in the deployed app. Offline access uses the
+// persisted Google session and previously cached roster, never a local flag.
+let authorizedGoogleUid='',appAccessCheck=null,appAccessError='',appAccessEpoch=0;
+function hasAppAccess(){return Boolean(authorizedGoogleUid&&labUser?.uid===authorizedGoogleUid&&labUser.emailVerified&&!labUser.isAnonymous&&labUser.providerData?.some(provider=>provider.providerId==='google.com'));}
+function lockAppAccess(){authorizedGoogleUid='';appAccessEpoch++;appAccessCheck=null;document.body.classList.add('access-locked');}
+function paintAccessGate(){
+  document.body.classList.add('access-locked');
+  $('#pageTitle').textContent='Sign in to TROG Desk';
+  $('.topbar .compact-profile')?.remove();
+  view.innerHTML='<section class="panel access-gate"><h2>Lab member sign-in</h2><p>Use the verified Google account approved by your lab administrator.</p>'+
+    '<button type="button" class="primary" id="googleLabSignIn">Sign in with Google</button><p id="labSignInStatus" role="status">'+esc(appAccessError)+'</p>'+
+    '<p class="muted">Your administrator manages approved accounts and display names. Returning members can use cached records offline while their Google session remains signed in. A first sign-in needs an internet connection.</p></section>';
+  $('#googleLabSignIn').onclick=async event=>{
+    const button=event.currentTarget;button.disabled=true;
+    lockAppAccess();
+    try{
+      if(!navigator.onLine)throw Error('Connect to the internet to sign in with your approved Google account.');
+      const sdk=await loadLabSdk(),result=await sdk.authApi.signInWithPopup(sdk.auth,labGoogleProvider(sdk));
+      const member=await resolveRosterProfile(sdk,result.user,true);
+      if(!member.exists())throw Error(rosterMessage(result.user));
+      if(sdk.auth.currentUser?.uid!==result.user.uid)throw Error('The account changed. Sign in again.');
+      labUser=result.user;labProfileId=member.id;authorizedGoogleUid=labUser.uid;appAccessError='';
+      events=events.filter(event=>!event.demo);document.body.classList.remove('access-locked');render();
+    }catch(error){
+      appAccessError=error.message||'Sign-in could not be verified. Try again.';authorizedGoogleUid='';labUser=null;
+      if(labSdk?.auth.currentUser)await labSdk.authApi.signOut(labSdk.auth).catch(()=>{});
+      paintAccessGate();
+    }finally{button.disabled=false;}
+  };
+}
+async function verifyAppAccess(){
+  if(appAccessCheck)return appAccessCheck;
+  const epoch=appAccessEpoch;
+  const task=(async()=>{
+    try{
+      const sdk=await loadLabSdk(),user=sdk.auth.currentUser;
+      if(epoch!==appAccessEpoch)return;
+      if(!user){labUser=null;return;}
+      const member=await resolveRosterProfile(sdk,user,navigator.onLine);
+      if(epoch!==appAccessEpoch)return;
+      if(!member.exists())throw Error(rosterMessage(user));
+      if(sdk.auth.currentUser?.uid!==user.uid)throw Error('The account changed. Sign in again.');
+      labUser=user;labProfileId=member.id;authorizedGoogleUid=user.uid;appAccessError='';
+      events=events.filter(event=>!event.demo);
+    }catch(error){if(epoch!==appAccessEpoch)return;clearLabSession();appAccessError=navigator.onLine?(error.message||'Sign-in could not be verified.'):'No verified lab session is available on this device. Connect once to sign in.';}
+    finally{if(appAccessCheck===task)appAccessCheck=null;}
+    render();
+  })();appAccessCheck=task;return task;
+}
+const renderApprovedWorkspace=render;
+render=()=>{
+  if(!hasAppAccess()){
+    paintAccessGate();
+    if(!appAccessError&&!appAccessCheck)verifyAppAccess();
+    return;
+  }
+  document.body.classList.remove('access-locked');renderApprovedWorkspace();
+};
+document.body.classList.add('access-locked');
+document.addEventListener('click',event=>{
+  if(hasAppAccess()||!event.target.closest('#nav,.top-actions,#menuButton'))return;
+  if(event.target.closest('#installApp,.theme-control'))return;
+  event.preventDefault();event.stopImmediatePropagation();paintAccessGate();
+},true);
+window.addEventListener('online',()=>{lockAppAccess();appAccessError='';verifyAppAccess();});
+// END VERIFIED ACCESS GATE
 init().catch(() => {
   view.innerHTML = '<section class="panel"><span class="trog-empty-mark">' + trogMarkup('offline') + '</span><h2>Personal storage is unavailable</h2><p>Allow site storage in this browser and reopen TROG Desk.</p><button id="retryStorage" class="secondary">Retry</button></section>';
   $('#retryStorage').onclick = () => location.reload();

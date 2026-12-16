@@ -6,14 +6,12 @@ service cloud.firestore {
         && request.auth.token.firebase.sign_in_provider == 'google.com';
     }
     function profileId() {
-      let uid = request.auth.uid;
-      return exists(/databases/$(database)/documents/labMembers/$(uid)) ? uid : mappedId(uid);
-    }
-    function mappedId(uid) {
-      return verifiedGoogle() ? get(/databases/$(database)/documents/labGoogleAccess/$(request.auth.token.email.lower())).data.memberId : uid;
+      return get(/databases/$(database)/documents/labGoogleAccess/$(request.auth.token.email.lower())).data.memberId;
     }
     function member() {
-      return request.auth != null && exists(/databases/$(database)/documents/labMembers/$(profileId()));
+      return verifiedGoogle()
+        && exists(/databases/$(database)/documents/labGoogleAccess/$(request.auth.token.email.lower()))
+        && exists(/databases/$(database)/documents/labMembers/$(profileId()));
     }
     match /labGoogleAccess/{email} {
       allow get: if (verifiedGoogle() && request.auth.token.email.lower() == email) || admin();
@@ -31,7 +29,7 @@ service cloud.firestore {
       allow read: if member();
     }
     match /labMembers/{uid} {
-      allow get: if request.auth != null && (request.auth.uid == uid || member());
+      allow get: if member();
       allow list: if member();
       allow create: if admin();
       allow update: if admin() || (member() && profileId() == uid

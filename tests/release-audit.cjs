@@ -9,10 +9,12 @@ const root = path.resolve(__dirname, '..');
 const port = 4798;
 const origin = 'http://127.0.0.1:' + port;
 async function main() {
-  const server = spawn(process.execPath,['dev-server.mjs'],{cwd:root,env:{...process.env,PORT:String(port)},windowsHide:true});
+  const server = spawn(process.execPath,['tests/component-server.mjs'],{cwd:root,env:{...process.env,PORT:String(port)},windowsHide:true});
+  const secureServer=spawn(process.execPath,['dev-server.mjs'],{cwd:root,env:{...process.env,PORT:'4799'},windowsHide:true});
   let browser;
   try {
     await Promise.race([once(server.stdout,'data'),once(server,'exit').then(() => { throw Error('Test server could not start'); })]);
+    await Promise.race([once(secureServer.stdout,'data'),once(secureServer,'exit').then(()=>{throw Error('Secure test server could not start');})]);
     browser = await chromium.launch({executablePath:process.env.BROWSER_PATH || undefined});
     const context = await browser.newContext({timezoneId:'Asia/Kolkata',permissions:['notifications'],colorScheme:'dark'});
     const page = await context.newPage();
@@ -187,6 +189,7 @@ async function main() {
     await page.locator('#erasePersonal').click();
     await page.locator('#privacyStatus').getByText(/erased/).waitFor();
     await page.reload();
+    await page.locator('#privacyStatus').waitFor({state:'attached'});
     await go('events');
     await page.locator('#eventCount').getByText('0 events').waitFor();
     await go('lab');
@@ -352,8 +355,8 @@ async function main() {
     assert.equal(await page.evaluate(async()=>{const {all}=await import('/db.js?v=26.12.02-7');return(await all('events')).find(e=>e.id==='legacy-type-audit').type}),'Request for Proposals (RFP)');
     console.log('PASS seven event categories and legacy RFP type preserved during edit/save');
     await require('./install-app.cjs')(browser,origin);
-    await require('./shared-workspace.cjs')(browser,origin);
+    await require('./shared-workspace.cjs')(browser,'http://127.0.0.1:4799');
     console.log('PASS atomic JSON validation, backup round trip, local erase, reconnect and provider failure recovery');
-  } finally { try { if (browser) await browser.close(); } finally { server.kill(); } }
+  } finally { try { if (browser) await browser.close(); } finally { server.kill();secureServer.kill(); } }
 }
 main().catch(error => { console.error(error); process.exitCode=1; });
