@@ -16,12 +16,13 @@ module.exports = async function checkSharedWorkspace(browser,origin) {
     export async function signOut(){auth.currentUser=null;}`;
   const firestore = `export const persistentLocalCache=()=>({}),persistentMultipleTabManager=()=>({}),initializeFirestore=()=>({});
     export const collection=(_,path)=>({path}),doc=(_,path,id)=>({path,id});
-    const snap=(id,value)=>({id,exists:()=>!!value,data:()=>value,metadata:{fromCache:false}});
+    const snap=(id,value)=>({id,exists:()=>!!value,data:()=>value,metadata:{fromCache:false,hasPendingWrites:false}});
     export const getDoc=async r=>snap(r.id,await testRead(r.path,r.id)),getDocFromServer=getDoc;
-    export function onSnapshot(ref,callback){
+    export function onSnapshot(ref,options,listener){
+      const callback=typeof options==='function'?options:listener;
       let active=true;
       const refresh=async()=>{const values=await testRead(ref.path,ref.id);
-        if(active)callback(ref.id?snap(ref.id,values):{docs:values.map(([id,v])=>snap(id,v)),metadata:{fromCache:false}});};
+        if(active)callback(ref.id?snap(ref.id,values):{docs:values.map(([id,v])=>({...snap(id,v),metadata:{hasPendingWrites:(window.testPending?.[ref.path]||[]).includes(id)}})),metadata:{fromCache:!!window.testCached}});};
       window.addEventListener(ref.path,refresh);refresh();
       return ()=>{active=false;window.removeEventListener(ref.path,refresh)};
     }
@@ -282,7 +283,9 @@ module.exports = async function checkSharedWorkspace(browser,origin) {
 
     await member.locator('#addLabReminder').click();
     const reminder = member.getByRole('dialog',{name:'Add lab reminder'});
-    await reminder.getByLabel('Use a calendar date').selectOption('2027-09-03');
+    const sourceValue=await reminder.locator('[name=source] option').evaluateAll(options=>options.find(option=>option.value&&JSON.parse(option.value).sourceDate==='2027-09-03'&&JSON.parse(option.value).sourceKind==='event').value);
+    await reminder.getByLabel('Use a calendar date').selectOption(sourceValue);
+    await reminder.getByLabel('Days before source date').fill('0');
     assert.equal(await reminder.getByLabel('Remind on').inputValue(),'2027-09-03');
     assert.match(await reminder.getByLabel('Reminder title').inputValue(),/Two-session test/);
     await reminder.getByLabel('Reminder notes').fill('Bring the abstract.');
@@ -578,7 +581,10 @@ module.exports = async function checkSharedWorkspace(browser,origin) {
     const dateLabels = await owner.locator('#lab-research-activity .lab-item').filter({hasText:'Two-session test'}).locator('.lab-event-dates span').allTextContents();
     assert.equal(dateLabels.length,2);
     assert.equal(dateLabels[0].slice('Added · '.length),dateLabels[1].slice('Shared with lab · '.length));
-    assert.match(await calendar.locator('.lab-item').filter({hasText:'Old shared copy'}).innerText(),/Added · Date unavailable/);
+    assert.doesNotMatch(await calendar.locator('.lab-item').filter({hasText:'Old shared copy'}).innerText(),/Added ·|Date unavailable/);
+    await calendar.getByRole('button',{name:'Old shared copy',exact:true}).click();
+    await owner.locator('#detailDialog').getByText(/Original date not recorded/).waitFor();
+    await owner.keyboard.press('Escape');
     assert.equal(await owner.getByRole('heading',{name:'Submission deadline status'}).count(),0);
     await owner.locator('[data-calendar-filter="upcoming"]').click();
     await calendar.getByRole('heading',{name:'Upcoming deadline timeline'}).waitFor();
@@ -599,8 +605,8 @@ module.exports = async function checkSharedWorkspace(browser,origin) {
     await member.getByRole('button',{name:'Shared personal event',exact:true}).click();
     await member.locator('#detailDialog').getByText('Added',{exact:true}).waitFor();
     const share = async expectedDialogs => {
-      await member.getByRole('button',{name:'Share with lab',exact:true}).click();
-      assert.equal(await expectedDialogs,'Shared with the lab. Use Share with lab again to publish future changes.');
+      await member.getByRole('button',{name:/^(Share with lab|Update shared copy)$/}).click();
+      assert.equal(await expectedDialogs,'Shared with the lab.');
     };
     const handleShare = () => new Promise(resolve => {
       const handler = async dialog => {
@@ -761,6 +767,7 @@ module.exports = async function checkSharedWorkspace(browser,origin) {
       if(await sharedMore.count())await sharedMore.click();
       assert.equal(await client.locator('#lab-research-activity').getByText('Coauthored conference paper',{exact:true}).count(),1);
     }
+    await require('./workflow-upgrades.cjs')(owner,member,records);
     await member.locator('.compact-profile summary').click();
     await member.getByRole('button',{name:'Sign out of lab'}).click();
     await member.locator('#googleLabSignIn').waitFor();

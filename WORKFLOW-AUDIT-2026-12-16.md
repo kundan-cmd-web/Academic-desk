@@ -2,6 +2,8 @@
 
 Reviewed 16 December 2026. Scope: dashboard coordination, event status, reminders, sharing, submissions, personal deadlines, Bin and administrator workflows. Evidence comes from source inspection, isolated browser integration tests and a narrowly scoped production ISOCARP record repair. Browser tests simulate Google/Firebase; they do not prove delivery on every member's physical device.
 
+**Release update:** the findings below describe the original audit. The implementation update at the end records the subsequent fixes in cache revision `26.12.16-9`.
+
 ## CHECK: existing features
 
 ### Fixed in this release
@@ -61,3 +63,20 @@ Reviewed 16 December 2026. Scope: dashboard coordination, event status, reminder
 - JavaScript syntax checks and Git whitespace checks passed.
 - Production ISOCARP repair used an update-time precondition and a local backup. No other event fields changed.
 - Still unverified: live OAuth and notification delivery on each lab member's device, and simultaneous real-server writes from physical devices. The integration adapter tests UI synchronization but does not reproduce Firestore's transaction retry engine.
+
+## Implementation update: cache revision 26.12.16-9
+
+Implemented in priority order:
+
+1. **Scoped backup status:** Drive failures appear in the administrator's Personal backup indicator and backup screen. They no longer replace the shared lab sync message or send guests to a hidden tab.
+2. **Honest metadata:** compact event rows omit unknown creation dates. Details retain “Original date not recorded.” No historical dates were invented.
+3. **Lab sync confirmation:** Firestore metadata subscriptions now distinguish cached records, pending local writes and server-confirmed snapshots. The header shows pending updates and the last server confirmation, separately from browser connectivity and Drive backup.
+4. **Linked reminders:** reminders can reference a calendar event or deadline by ID, retain a lead interval and identify recipients. Dates are derived from the current source on each device, avoiding background writes or duplicate reminder records. Missing, binned or closed sources pause their reminders. Self-assigned reminders appear in notifications, and a new due-today notice can appear after an earlier notice was read. These remain in-app reminders; no email integration was added.
+5. **Archive safety:** a passed deadline or another person's Submitted stage no longer puts an event with future actionable dates into Archived. Member progress stays separate from event closure. The existing Past submissions label is unchanged.
+6. **Shared-copy freshness:** personal event details show whether the published copy is current or has unshared changes, with an Update shared copy action. Updates remain intentional rather than silently publishing private edits.
+7. **Common calendar filters:** a collapsed filter area combines member chips with stage chips. The same member must match the selected stage. Category counts match eligible results. When an achievement is shown as a filtered calendar result, it is omitted from the activity section on that screen.
+8. **Paper checklist:** manuscripts have optional next action, responsible lab author and 3–5 editable tasks. Co-authors reuse the existing manuscript membership model. All members can read the plan; editing remains restricted to the owner or administrator.
+9. **Deadline conflict notice:** members with multiple active submission deadlines this week receive a small link into the existing Personal deadlines tracker, already filtered to this week's submissions.
+10. **Collapsed administration:** closing Administrator controls now remains effective after navigation and snapshot refreshes. Activity cards remain concise and identical deadline rows remain suppressed.
+
+Regression coverage includes combined filters, category counts, archive safety, conflict navigation, linked reminder rescheduling and pausing, co-author checklist visibility, role boundaries, Drive failure isolation, and cached/pending/confirmed sync transitions. Date calculations also cover leap-day and daylight-saving boundaries. Existing offline CRUD, Bin, import/export, installation, accessibility and responsive checks are retained. Browser tests use isolated provider fixtures; real-device OAuth and Firestore transaction retry behavior remain outside this verification.

@@ -33,6 +33,8 @@ Verify the active rules release in Firebase Console. Provision the roster and ad
 
 ## Release checks
 
+Run `node tests/workflow-tools.cjs` for date boundaries, linked reminders, member/stage filtering and shared-copy calculations. The browser suite also covers Common calendar filters, optional manuscript checklists, reminder recipients, archive safety and cached/pending/server-confirmed sync states.
+
 Run `node --check app.js`, `node --check db.js`, and `node --check service-worker.js`. For browser regression coverage, install Playwright in a development environment, install Chromium with `npx playwright install chromium`, then run `node tests/release-audit.cjs`. Alternatively, set `BROWSER_PATH` to an installed Chromium-based browser. The suite starts its own loopback server on port 4798, uses fresh browser profiles, and supplies a simulated Firebase provider. It never needs a real lab login or a Gemini key.
 
 For a production-provider acceptance test, use two authorized test accounts on separate devices in a staging Firebase project. Check sharing, reconnection, roster removal, permissions, OAuth consent and sign-out. Test notification delivery and PWA installation on each target mobile OS. GitHub Pages is the distribution channel. Native store screenshots, signing, reviewer credentials and declarations are separate deliverables if a store submission is planned.
