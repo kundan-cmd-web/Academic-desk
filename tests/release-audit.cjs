@@ -152,7 +152,7 @@ async function main() {
     await page.waitForSelector('#importDialog',{state:'hidden'});
     await context.setOffline(false);
     await go('events');
-    await page.locator('#listReset').click();
+    await page.locator('#globalSearch').fill('');
     assert.equal(await page.locator('#eventRows tr').count(),4);
     await go('calendar');
     const calendarFile = async (content) => {
@@ -212,10 +212,11 @@ async function main() {
     await page.getByText('Showing 101–125 of 125 events').waitFor();
     assert.equal(await page.locator('#eventRows tr').count(),25);
     await page.locator('#previousEvents').click();
-    await page.locator('#eventListOrder').selectOption('title-desc');
+    await page.locator('[data-sort-column="title"]').click();
+    await page.locator('[data-sort-column="title"]').press('Enter');
     await page.getByText('Showing 1–50 of 125 events').waitFor();
     assert.equal(await page.locator('#eventRows .event-open').first().innerText(),'Pagination event 124');
-    await page.locator('#eventListOrder').selectOption('deadlineDate-desc');
+    await page.locator('[data-sort-column="deadlineDate"]').click();
     assert.equal(await page.locator('#eventRows .event-open').first().innerText(),'Pagination event 000');
     await page.setViewportSize({width:320,height:680});
     assert.equal(await page.locator('input[type=search]:visible').count(),1);
@@ -225,26 +226,32 @@ async function main() {
     console.log('PASS event pagination, final page and search across all pages');
     await page.locator('#globalSearch').fill('');
     await page.setViewportSize({width:1440,height:900});
-    await page.waitForFunction(()=>document.querySelectorAll('#eventListOrder option:not([disabled])').length===2);
-    assert.equal(await page.locator('#eventListOrder option:not([disabled])').count(),2);
+    assert.equal(await page.locator('#modeFilter,#scopeFilter,#eventListOrder,#mergeEvents,#listReset').count(),0);
     for (const field of ['title','type','location','deadlineDate','actions']) {
       const header = page.locator('[data-sort-column="'+field+'"]');
       await header.click();
-      assert.equal(await page.locator('#eventListOrder').inputValue(),'');
       assert.equal(await header.locator('..').getAttribute('aria-sort'),'ascending');
       if (field === 'title') {
         const labels = await page.locator('#eventRows .event-open b').allTextContents();
         assert.deepEqual(labels,[...labels].sort(new Intl.Collator(undefined,{numeric:true,sensitivity:'base'}).compare));
       }
       await header.press('Enter');
-      assert.equal(await page.locator('#eventListOrder').inputValue(),'');
       assert.equal(await header.locator('..').getAttribute('aria-sort'),'descending');
     }
     await page.setViewportSize({width:390,height:900});
-    await page.locator('#eventListOrder option[value="actions-desc"]').waitFor({state:'attached'});
-    assert.equal(await page.locator('#eventListOrder option').count(),12);
-    assert.equal(await page.locator('#eventListOrder').inputValue(),'actions-desc');
-    console.log('PASS five sortable column headers, keyboard direction toggle and dropdown synchronization');
+    const mobileHeader=page.locator('[data-sort-column="actions"]');
+    await mobileHeader.click();
+    assert.equal(await mobileHeader.locator('..').getAttribute('aria-sort'),'ascending');
+    await mobileHeader.press('Enter');
+    assert.equal(await mobileHeader.locator('..').getAttribute('aria-sort'),'descending');
+    for(const width of [320,390,1440])for(const theme of ['light','dark']){
+      await page.setViewportSize({width,height:900});
+      await page.evaluate(theme=>{if(document.body.classList.contains('dark')!==(theme==='dark'))document.getElementById('themeToggle').click();},theme);
+      assert.ok(await page.evaluate(()=>document.documentElement.scrollWidth<=innerWidth+1));
+      for(const header of await page.locator('[data-sort-column]').all())assert.ok(await header.isVisible());
+      if(width===320)await page.screenshot({path:path.join(require('node:os').tmpdir(),'trog-events-simplified-'+theme+'.png')});
+    }
+    console.log('PASS removed event toolbar, single search, sortable headers and keyboard direction toggle on desktop/mobile in both themes');
 
     await go('deadlines');
     await page.locator('[data-filter=all]').click();
