@@ -330,6 +330,7 @@ async function main() {
     });
     await page.goto(origin+'/#events');
     await page.reload();
+    await page.locator('#eventRows').waitFor();
     await page.locator('#globalSearch').fill('Legacy funding opportunity');
     await page.getByRole('button',{name:'Legacy funding opportunity',exact:true}).click();
     await page.locator('#detailDialog').getByRole('button',{name:'Edit event',exact:true}).click();

@@ -351,7 +351,7 @@ module.exports = async function checkSharedWorkspace(browser,origin) {
     const committee=reviews.getByRole('region',{name:'RPEC committee',exact:true});
     await committee.getByText('Dr Harsimran Kaur',{exact:true}).waitFor();
     await committee.getByText('Dr Vishal Chettry',{exact:true}).waitFor();
-    await committee.getByText('Mechanical Engineering',{exact:true}).waitFor();
+    await committee.getByText('Department of Mechanical Engineering',{exact:true}).waitFor();
     assert.equal(await committee.locator('dt').count(),3);
     assert.equal(await reviews.locator('.phd-score-note').count(),0);
     assert.equal(await reviews.getByText('Hidden source note',{exact:true}).count(),0);
@@ -596,9 +596,9 @@ module.exports = async function checkSharedWorkspace(browser,origin) {
     if(await mobileMore.count())await mobileMore.click();
     const savedMemberName=records.labMembers.member.displayName;
     records.labMembers.member.displayName='Dr Harsimran Kaur, Principal Investigator';
-    records.labUpdates.mobileLongTitle={kind:'manuscript',title:'A long manuscript title about urban development, sustainable transportation and international research collaboration',stage:'Journal Paper Published',authorId:'member',updatedAt:1};
+    records.labUpdates.mobileLongTitle={kind:'manuscript',title:'Urban Heat Islands in the Himalayas: Investigating Land Use Land Cover Change Effects in Shimla City, Himachal Pradesh A Spatio-Temporal Analysis of Urban Climate Dynamics in a Himalayan Setting',stage:'Journal Paper Published',authorId:'member',updatedAt:1};
     await owner.evaluate(()=>{dispatchEvent(new Event('labMembers'));dispatchEvent(new Event('labUpdates'));});
-    for(const width of [320,360,390,430]) {
+    for(const width of [320,360,390,430,1024,1440]) {
       await owner.setViewportSize({width,height:844});
       for(const theme of ['light','dark']) {
         if(await owner.locator('body').evaluate(body=>body.classList.contains('dark'))!==(theme==='dark'))await owner.locator('#themeToggle').click();
@@ -613,6 +613,11 @@ module.exports = async function checkSharedWorkspace(browser,origin) {
             (c.left>=b.right-1||c.top>=b.bottom-1);
         }));
         assert.ok(fits,theme+' achievement names/title/actions overlap at '+width);
+        const buttons=await owner.locator('#lab-research-activity .pipeline-row').evaluateAll(rows=>rows.map(row=>{
+          const details=row.querySelector('[data-manuscript-view]');return details?.getBoundingClientRect().left;
+        }).filter(x=>x!==undefined));
+        assert.ok(buttons.length>=4&&Math.max(...buttons)-Math.min(...buttons)<2,'Dashboard Details column at '+width+' '+theme);
+
         const ratios=await measureContrast('#installApp,#lab-research-activity .research-attribution');
         assert.ok(ratios.length>1&&Math.min(...ratios)>=4.5,theme+' install/name contrast at '+width);
         if(width===320){await attribution.scrollIntoViewIfNeeded();await owner.screenshot({path:require('node:path').join(require('node:os').tmpdir(),'trog-achievements-'+theme+'.png')});}
@@ -623,7 +628,7 @@ module.exports = async function checkSharedWorkspace(browser,origin) {
         await help.getByRole('button',{name:'Close installation instructions',exact:true}).click();
       }
     }
-    records.labMembers.member.displayName=savedMemberName;delete records.labUpdates.mobileLongTitle;
+    records.labMembers.member.displayName=savedMemberName;
     await Promise.all([owner,member].map(p=>p.evaluate(()=>{dispatchEvent(new Event('labMembers'));dispatchEvent(new Event('labUpdates'));})));
     console.log('PASS mobile installation help and achievement author layout/contrast at four widths in both themes');
     for (const client of [owner,member]) {
@@ -642,11 +647,26 @@ module.exports = async function checkSharedWorkspace(browser,origin) {
         await client.locator('.member-achievements').getByText('Milestone '+stage,{exact:true}).waitFor();
         assert.equal(await client.locator('.member-profile-manuscripts').getByText('Milestone '+stage,{exact:true}).count(),0);
       }
+      const portfolioColumns=await client.locator('.member-achievements .pipeline-row').evaluateAll(rows=>{
+        const xs=rows.map(row=>row.querySelector('[data-manuscript-view]')?.getBoundingClientRect().left).filter(x=>x!==undefined);
+        return xs.length>=4&&Math.max(...xs)-Math.min(...xs)<2;
+      });
+      assert.ok(portfolioColumns,'Long and short portfolio titles must keep Details in the same column');
+      if(client===owner)for(const theme of ['light','dark']) {
+        if(await owner.locator('body').evaluate(body=>body.classList.contains('dark'))!==(theme==='dark'))await owner.locator('#themeToggle').click();
+        await owner.locator('.member-achievements').screenshot({path:require('node:path').join(require('node:os').tmpdir(),'trog-portfolio-actions-'+theme+'.png')});
+      }
       await client.locator('#labMemberProfile [data-profile-uid="owner"]').click();
       await client.locator('.member-achievements').getByText('Coauthored conference paper',{exact:true}).waitFor();
       assert.equal(await client.locator('#labMemberProfile').getByText('Coauthored conference paper',{exact:true}).count(),1);
       await client.locator('.member-achievements .pipeline-row').filter({hasText:'Coauthored conference paper'}).getByText(/Presented & Published.*May 2024/).waitFor();
       await client.locator('.member-achievements .pipeline-row').filter({hasText:'Coauthored conference paper'}).getByText(/By .*Test owner/).waitFor();
+      const aligned=await client.locator('.member-achievements .pipeline-row').evaluateAll(rows=>{
+        const values=rows.map(row=>row.querySelector('[data-manuscript-view]')?.getBoundingClientRect().left).filter(x=>x!==undefined);
+        return values.length>0&&Math.max(...values)-Math.min(...values)<2;
+      });
+      assert.ok(aligned,'Portfolio action buttons must share a column');
+
       await client.locator('#nav a[href="#lab"]').click();
       await client.locator('#lab-research-activity').waitFor();
       const sharedMore=client.locator('#lab-research-activity details:not([open]) summary');

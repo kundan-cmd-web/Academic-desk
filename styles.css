@@ -642,3 +642,18 @@ body.dark { --trog-navy:#a7bfe4; --trog-green:#a2c098; --trog-terracotta:#e6a18b
   .rpec-committee dt { color:var(--muted); font-size:.75rem; }
 }
 .sr-only { position:absolute; width:1px; height:1px; padding:0; margin:-1px; overflow:hidden; clip-path:inset(50%); white-space:nowrap; border:0; }
+/* Reserve the same action column regardless of title length. */
+.pipeline,.lab-panel,.bin-panel,.archive-list,.member-achievements { container-type:inline-size; }
+.pipeline-row:has(> .actions),.lab-item:has(> .actions) { display:grid; grid-template-columns:minmax(0,1fr) 16rem; align-items:start; gap:10px; }
+.pipeline-row > div:first-child { min-width:0; overflow-wrap:anywhere; }
+.pipeline-row > .actions,.lab-item > .actions { width:100%; min-width:0; align-self:start; justify-content:flex-end; }
+.pipeline-row > .actions:has([data-manuscript-view]) { display:grid; grid-template-columns:minmax(0,.8fr) minmax(0,.6fr) minmax(0,1.3fr); gap:6px; }
+.pipeline-row > .actions button { padding:8px; font-size:.8125rem; min-height:40px; white-space:normal; }
+.pipeline-row > .actions select { grid-column:1/-1; width:100%; min-width:0; }
+@container (max-width:600px) {
+  .pipeline-row:has(> .actions),.lab-item:has(> .actions) { grid-template-columns:minmax(0,1fr); }
+}
+@media(max-width:700px) {
+  .pipeline-row:has(> .actions),.lab-item:has(> .actions) { grid-template-columns:minmax(0,1fr); }
+}
+@media(max-width:850px), (pointer:coarse) { .pipeline-row > .actions button { min-height:44px; } }
