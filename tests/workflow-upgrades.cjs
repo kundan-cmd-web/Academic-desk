@@ -28,7 +28,7 @@ module.exports=async function workflowUpgrades(owner,member,records){
   assert.equal(await owner.locator('#labArchive').getByText('Workflow coordination test',{exact:true}).count(),0,'Passed abstract and member submission must not archive future dates');
   await owner.keyboard.press('Escape');
   const filters=owner.locator('.calendar-workflow-filters');
-  await filters.locator('summary').click();
+  if(await filters.getAttribute('open')===null)await filters.locator('summary').click();
   await filters.locator('[data-calendar-member="owner"]').click();
   await filters.locator('[data-calendar-stage="Submitted"]').click();
   assert.equal(await owner.locator('#lab-common-calendar').getByRole('button',{name:'Workflow coordination test',exact:true}).count(),0);

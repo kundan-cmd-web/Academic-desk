@@ -697,6 +697,35 @@ body.dark { --trog-navy:#a7bfe4; --trog-green:#a2c098; --trog-terracotta:#e6a18b
 .portfolio-more>summary:hover{background:var(--soft)}
 .portfolio-more>summary:focus-visible{outline:2px solid var(--primary);outline-offset:-3px;border-radius:5px}
 .portfolio-visible,.portfolio-extra{min-width:0}.portfolio-visible>.muted{padding:12px}
+/* Category cues and readable detail levels in the existing lab dashboard. */
+.lab-metrics .lab-filter{position:relative;border:1px solid var(--line);border-radius:12px;padding:12px 14px;gap:7px;box-shadow:none}
+.lab-metrics .metric-heading{display:flex;align-items:center;gap:8px;min-width:0}
+.lab-metrics .metric-heading>span:last-child{min-width:0;line-height:1.35}
+.lab-metrics .metric-value{display:flex;align-items:center;justify-content:space-between;gap:8px;min-width:0}
+.lab-metrics .lab-filter .metric-icon{display:grid;place-items:center;width:32px;height:32px;flex:none;border-radius:8px;color:var(--primary);background:var(--soft)}
+.lab-metrics .stat strong{font-size:1.75rem;font-variant-numeric:tabular-nums;letter-spacing:-.025em}
+.lab-metrics .stat small{font-size:.75rem;line-height:1.4}
+.lab-metrics .lab-filter .metric-selection{justify-self:start;color:var(--primary);font-size:.75rem;font-weight:650;line-height:1.4}
+.lab-metrics .lab-filter[aria-pressed=true]{border:2px solid var(--primary);padding:11px 13px;background:var(--soft)}
+.lab-metrics .lab-filter[aria-pressed=true] .metric-selection{padding:1px 6px;border-radius:4px;background:var(--primary);color:var(--panel)}
+.lab-metrics [data-lab-filter=week] .metric-icon{background:#fff1d6;color:#8c4800}
+.lab-metrics [data-lab-filter=past] .metric-icon{background:#f0e7ff;color:#6535a0}
+.lab-metrics [data-lab-filter=completed] .metric-icon{background:#e6ebf2;color:#475569}
+body.dark .lab-metrics [data-lab-filter=week] .metric-icon{background:#624000;color:#ffda91}
+body.dark .lab-metrics [data-lab-filter=past] .metric-icon{background:#462964;color:#dfb8ff}
+body.dark .lab-metrics [data-lab-filter=completed] .metric-icon{background:#334155;color:#e2e8f0}
+.dashboard-results-head{display:flex;flex-wrap:wrap;align-items:center;justify-content:space-between;gap:8px;margin:12px 0 8px}
+.dashboard-results-head h3{margin:0;font-size:1rem;line-height:1.4;min-width:0;overflow-wrap:anywhere}
+.dashboard-result-count{background:var(--soft);color:var(--text);border:1px solid var(--line);border-radius:999px;padding:4px 9px;font-size:.75rem;font-weight:650;font-variant-numeric:tabular-nums}
+.dashboard-filter-context{margin:0 0 8px;overflow-wrap:anywhere}
+.dashboard-deadline-key{margin:8px 0 12px;border:1px solid var(--line);border-radius:8px;background:var(--panel)}
+.dashboard-deadline-key summary{min-height:44px;padding:12px;font-size:.8125rem;font-weight:600;cursor:pointer;color:var(--muted)}
+.dashboard-deadline-key summary:focus-visible{outline:2px solid var(--primary);outline-offset:-3px;border-radius:7px}
+.dashboard-deadline-key ul{list-style:none;padding:0 12px 12px;margin:0;display:grid;grid-template-columns:repeat(auto-fit,minmax(min(100%,170px),1fr));gap:10px 16px}
+.dashboard-deadline-key li{display:flex;align-items:center;gap:8px;font-size:.75rem;line-height:1.4;color:var(--text)}
+.dashboard-key-swatch{width:26px;height:14px;flex:none;border:1px solid currentColor;border-radius:3px;background:currentColor}
+.dashboard-key-swatch.countdown-past{color:var(--passed-ink)}.dashboard-key-swatch.countdown-red{color:var(--danger)}.dashboard-key-swatch.countdown-orange{color:var(--orange)}.dashboard-key-swatch.countdown-yellow{color:var(--yellow)}.dashboard-key-swatch.countdown-green{color:var(--green)}.dashboard-key-swatch.countdown-grey{color:var(--muted)}
+@media(max-width:400px){.lab-metrics .lab-filter{padding:10px}.lab-metrics .lab-filter[aria-pressed=true]{padding:9px}.lab-metrics .metric-heading{align-items:flex-start;gap:6px}.lab-metrics .lab-filter .metric-icon{width:24px;height:24px;border-radius:5px}.lab-metrics .metric-icon svg{width:18px;height:18px}}
 @media(min-width:1200px){
   .member-work-columns{grid-template-columns:repeat(2,minmax(0,1fr))}
   .member-work-columns .section-head{min-height:62px}

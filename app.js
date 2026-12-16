@@ -908,7 +908,7 @@ function scheduleLabPaint() {
       field.addEventListener('focusout', () => setTimeout(scheduleLabPaint, 100), {once:true});
       return;
     }
-    paintLab();
+    preserveUiFocus(view,paintLab);
   });
 }
 function startLab() {
@@ -1192,6 +1192,7 @@ function bindPortfolioSections(root) {
 }
 
 let labOverviewFilter = 'all';
+let dashboardKeyOpen=false;
 let calendarMemberFilter='',calendarStageFilter='',calendarFiltersOpen=false;
 const calendarStages=['Targeting','Drafting','Submitted','Under review','Revision required','Accepted','Published','Rejected'];
 function calendarWorkflowFilters() {
@@ -1375,8 +1376,10 @@ function preserveUiFocus(root, paint) {
       .map(attr => [attr.name,attr.value])} : null;
   paint();
   if (!identity || focused.isConnected) return;
-  const replacement = [...root.querySelectorAll(identity.tag)].find(element =>
-    element.textContent === identity.text && identity.attributes.every(([key,value]) => element.getAttribute(key) === value));
+  const candidates = [...root.querySelectorAll(identity.tag)].filter(element =>
+    identity.attributes.every(([key,value]) => element.getAttribute(key) === value));
+  const replacement=candidates.find(element=>element.textContent===identity.text) ||
+    (identity.attributes.length && candidates.length===1 ? candidates[0] : null);
   replacement?.focus({preventScroll:true});
 }
 function refreshMemberProfile() {
@@ -1386,7 +1389,8 @@ function refreshMemberProfile() {
 const openPhdReviews = new Set();
 function committeeDepartmentLabel(value) {
   return ({HSS:'Department of Humanistic Studies',Architecture:'Department of Architecture',
-    'Mechanical Engineering':'Department of Mechanical Engineering',Civil:'Civil Engineering'})[value] || value || '';
+    'Mechanical Engineering':'Department of Mechanical Engineering',Civil:'Department of Civil Engineering',
+    'Civil Engineering':'Department of Civil Engineering'})[value] || value || '';
 }
 function phdReviewMarkup(member) {
   const progress=member.phdProgress;
@@ -1663,12 +1667,12 @@ function labOverviewData(sharedEvents, now = new Date()) {
   const metrics = [
     ['events-upcoming','Total upcoming events',upcomingEvents,'Shared events'],
     ['type-conferences','Conferences',conferences,thisMonth + ' this month'],
-    ['paper','Paper submissions',groupSubmissionDates(upcoming.filter(row => !abstract(row) && /paper|journal|special issue|camera-ready/i.test(row.type))),'Events with upcoming paper deadlines'],
-    ['abstract','Abstract deadlines',groupSubmissionDates(upcoming.filter(abstract)),'Events with upcoming abstract deadlines'],
+    ['paper','Paper submissions',groupSubmissionDates(upcoming.filter(row => !abstract(row) && /paper|journal|special issue|camera-ready/i.test(row.type))),'With upcoming paper deadlines'],
+    ['abstract','Abstract deadlines',groupSubmissionDates(upcoming.filter(abstract)),'With upcoming abstract deadlines'],
     ['type-special','Special issues',eventRows.filter(row => row.category === 'special'),'Shared events'],
-    ['week','Due within 7 days',groupSubmissionDates(upcoming.filter(row => row.date <= nextWeek)),'Events with submission deadlines'],
-    ['past','Past submissions',groupSubmissionDates(past),'Events with past submission deadlines'],
-    ['completed','Completed events',completed,'Event or deadlines marked complete'],
+    ['week','Due within 7 days',groupSubmissionDates(upcoming.filter(row => row.date <= nextWeek)),'With submission deadlines'],
+    ['past','Past submissions',groupSubmissionDates(past),'With past submission deadlines'],
+    ['completed','Completed events',completed,'Marked complete'],
   ];
   const groups = new Map([
     ['upcoming',{label:'Upcoming deadline timeline', rows:groupSubmissionDates(upcoming)}],
@@ -1697,6 +1701,24 @@ function renderLabOverviewRow(row) {
       deadlineLabel(item) + '</span></span>').join('') + '</span></button>';
 }
 
+function dashboardCategoryIcon(key) {
+  const paths={
+    'events-upcoming':'M4 5h16v16H4z M8 3v4 M16 3v4 M4 10h16 M8 14h3 M8 17h6',
+    'type-conferences':'m3 9 9-5 9 5-9 5-9-5 M6 11v6l6 3 6-3v-6 M21 9v7',
+    paper:'M6 3h9l4 4v14H6z M14 3v5h5 M9 12h7 M9 16h7',
+    abstract:'M5 5h14v14H5z M8 9h8 M8 12h8 M8 15h4',
+    'type-special':'M12 6Q7 3 3 5v15q5-2 9 0 4-2 9 0V5q-4-2-9 1v14',
+    week:'M12 8v5l3 2 M9 3h6 M12 3v2 M19 6l2-2 M20 13a8 8 0 1 1-16 0 8 8 0 0 1 16 0',
+    past:'M4 4v5h5 M4 9a8 8 0 1 1 0 7 M12 8v5l3 2',
+    completed:'m7 12 3 3 7-7 M21 12a9 9 0 1 1-5-8',
+  };
+  return '<svg aria-hidden="true" focusable="false" width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round"><path d="'+paths[key]+'"/></svg>';
+}
+function dashboardDeadlineKey() {
+  return '<details class="dashboard-deadline-key"'+(dashboardKeyOpen?' open':'')+'><summary>Deadline colours</summary><ul aria-label="Submission deadline colours">'+
+    [['past','Deadline passed'],['red','Due today to 3 days'],['orange','Due in 4–7 days'],['yellow','Due in 8–15 days'],['green','More than 15 days'],['grey','Completed / archived']]
+      .map(([tone,text])=>'<li><span class="dashboard-key-swatch countdown-'+tone+'" aria-hidden="true"></span>'+text+'</li>').join('')+'</ul></details>';
+}
 function labDashboardOverview() {
   const achievementEventIds = new Set(sharedResearchItems().map(item => item.sourceEventId).filter(Boolean));
   const filtering=Boolean(calendarMemberFilter||calendarStageFilter);
@@ -1709,18 +1731,21 @@ function labDashboardOverview() {
     '<div class="lab-metrics" role="group" aria-label="Dashboard categories">' + metrics.map(([key,title,records,hint]) =>
       '<button type="button" class="card stat lab-filter' + (labOverviewFilter === key ? ' selected' : '') +
       '" data-lab-filter="' + key + '" aria-pressed="' + (labOverviewFilter === key) +
-      '" aria-controls="lab-overview-results"><span>' + title + '</span><strong>' + records.length + '</strong><small>' + hint + '</small></button>'
+      '" aria-controls="lab-overview-results"><span class="metric-heading"><span class="metric-icon" aria-hidden="true">'+dashboardCategoryIcon(key)+'</span><span>' + title + '</span></span>'+
+      '<div class="metric-value"><strong>' + records.length + '</strong><span class="metric-selection" aria-hidden="true">'+(labOverviewFilter===key?'Selected':'View →')+'</span></div><small>' + hint + '</small></button>'
     ).join('') + '</div></section>';
   const eventList = labOverviewFilter === 'all';
   const switcher = '<div class="calendar-switch" role="group" aria-label="Common calendar view">' +
     [['all','Events'],['upcoming','Deadline timeline']].map(([key,text]) =>
       '<button type="button" class="secondary" data-calendar-filter="' + key + '" aria-controls="lab-overview-results" aria-pressed="' +
       (labOverviewFilter === key) + '">' + text + '</button>').join('') + '</div>';
-  const results = '<div id="lab-overview-results">' + (eventList ? '' :
-    '<h3 id="lab-overview-title">' + label + '</h3>') +
-    (rows.some(row => row.date) ? '<p class="deadline-gradient-legend">Purple · Deadline passed · Red: today through 3 days ahead · Orange: 4–7 · Yellow: 8–15 · Green: over 15</p>' : '') +
+  const context=[calendarMemberFilter?sharedMemberName(calendarMemberFilter):'',calendarStageFilter].filter(Boolean).join(' · ');
+  const results = '<div id="lab-overview-results" role="region" aria-labelledby="lab-overview-title">' +
+    '<div class="dashboard-results-head"><h3 id="lab-overview-title">' + label + '</h3><span class="dashboard-result-count" role="status" aria-atomic="true">'+rows.length+' '+(rows.length===1?'event':'events')+'</span></div>'+
+    (context?'<p class="dashboard-filter-context muted">Filtered by '+esc(context)+'</p>':'')+
+    (rows.some(row => row.date) ? dashboardDeadlineKey() : '') +
     '<div class="lab-overview-list">' + labPreview(rows, 'overview-' + labOverviewFilter,
-      eventList ? row => labRecordRow(row.event,'event') : renderLabOverviewRow, 'No active items in this category. Accepted, presented and published work appears in Achievements & academic activity.') +
+      eventList ? row => labRecordRow(row.event,'event') : renderLabOverviewRow, (filtering?'No events match this member and stage. Adjust the calendar filters or choose another category.':'No events in this category. Choose another category, or view Achievements & academic activity for accepted, presented and published work.')) +
     '</div></div>';
   return {cards,calendar:calendarWorkflowFilters()+submissionConflictNotice()+switcher+results,visibleEventIds:new Set(rows.map(row=>row.event.id))};
 }
@@ -1812,6 +1837,10 @@ function openAddLabMember() {
 
 function paintLab() {
   if (route !== 'lab' || !labUser) return;
+  const existingKey=view.querySelector('.dashboard-deadline-key');
+  if(existingKey)dashboardKeyOpen=existingKey.open;
+  const existingFilters=view.querySelector('.calendar-workflow-filters');
+  if(existingFilters)calendarFiltersOpen=existingFilters.open;
   for (const details of view.querySelectorAll('[data-lab-disclosure]')) {
     if (details.open) openLabDisclosures.add(details.dataset.labDisclosure);
     else openLabDisclosures.delete(details.dataset.labDisclosure);
@@ -1857,7 +1886,9 @@ function paintLab() {
     const event=labState.events.find(item=>item.id===button.dataset.reminderEvent);if(event)showSharedDetails(event);
   });
   refreshSyncIndicators();
-  view.querySelector('.calendar-workflow-filters').ontoggle=event=>{calendarFiltersOpen=event.target.open;};
+  const deadlineKey=view.querySelector('.dashboard-deadline-key');
+  if(deadlineKey)deadlineKey.ontoggle=()=>{if(deadlineKey.isConnected)dashboardKeyOpen=deadlineKey.open;};
+  view.querySelector('.calendar-workflow-filters').ontoggle=event=>{if(event.target.isConnected)calendarFiltersOpen=event.target.open;};
   view.querySelectorAll('[data-calendar-member],[data-calendar-stage]').forEach(button=>button.onclick=()=>{
     if(button.hasAttribute('data-calendar-member'))calendarMemberFilter=button.dataset.calendarMember;
     else calendarStageFilter=button.dataset.calendarStage;

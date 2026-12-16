@@ -294,6 +294,7 @@ module.exports = async function checkSharedWorkspace(browser,origin) {
     assert.equal(contrast.length,6);
     assert.ok(Math.min(...contrast)>=4.5);
     console.log('PASS dark dashboard label contrast, minimum '+Math.min(...contrast).toFixed(1)+':1');
+    await require('./dashboard-design.cjs')(owner,records,measureContrast);
 
 
     for (let n = 0; n < 6; n++) records.labAnnouncements[n] = {title:'Lab notice ' + n,authorId:'owner',createdAt:n+1};
@@ -475,6 +476,15 @@ module.exports = async function checkSharedWorkspace(browser,origin) {
     const committee=reviews.getByRole('region',{name:'RPEC committee',exact:true});
     await committee.getByText('Dr Harsimran Kaur',{exact:true}).waitFor();
     await committee.getByText('Dr Vishal Chettry',{exact:true}).waitFor();
+    await committee.getByText('Department of Mechanical Engineering',{exact:true}).waitFor();
+    for(const department of ['Civil','Civil Engineering','Department of Civil Engineering']){
+      records.labMembers.member.phdProgress.rpecCommittee[2].department=department;
+      await owner.evaluate(()=>dispatchEvent(new Event('labMembers')));
+      await committee.getByText('Department of Civil Engineering',{exact:true}).waitFor();
+      assert.equal(await committee.getByText('Department of Department of Civil Engineering',{exact:true}).count(),0);
+    }
+    records.labMembers.member.phdProgress.rpecCommittee[2].department='Mechanical Engineering';
+    await owner.evaluate(()=>dispatchEvent(new Event('labMembers')));
     await committee.getByText('Department of Mechanical Engineering',{exact:true}).waitFor();
     assert.equal(await committee.locator('dt').count(),3);
     assert.equal(await reviews.locator('.phd-score-note').count(),0);
