@@ -1,6 +1,6 @@
 import { all, put, remove, saveMergedEvent, isBinned, changePersonalBin, applyPersonalBackup, erasePersonalRecords, validDate } from './db.js?v=26.12.02-7';
 import { eventSourceUrl, requestGeminiEventDraft, requestGeminiLinkDraft, verifiedScanAdmin } from './image-event-scan.js?v=26.12.01-1';
-import { combineEventDetails, mergePersonalEvents, omitMergedCopies } from './event-merge.js';
+import { combineEventDetails, mergeDeadlineRows, deadlineKey, mergePersonalEvents, omitMergedCopies } from './event-merge.js?v=26.12.16-8';
 const $=s=>document.querySelector(s),view=$('#view'),today=new Date();today.setHours(0,0,0,0);let events=[],submissions=[],route='lab',month=new Date(today.getFullYear(),today.getMonth(),1),search='',googleClientId=localStorage.getItem('academic-desk-google-client-id')||'',googleTokenClient,deadlineTypeFilter='',deadlineQuickFilter='all',autoDriveSync=localStorage.getItem('academic-desk-auto-drive-sync')==='true',syncTimer;
 const APP_VERSION='TROG Desk v26.12.16';
 function recordActionIcon(action) {
@@ -512,6 +512,10 @@ async function saveEvent() {
   const old = events.find(event => event.id === value.id);
   value.deadlines = readEventDeadlineRows(form).filter(row => row.date)
     .map(row => ({...row, id: row.id || id()}));
+  if (new Set(value.deadlines.map(deadlineKey)).size !== value.deadlines.length) {
+    status.textContent = 'This deadline type and date appear twice. Remove the repeated date before saving.';
+    return;
+  }
   delete value.deadlineType;
   delete value.deadlineDate;
   delete value.deadlineStatus;
@@ -951,7 +955,7 @@ async function connectLab() {
       const data = item.data();
       if (name === 'members') return {...data, id:item.id, displayName: typeof data.displayName === 'string' ? data.displayName : 'Lab member'};
       if (name !== 'events') return {...data, id:item.id};
-      return {...data, id:item.id, deadlines:Array.isArray(data.deadlines) ? data.deadlines.filter(d => validDate(d?.date) && typeof d.type === 'string') : []};
+      return {...data, id:item.id, deadlines:mergeDeadlineRows(Array.isArray(data.deadlines) ? data.deadlines.filter(d => validDate(d?.date) && typeof d.type === 'string') : [])};
     });
     if (name === 'members' && !snapshot.metadata.fromCache && !records.some(record => record.id === currentMemberId())) {
       clearLabSession();
@@ -1288,7 +1292,23 @@ function bindResearchDetails(root) {
     const record = labState.events.find(event => event.id === button.dataset.researchEvent);
     if (record) showSharedDetails(record);
   });
+  root.querySelectorAll('[data-activity-view]').forEach(button => button.onclick = () => {
+    const record = labState.updates.find(item => item.id === button.dataset.activityView);
+    if (record) showActivityDetails(record);
+  });
   bindManuscriptRows(root);
+}
+function showActivityDetails(record) {
+  const dialog = document.createElement('dialog');
+  dialog.className = 'lab-compose';
+  dialog.setAttribute('aria-labelledby','activityDetailTitle');
+  dialog.innerHTML = '<div class="modal"><div class="modal-head"><h2 id="activityDetailTitle">' + esc(record.title) +
+    '</h2><button type="button" class="icon" aria-label="Close activity details">×</button></div>' +
+    labAuthorBadge(record.authorId,record.authorName) + '<p class="muted">' + esc(submissionLabel(record.stage)) + '</p>' +
+    '<p style="white-space:pre-wrap;overflow-wrap:anywhere">' + esc(record.description || record.note || 'No further details provided.') + '</p></div>';
+  dialog.querySelector('button').onclick = () => dialog.close();
+  dialog.addEventListener('close',()=>dialog.remove(),{once:true});
+  document.body.append(dialog);dialog.showModal();
 }
 function preserveUiFocus(root, paint) {
   const focused = document.activeElement;
@@ -1499,7 +1519,7 @@ function refreshSharedProgress() {
   const status = mine?.status || '';
   const savedKey = status + '|' + (mine?.workflowType || '');
   if (form.dataset.savedStatus !== savedKey) {
-    configureWorkStages(form.elements.status,status,mine?.workflowType,event.type);
+    configureWorkStages(form.elements.status,status,mine?.workflowType || (!status ? 'Planning' : ''),event.type);
     form.dataset.savedStatus = savedKey;
   }
 }
@@ -1645,10 +1665,11 @@ function labRecordRow(record, kind) {
   const eventDate = labOverviewDate(record.startDate) || (!record.sourcePersonalId ? labOverviewDate(record.date) : '');
   const dateLabel = kind === 'event' && eventDate ? 'Event date · ' + fmt(eventDate)
     : kind === 'reminder' && validDate(record.dueDate) ? 'Remind on ' + fmt(record.dueDate) : '';
-  const description = esc([dateLabel, kind === 'update' ? submissionLabel(record.stage) : '', record.description || record.note ||
+  const description = esc(kind === 'update' ? submissionLabel(record.stage) : [dateLabel, record.description || record.note ||
     (!dateLabel ? record.dueDate || record.date : '')].filter(Boolean).join(' · '));
   const key = esc(record.id);
-  const titleMarkup = kind === 'event' ? '<button type="button" class="research-title-button lab-details" title="View details" data-id="' + key + '">' + title + '</button>' : '<b>' + title + '</b>';
+  const titleMarkup = kind === 'event' ? '<button type="button" class="research-title-button lab-details" title="View details" data-id="' + key + '">' + title + '</button>'
+    : kind === 'update' ? '<button type="button" class="research-title-button" title="View details" data-activity-view="' + key + '">' + title + '</button>' : '<b>' + title + '</b>';
   const edit = canManageLabRecord(record)
     ? '<button type="button" class="small lab-edit record-action-icon" aria-label="Edit" title="Edit" data-kind="' + kind + '" data-id="' + key + '">' + recordActionIcon('edit') + '</button>' +
       '<button type="button" class="small danger lab-delete record-action-icon" aria-label="Move to Bin" title="Move to Bin" data-kind="' + kind + '" data-id="' + key + '">' + recordActionIcon('bin') + '</button>' : '';
@@ -2227,13 +2248,17 @@ function showSharedDetails(event, {showAuthor = true} = {}) {
     <button type="button" class="icon" aria-label="Close event details" data-close="detailDialog">×</button></div>
     ${showAuthor ? '<p class="muted">Shared by ' + esc(event.authorName || 'Lab member') + '</p>' : ''}
     <div class="detail-grid">${fields.filter(([,value]) => value).map(([label,value]) => `<div><b>${esc(label)}</b>${esc(value)}</div>`).join('')}</div>
-    <h3>Important dates</h3>${(event.deadlines || []).map(row => `<p>${esc(row.type)} · ${esc(row.date)} · ${esc(deadlineStatusLabel(row.status))}</p>`).join('') || '<p>No deadlines provided.</p>'}
+    <h3>Important dates</h3>${mergeDeadlineRows(event.deadlines || []).map((row,index) => `<div class="shared-deadline-row"><p>${esc(row.type)} · ${esc(row.date)} · ${esc(deadlineStatusLabel(row.status))}</p>${isLabEvent && canManageLabRecord(event) ? `<button type="button" class="secondary record-action-icon" aria-label="Edit ${esc(row.type)} on ${esc(row.date)}" title="Edit deadline" data-edit-shared-deadline="${index}">${recordActionIcon('edit')}</button>` : ''}</div>`).join('') || '<p>No deadlines provided.</p>'}
     ${trackProgress ? `<section class="shared-event-progress" id="sharedEventProgress" data-event-id="${esc(event.id)}" data-event-version="${esc(eventVersion(event))}">
       <h3>Lab member updates</h3><p class="muted" data-progress-summary aria-live="polite"></p>
       <form class="actions"><label>My event status<select name="status" aria-label="My event status"><option value="">Not recorded</option>
       </select></label><button class="primary" type="submit">Save my status</button></form>
-      <p class="muted">Your status is visible to the lab.</p><p role="status"></p></section>` : ''}`;
+      <p class="muted">Each member tracks their own status. Multiple members can target the same event.</p><p role="status"></p></section>` : ''}`;
   if (trackProgress) bindSharedProgress(event);
+  $('#detailContent').querySelectorAll('[data-edit-shared-deadline]').forEach(button => button.onclick = () => {
+    const row = mergeDeadlineRows(event.deadlines || [])[Number(button.dataset.editSharedDeadline)];
+    $('#detailDialog').close();openSharedDeadlineForm(event,row);
+  });
   if(isLabEvent && canManageLabRecord(event)) {
     const footer=document.createElement('div');footer.className='modal-footer';
     const edit=document.createElement('button');edit.type='button';edit.className='secondary';edit.textContent='Edit event';
@@ -2519,34 +2544,67 @@ init = async () => {
 let deadlineGradientStyle=document.createElement('style');deadlineGradientStyle.textContent=`.deadline-gradient-legend{font-size:0.6875rem;color:var(--muted);margin:12px 8px 4px}.lab-overview-row.deadline-gradient-row{position:relative;border-left:5px solid hsl(var(--deadline-hue) 75% 42%);background:linear-gradient(90deg,hsl(var(--deadline-hue) 75% 50% / .16),transparent 80%);padding-left:12px;margin:4px 0}.lab-overview-row.deadline-gradient-row:hover,.lab-overview-row.deadline-gradient-row:focus-visible{background:linear-gradient(90deg,hsl(var(--deadline-hue) 75% 50% / .27),var(--soft))}.lab-overview-row.deadline-gradient-row .deadline{color:var(--text);font-weight:750}`;document.head.append(deadlineGradientStyle);
 // Only explicit, pending submission dates count as submission deadlines.
 function submissionDatesForLab(event){return (Array.isArray(event.deadlines)?event.deadlines:[]).filter(d=>/submission|application|extended abstract|special issue deadline/i.test(d.type||'')&&/^\d{4}-\d{2}-\d{2}$/.test(d.date||''))}
-function openSharedDeadlineForm(event) {
+function openSharedDeadlineForm(event, original = null) {
+  if (!canManageLabRecord(event)) return;
   const dialog = document.createElement('dialog');
+  dialog.className = 'lab-compose';
   dialog.setAttribute('aria-labelledby','sharedDeadlineTitle');
-  dialog.innerHTML = '<form class="modal"><div class="modal-head"><h2 id="sharedDeadlineTitle">Add deadline</h2></div>' +
+  dialog.innerHTML = '<form class="modal"><div class="modal-head"><h2 id="sharedDeadlineTitle">' + (original ? 'Edit deadline' : 'Add deadline') + '</h2></div>' +
     '<p>' + esc(event.title) + '</p><label>Deadline type<select name="type">' +
     types.map(type => '<option>' + esc(type) + '</option>').join('') +
-    '</select></label><label>Due date<input name="date" type="date" required></label><p role="status"></p>' +
-    '<div class="modal-footer"><button type="button" class="secondary">Cancel</button><button class="primary" type="submit">Save deadline</button></div></form>';
+    '</select></label><label>Due date<input name="date" type="date" required></label>' +
+    '<label>Deadline status<select name="status"><option>Pending</option><option>Completed</option><option>Archived</option></select></label><p role="status"></p>' +
+    '<div class="modal-footer"><button type="button" class="secondary" data-cancel>Cancel</button>' +
+    (original ? '<button type="button" class="secondary danger" data-remove>Remove deadline</button>' : '') +
+    '<button class="primary" type="submit">Save deadline</button></div></form>';
   const form = dialog.querySelector('form');
   const submit = form.querySelector('[type=submit]');
-  form.querySelector('[type=button]').onclick = () => dialog.close();
+  const feedback = form.querySelector('[role=status]');
+  if (original) {
+    if (!types.includes(original.type)) form.elements.type.add(new Option(original.type,original.type));
+    form.elements.type.value=original.type;form.elements.date.value=original.date;
+    form.elements.status.value=original.status || 'Pending';
+  }
+  form.querySelector('[data-cancel]').onclick = () => dialog.close();
+  form.oninput = () => {if (!submit.disabled) feedback.textContent='';};
   dialog.addEventListener('cancel', e => { if (submit.disabled) e.preventDefault(); });
   dialog.addEventListener('close',()=>dialog.remove(),{once:true});
-  form.onsubmit = async e => {
-    e.preventDefault();
-    if (submit.disabled || !validDate(form.elements.date.value)) return;
-    submit.disabled = true;
-    form.querySelector('[role=status]').textContent = 'Saving deadline…';
+  async function save(removing = false) {
+    if (submit.disabled || (!removing && !form.reportValidity())) return;
+    const replacement = {id:original?.id || id(),type:form.elements.type.value,date:form.elements.date.value,status:form.elements.status.value};
+    const apply = source => {
+      if (source.bin || !canManageLabRecord(source)) throw Error('This event is no longer available for editing.');
+      const rows = mergeDeadlineRows(source.deadlines || []);
+      const match = original && rows.find(row=>deadlineKey(row)===deadlineKey(original));
+      if (original && (!match || match.status !== original.status)) throw Error('This deadline changed on another device. Reopen the event and try again.');
+      const others = original ? rows.filter(row=>deadlineKey(row)!==deadlineKey(original)) : rows;
+      if (!removing && others.some(row=>deadlineKey(row)===deadlineKey(replacement))) throw Error('This deadline type and date already exist. Edit the existing date instead.');
+      return {deadlines:removing ? others : [...others,replacement],updatedAt:Date.now(),editRevision:(source.editRevision || 0)+1};
+    };
+    form.querySelectorAll('button').forEach(button=>button.disabled=true);
+    feedback.textContent = navigator.onLine ? 'Saving deadline…' : 'Saved locally; waiting to sync. Keep this window open until confirmed.';
     try {
-      await labSdk.updateDoc(labSdk.doc(labSdk.db,'labEvents',event.id), {
-        deadlines:labSdk.arrayUnion({id:id(),type:form.elements.type.value,date:form.elements.date.value,status:'Pending'}),
-        updatedAt:Date.now(),
+      const ref = labSdk.doc(labSdk.db,'labEvents',event.id);
+      let changes;
+      if (navigator.onLine) await labSdk.runTransaction(labSdk.db,async transaction=>{
+        const snapshot=await transaction.get(ref);
+        if (!snapshot.exists()) throw Error('This event is no longer available.');
+        changes=apply({...snapshot.data(),id:event.id});transaction.update(ref,changes);
       });
+      else {
+        changes=apply(labState.events.find(item=>item.id===event.id) || event);
+        await labSdk.updateDoc(ref,changes);
+      }
       dialog.close();
-    } catch {
-      form.querySelector('[role=status]').textContent = 'Could not save. Check your connection and retry. Your date is still here.';
-    } finally { submit.disabled = false; }
-  };
+      showSharedDetails(labState.events.find(item=>item.id===event.id) || {...event,...changes});
+    } catch (error) {
+      feedback.textContent = error.message || 'Could not save. Check your connection and retry. Your date is still here.';
+    } finally { form.querySelectorAll('button').forEach(button=>button.disabled=false); }
+  }
+  form.onsubmit = e => {e.preventDefault();save();};
+  form.querySelector('[data-remove]')?.addEventListener('click',()=>{
+    if(confirm('Remove this deadline? The event and its other dates will remain.'))save(true);
+  });
   document.body.append(dialog); dialog.showModal();
 }
 // The deadline tracker operates on this browser's personal events.

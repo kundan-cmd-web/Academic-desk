@@ -662,3 +662,5 @@ body.dark { --trog-navy:#a7bfe4; --trog-green:#a2c098; --trog-terracotta:#e6a18b
 .record-action-icon svg { flex:none; pointer-events:none; }
 :is(.member-achievements,#lab-research-activity) .lab-item:has(> .actions) { padding-inline:10px; }
 @media(max-width:850px), (pointer:coarse) { .research-title-button { min-height:44px; } }
+.shared-deadline-row{display:grid;grid-template-columns:minmax(0,1fr) auto;gap:10px;align-items:center;padding:4px 0;border-bottom:1px solid var(--line)}
+.shared-deadline-row p{margin:0;overflow-wrap:anywhere}

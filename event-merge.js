@@ -11,12 +11,16 @@ function present(value) {
   return typeof value === 'string' && value.trim() && value.trim() !== 'Not specified';
 }
 
+export function deadlineKey(row) {
+  return String(row?.type || '').trim().toLowerCase().replace(/\s+/g,' ') + ':' + row?.date;
+}
+
 export function mergeDeadlineRows(primary = [], secondary = []) {
   const unique = new Map();
   const ids = new Set();
   for (const row of [...primary, ...secondary]) {
     if (!row?.type || !row.date) continue;
-    const key = row.type + ':' + row.date;
+    const key = deadlineKey(row);
     if (unique.has(key)) continue;
     const copy = {...row};
     if (ids.has(copy.id)) delete copy.id;

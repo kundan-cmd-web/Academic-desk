@@ -54,6 +54,11 @@ async function main() {
     await form.locator('[name=endDate]').fill('2027-06-13');
     await page.locator('#addDeadline').click();
     await form.locator('[name=deadlineDate]').fill(date);
+    await page.locator('#addDeadline').click();
+    await form.locator('[name=deadlineDate]').last().fill(date);
+    await page.locator('#savePersonalEvent').click();
+    await page.locator('#eventSaveStatus').getByText(/appear twice/).waitFor();
+    await form.locator('.remove-deadline').last().click();
     await page.locator('#savePersonalEvent').click();
     await page.getByRole('button',{name:'Release audit event',exact:true}).click();
     await page.locator('.detail-edit').click();

@@ -300,12 +300,20 @@ module.exports = async function checkSharedWorkspace(browser,origin) {
         const labels = await editor.locator('[name=stage] option').allTextContents();
         assert.equal(labels.length,new Set(labels).size);
         await editor.getByLabel('Research stage').selectOption('Paper Drafting');
+        await editor.getByLabel('Progress and next steps').fill('Detailed research notes and source references should remain available in details, not on dashboard cards.');
       }
       await editor.getByRole('button',{name:action}).click();
       await editor.waitFor({state:'detached'});
       if (id === 'addLabAnnouncement') await member.getByRole('button',{name:'Close announcements'}).click();
     }
     await owner.locator('#lab-research-activity').getByText('Paper Drafting',{exact:true}).waitFor();
+    for (const page of [owner,member]) {
+      const activity=page.locator('#lab-research-activity');
+      assert.equal(await activity.getByText(/Detailed research notes/).count(),0);
+      await activity.getByRole('button',{name:'New Add academic activity',exact:true}).click();
+      await page.getByRole('dialog',{name:'New Add academic activity',exact:true}).getByText(/Detailed research notes/).waitFor();
+      await page.keyboard.press('Escape');
+    }
     const phone = clients[2];
     await phone.setViewportSize({width:390,height:844});
     await phone.locator('#nav a[href="#events"]').evaluate(link=>link.click());
@@ -318,21 +326,90 @@ module.exports = async function checkSharedWorkspace(browser,origin) {
     const memberCalendar = member.locator('#lab-common-calendar .lab-item').filter({hasText:'Two-session test'});
     assert.equal(await direct.getByRole('button',{name:'+ Deadline',exact:true}).count(),0);
     assert.equal(await direct.getByRole('button',{name:'Details',exact:true}).count(),0);
+    const sharedEvent=Object.values(records.labEvents).find(record=>record.title==='Two-session test');
+    sharedEvent.deadlines=[
+      {id:'first-abstract',type:'Abstract submission',date:'2099-06-15',status:'Pending'},
+      {id:'duplicate-abstract',type:'Abstract submission',date:'2099-06-15',status:'Pending'}
+    ];
+    for(const page of [owner,member]) await page.evaluate(()=>dispatchEvent(new Event('labEvents')));
     await direct.getByRole('button',{name:'Two-session test',exact:true}).click();
+    assert.equal(await owner.locator('#detailDialog .shared-deadline-row').count(),1,'Repeated type/date appears only once');
+    await owner.getByRole('button',{name:'Edit Abstract submission on 2099-06-15',exact:true}).click();
+    let editor=owner.getByRole('dialog',{name:'Edit deadline',exact:true});
+    await editor.getByLabel('Due date').fill('2099-06-16');
+    await editor.getByRole('button',{name:'Save deadline',exact:true}).click();
+    await owner.locator('#detailDialog[open]').waitFor();
+    const savedEvent=()=>Object.values(records.labEvents).find(record=>record.title==='Two-session test');
+    assert.equal(savedEvent().deadlines.length,1,'Editing also removes the legacy duplicate');
+    assert.equal(savedEvent().deadlines[0].date,'2099-06-16');
+    assert.equal(savedEvent().deadlines[0].id,'first-abstract');
+    await owner.getByRole('button',{name:'Add deadline',exact:true}).click();
+    editor=owner.getByRole('dialog',{name:'Add deadline',exact:true});
+    await editor.getByLabel('Due date').fill('2099-06-16');
+    await editor.getByRole('button',{name:'Save deadline',exact:true}).click();
+    await editor.getByRole('status').getByText(/already exist/).waitFor();
+    assert.equal(savedEvent().deadlines.length,1);
+    // A different deadline type on the same day remains legitimate.
+    await editor.getByLabel('Deadline type').selectOption('Full paper submission');
+    await editor.getByRole('button',{name:'Save deadline',exact:true}).click();
+    await owner.locator('#detailDialog[open]').waitFor();
+    assert.equal(savedEvent().deadlines.length,2);
+    await owner.getByRole('button',{name:'Edit Full paper submission on 2099-06-16',exact:true}).click();
+    editor=owner.getByRole('dialog',{name:'Edit deadline',exact:true});
+    await editor.getByLabel('Deadline type').selectOption('Abstract submission');
+    await editor.getByRole('button',{name:'Save deadline',exact:true}).click();
+    await editor.getByRole('status').getByText(/already exist/).waitFor();
+    await editor.getByLabel('Deadline type').selectOption('Full paper submission');
+    await editor.getByLabel('Deadline status').selectOption('Completed');
+    for (const width of [390,1440]) for (const theme of ['light','dark']) {
+      await owner.setViewportSize({width,height:844});
+      await owner.evaluate(theme=>{if(document.body.classList.contains('dark')!==(theme==='dark'))document.getElementById('themeToggle').click();},theme);
+      const fits=await editor.evaluate(dialog=>{
+        const bounds=dialog.getBoundingClientRect();
+        return bounds.left>=0&&bounds.right<=innerWidth+1&&dialog.scrollWidth<=dialog.clientWidth+1;
+      });
+      assert.ok(fits,'Deadline editor must fit at '+width+'px in '+theme);
+      await editor.screenshot({path:require('node:path').join(require('node:os').tmpdir(),'trog-deadline-editor-'+width+'-'+theme+'.png')});
+    }
+    await editor.getByRole('button',{name:'Save deadline',exact:true}).click();
+    await owner.locator('#detailDialog[open]').waitFor();
+    assert.equal(savedEvent().deadlines.find(row=>row.type==='Full paper submission').status,'Completed');
+    await owner.getByRole('button',{name:'Edit Full paper submission on 2099-06-16',exact:true}).click();
+    owner.once('dialog',dialog=>dialog.accept());
+    await owner.getByRole('button',{name:'Remove deadline',exact:true}).click();
+    await owner.locator('#detailDialog[open]').waitFor();
+    assert.equal(savedEvent().deadlines.length,1);
     await owner.locator('#detailDialog').getByRole('button',{name:'Add deadline',exact:true}).click();
     const deadlineEditor = owner.getByRole('dialog',{name:'Add deadline',exact:true});
     await deadlineEditor.getByLabel('Deadline type').selectOption('Grant application');
     await deadlineEditor.getByLabel('Due date').fill('2099-06-15');
     await deadlineEditor.getByRole('button',{name:'Cancel',exact:true}).click();
 
-    for (const [page, row, status] of [[owner,direct,'Targeting'],[member,memberCalendar,'Conference Paper Submitted']]) {
+    for (const [page, row] of [[owner,direct],[member,memberCalendar]]) {
       await row.getByRole('button',{name:'Two-session test',exact:true}).click();
-      await page.getByLabel('Work type',{exact:true}).selectOption(status==='Targeting'?'Planning':'Conference Paper');
-      await page.getByLabel('My event status').selectOption(status);
+      assert.equal(await page.getByLabel('Work type',{exact:true}).inputValue(),'Planning',
+        'A member without a status must see Targeting without switching work type');
+      await page.getByLabel('My event status').selectOption('Targeting');
       await page.getByRole('button',{name:'Save my status'}).click();
       await page.getByText('Status saved.',{exact:true}).waitFor();
       await page.keyboard.press('Escape');
     }
+    await direct.getByText('Targeting · Test member',{exact:true}).waitFor();
+    await memberCalendar.getByText('Targeting · Test owner',{exact:true}).waitFor();
+    assert.deepEqual(Object.values(records.labUpdates).filter(record=>record.kind==='event-progress'&&record.status==='Targeting')
+      .map(record=>record.authorId).sort(),['member','owner']);
+    await memberCalendar.getByRole('button',{name:'Two-session test',exact:true}).click();
+    await member.getByRole('button',{name:'Clear status',exact:true}).click();
+    await member.getByText('Status cleared.',{exact:true}).waitFor();
+    assert.ok(Object.values(records.labUpdates).some(record=>record.kind==='event-progress'&&record.authorId==='owner'&&record.status==='Targeting'));
+    await member.keyboard.press('Escape');
+    console.log('PASS two members targeting independently, clearing only own status, compact activity cards with shared details, deadline deduplication/edit/status/remove');
+    await memberCalendar.getByRole('button',{name:'Two-session test',exact:true}).click();
+    await member.getByLabel('Work type',{exact:true}).selectOption('Conference Paper');
+    await member.getByLabel('My event status').selectOption('Conference Paper Submitted');
+    await member.getByRole('button',{name:'Save my status'}).click();
+    await member.getByText('Status saved.',{exact:true}).waitFor();
+    await member.keyboard.press('Escape');
     await memberCalendar.getByText('Targeting · Test owner',{exact:true}).waitFor();
     await owner.locator('#nav a[href="#deadlines"]').click();
     await owner.getByRole('button').filter({hasText:'Two-session test'}).waitFor();
@@ -352,6 +429,10 @@ module.exports = async function checkSharedWorkspace(browser,origin) {
     assert.match(owner.url(), /#members\/member$/);
     assert.equal(await owner.getByRole('button',{name:'Add entry'}).count(),0);
     const profile = owner.getByRole('region',{name:'Test member',exact:true});
+    assert.equal(await profile.getByText(/Detailed research notes/).count(),0);
+    await profile.getByRole('button',{name:'New Add academic activity',exact:true}).click();
+    await owner.getByRole('dialog',{name:'New Add academic activity',exact:true}).getByText(/Detailed research notes/).waitFor();
+    await owner.keyboard.press('Escape');
     const reviews=profile.locator('.phd-reviews');
     await reviews.locator('summary').click();
     await reviews.getByText('9.20',{exact:true}).waitFor();
