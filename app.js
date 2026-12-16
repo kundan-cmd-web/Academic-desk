@@ -1306,6 +1306,7 @@ function phdReviewMarkup(member) {
   const progress=member.phdProgress;
   if(!progress || !Array.isArray(progress.milestones))return '';
   const order=label=>{
+    if(/registration/i.test(label))return -1;
     if(/^compre/i.test(label))return 0;
     if(/^(sota|state[ -]of[ -](the[ -])?art)/i.test(label))return 1;
     const rpec=/^rpec[\s-]*(\d+)\b/i.exec(label);
@@ -1316,13 +1317,12 @@ function phdReviewMarkup(member) {
     const alternatives=(item.candidateDates || []).filter(validDate).map(fmt).join(' or ');
     return '<tr><th scope="row">'+esc(item.label)+'</th><td>'+ (item.needsConfirmation
       ? '<span class="phd-date-unconfirmed">'+esc(alternatives || 'Date not confirmed')+' · please confirm</span>' : date) +
-      (item.note ? '<small>'+esc(item.note)+'</small>' : '')+'</td></tr>';
+      '</td></tr>';
   }).join('');
   const score=progress.cumulativeScore;
   return '<details class="phd-reviews"'+(openPhdReviews.has(member.id)?' open':'')+'><summary><strong>PhD reviews &amp; coursework</strong>'+
     (score ? '<span>Reported '+esc(score.label || 'CPI')+': <b>'+esc(score.value)+'</b></span>' : '')+'</summary>'+
-    '<p class="muted">Biannual RPEC progress reviews, Comprehensive Exam and State of the Art (SOTA).</p>'+
-    '<table class="phd-review-table"><caption class="sr-only">Recorded PhD review and examination dates</caption><thead><tr><th scope="col">Review / exam</th><th scope="col">Date</th></tr></thead><tbody>'+rows+'</tbody></table>'+
+    '<table class="phd-review-table"><caption class="sr-only">Recorded PhD registration, review and examination dates</caption><thead><tr><th scope="col">Milestone</th><th scope="col">Date</th></tr></thead><tbody>'+rows+'</tbody></table>'+
     (score ? '' : '<p class="muted">Cumulative CGPA / CPI not supplied.</p>')+'</details>';
 }
 function paintMemberProfile() {

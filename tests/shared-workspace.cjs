@@ -78,6 +78,7 @@ module.exports = async function checkSharedWorkspace(browser,origin) {
     }
     const [owner,member]=clients;
     records.labMembers.member.phdProgress={milestones:[
+      {label:'Date of Registration',date:'2023-07-20',note:'Hidden source note'},
       {label:'RPEC 10',date:'2029-05-03'},
       {label:'RPEC 2',date:'2024-12-12'},
       {label:'RPEC 1',date:'2024-04-03'},
@@ -348,7 +349,10 @@ module.exports = async function checkSharedWorkspace(browser,origin) {
     await reviews.locator('summary').click();
     await reviews.getByText('9.20',{exact:true}).waitFor();
     assert.equal(await reviews.locator('.phd-score-note').count(),0);
-    assert.deepEqual((await reviews.locator('tbody th').allTextContents()).slice(0,5),['Comprehensive Exam','SOTA','RPEC 1','RPEC 2','RPEC 10']);
+    assert.equal(await reviews.getByText('Hidden source note',{exact:true}).count(),0);
+    assert.equal(await reviews.getByText('Biannual RPEC progress reviews, Comprehensive Exam and State of the Art (SOTA).',{exact:true}).count(),0);
+    await reviews.getByRole('row').filter({hasText:'Date of Registration'}).locator('time[datetime="2023-07-20"]').waitFor();
+    assert.deepEqual((await reviews.locator('tbody th').allTextContents()).slice(0,6),['Date of Registration','Comprehensive Exam','SOTA','RPEC 1','RPEC 2','RPEC 10']);
     await reviews.getByRole('row').filter({hasText:'Comprehensive Exam'}).locator('time[datetime="2024-12-12"]').waitFor();
     await reviews.getByRole('row').filter({hasText:'SOTA'}).getByText('Not supplied',{exact:true}).waitFor();
     await reviews.locator('.phd-date-unconfirmed').getByText(/2024.*or.*2024.*confirm/).waitFor();
