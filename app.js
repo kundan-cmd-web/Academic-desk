@@ -1169,6 +1169,27 @@ function labPreview(records, key, renderItem, empty) {
   return preview + (remaining > 0 ? labDisclosure(key, 'Show ' + remaining + ' more', extra) : '') ||
     '<p class="empty">' + empty + '</p>';
 }
+const openPortfolioSections=new Set();
+function portfolioPreview(records,key,renderBatch,empty) {
+  if(records.length<=3)openPortfolioSections.delete(key);
+  const remaining=records.length-3,open=openPortfolioSections.has(key);
+  return '<div class="portfolio-preview"><div class="portfolio-visible">'+
+    (records.length?renderBatch(records.slice(0,3)):'<p class="muted">'+esc(empty)+'</p>')+'</div>'+
+    (remaining>0?'<details class="portfolio-more" data-portfolio-section="'+esc(key)+'" data-remaining="'+remaining+'"'+(open?' open':'')+'><summary data-portfolio-summary="'+esc(key)+'">'+
+      (open?'Show less':'Show '+remaining+' more')+'</summary><div class="portfolio-extra">'+renderBatch(records.slice(3))+'</div></details>':'')+'</div>';
+}
+function bindPortfolioSections(root) {
+  root.querySelectorAll('[data-portfolio-section]').forEach(details=>{
+    const summary=details.querySelector('summary');
+    const remember=()=>{
+      if(!details.isConnected)return;
+      if(details.open)openPortfolioSections.add(details.dataset.portfolioSection);else openPortfolioSections.delete(details.dataset.portfolioSection);
+      summary.textContent=details.open?'Show less':'Show '+details.dataset.remaining+' more';
+    };
+    summary.onclick=event=>{event.preventDefault();details.open=!details.open;remember();};
+    details.ontoggle=remember;
+  });
+}
 
 let labOverviewFilter = 'all';
 let calendarMemberFilter='',calendarStageFilter='',calendarFiltersOpen=false;
@@ -1312,7 +1333,7 @@ function researchOverviewRow(item) {
     (item.memberMilestones || [item]).map(entry => '<p class="muted">' + esc(submissionLabel(entry.stage)) + '</p>' +
       labAuthorBadge(entry.authorId,sharedMemberName(entry.authorId))).join('') +
     (event ? dashboardMemberTags(event) + '<div class="lab-event-dates muted">' + sharedEventDates(event)
-      .map(([label,date])=>'<span>'+esc(label+' · '+date)+'</span>').join('')+'</div>' : '') + '</div></div>';
+      .map(([label,date])=>'<span>'+esc(label+' · '+date)+'</span>').join('')+'</div>' : '') + '</div>'+ (event?labRecordActions(event,'event'):'')+'</div>';
 }
 function bindResearchDetails(root) {
   root.querySelectorAll('[data-research-event]').forEach(button => button.onclick = () => {
@@ -1398,6 +1419,10 @@ function phdReviewMarkup(member) {
 function paintMemberProfile() {
   const dialog = $('#labMemberProfile');
   if (!dialog) return;
+  const focusedSummary=document.activeElement?.dataset.portfolioSummary;
+  dialog.querySelectorAll('[data-portfolio-section]').forEach(details=>{
+    if(details.open)openPortfolioSections.add(details.dataset.portfolioSection);else openPortfolioSections.delete(details.dataset.portfolioSection);
+  });
   const uid = dialog.dataset.uid;
   const member = labState.members.find(item => item.id === uid);
   if (!member) { labMemberDirectory(); return; }
@@ -1428,7 +1453,7 @@ function paintMemberProfile() {
   }
   const list = dialog.querySelector('.member-profile-events');
   const cards = [...groups].filter(([,rows]) => rows.length).map(([label,rows]) =>
-    '<section class="member-status-card"><h4>' + esc(submissionLabel(label)) + ' (' + rows.length + ')</h4>' + rows.join('') + '</section>');
+    '<section class="member-status-card"><h4>' + esc(submissionLabel(label)) + ' (' + rows.length + ')</h4>' + portfolioPreview(rows,'events:'+uid+':'+label,items=>items.join(''),'No shared events.') + '</section>');
   list.innerHTML = '<h3>Shared events (' + total + ')</h3>' + (total
     ? '<div class="member-status-grid">' + cards.join('') + '</div>'
     : '<p class="muted">No shared events or event statuses yet.</p>');
@@ -1436,18 +1461,20 @@ function paintMemberProfile() {
     const event = labState.events.find(item => item.id === button.dataset.profileEvent);
     if (event) showSharedDetails(event);
   });
-  const manuscripts = labState.manuscripts.filter(item => manuscriptMemberIds(item).includes(uid) && !achievementManuscriptIds.has(item.id));
+  const manuscripts = labState.manuscripts.filter(item => manuscriptMemberIds(item).includes(uid) && !achievementManuscriptIds.has(item.id)).sort((a,b)=>(b.updatedAt||0)-(a.updatedAt||0));
   dialog.querySelector('.member-profile-manuscripts').innerHTML = '<div class="section-head"><h3>Manuscripts (' + manuscripts.length +
     ')</h3>' + (uid === currentMemberId() ? '<button class="secondary" data-add-manuscript>Add manuscript</button>' : '') +
-    '</div><p class="muted">Shared with everyone in the lab.</p>' + manuscriptRows(manuscripts);
+    '</div><p class="muted">Shared with everyone in the lab.</p>' + portfolioPreview(manuscripts,'manuscripts:'+uid,rows=>manuscriptRows(rows),'No shared manuscripts yet.');
   dialog.querySelector('[data-add-manuscript]')?.addEventListener('click',()=>openManuscriptForm());
   bindManuscriptRows(dialog.querySelector('.member-profile-manuscripts'));
   const achievements = dialog.querySelector('.member-achievements');
   achievements.innerHTML = '<div class="section-head"><h3>Achievements & academic activity (' + items.length + ')</h3>' +
     (uid === currentMemberId() ? '<button class="secondary" data-add-research>Add entry</button>' : '') + '</div>' +
-    (items.length ? items.map(researchOverviewRow).join('') : '<p class="muted">No achievements or academic activity shared yet.</p>');
+    portfolioPreview(items,'achievements:'+uid,rows=>rows.map(researchOverviewRow).join(''),'No achievements or academic activity shared yet.');
   achievements.querySelector('[data-add-research]')?.addEventListener('click',()=>openLabForm(labSections.find(section=>section.type==='update')));
   bindResearchDetails(achievements);
+  bindPortfolioSections(dialog);
+  if(focusedSummary)[...dialog.querySelectorAll('[data-portfolio-summary]')].find(summary=>summary.dataset.portfolioSummary===focusedSummary)?.focus({preventScroll:true});
 
 }
 
@@ -1701,6 +1728,12 @@ function labDashboardOverview() {
 function effectiveLabReminders() {
   return labState.reminders.map(record=>resolveReminder(record,labState.events)).sort((a,b)=>(a.dueDate||'9999').localeCompare(b.dueDate||'9999'));
 }
+function labRecordActions(record,kind) {
+  if(!canManageLabRecord(record))return '';
+  const key=esc(record.id);
+  return '<div class="actions"><button type="button" class="small lab-edit record-action-icon" aria-label="Edit" title="Edit" data-kind="'+kind+'" data-id="'+key+'">'+recordActionIcon('edit')+'</button>'+
+    '<button type="button" class="small danger lab-delete record-action-icon" aria-label="Move to Bin" title="Move to Bin" data-kind="'+kind+'" data-id="'+key+'">'+recordActionIcon('bin')+'</button></div>';
+}
 function labRecordRow(record, kind) {
   const title = esc(record.title || record.text || record.displayName);
   const eventDate = labOverviewDate(record.startDate) || (!record.sourcePersonalId ? labOverviewDate(record.date) : '');
@@ -1712,15 +1745,12 @@ function labRecordRow(record, kind) {
   const key = esc(record.id);
   const titleMarkup = kind === 'event' ? '<button type="button" class="research-title-button lab-details" title="View details" data-id="' + key + '">' + title + '</button>'
     : kind === 'update' ? '<button type="button" class="research-title-button" title="View details" data-activity-view="' + key + '">' + title + '</button>' : '<b>' + title + '</b>';
-  const edit = canManageLabRecord(record)
-    ? '<button type="button" class="small lab-edit record-action-icon" aria-label="Edit" title="Edit" data-kind="' + kind + '" data-id="' + key + '">' + recordActionIcon('edit') + '</button>' +
-      '<button type="button" class="small danger lab-delete record-action-icon" aria-label="Move to Bin" title="Move to Bin" data-kind="' + kind + '" data-id="' + key + '">' + recordActionIcon('bin') + '</button>' : '';
   return '<div class="lab-item"><div class="lab-item-content">' + titleMarkup + (description ? '<p class="muted">' + description + '</p>' : '') +
     (kind==='reminder'&&record.linked?'<button type="button" class="reminder-source-link" title="'+esc(record.sourceTitle||'Source unavailable')+'" data-reminder-event="'+esc(record.sourceEventId)+'">View linked calendar date</button>':'')+
     labAuthorBadge(record.authorId, record.authorName) + (kind === 'event' ? dashboardMemberTags(record) : '') +
     (kind === 'event' ? '<div class="lab-event-dates muted">' + sharedEventDates(record)
       .map(([label,date]) => '<span>' + esc(label + ' · ' + date) + '</span>').join('') + '</div>' : '') +
-    '</div>' + (edit ? '<div class="actions">' + edit + '</div>' : '') + '</div>';
+    '</div>' + labRecordActions(record,kind) + '</div>';
 }
 
 function renderLabAdministration() {
@@ -3256,6 +3286,7 @@ paintLab = () => {
   };
 };
 function clearLabSession() {
+  openPortfolioSections.clear();
   if(typeof lockAppAccess==='function')lockAppAccess();
   labProfileId = null;
   labUnsubscribers.splice(0).forEach(stop => stop());

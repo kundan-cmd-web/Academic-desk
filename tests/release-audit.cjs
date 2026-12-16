@@ -356,6 +356,7 @@ async function main() {
     console.log('PASS seven event categories and legacy RFP type preserved during edit/save');
     await require('./install-app.cjs')(browser,origin);
     await require('./shared-workspace.cjs')(browser,'http://127.0.0.1:4799');
+    await require('./portfolio-matrix.cjs')(browser,'http://127.0.0.1:4799');
     console.log('PASS atomic JSON validation, backup round trip, local erase, reconnect and provider failure recovery');
   } finally { try { if (browser) await browser.close(); } finally { server.kill();secureServer.kill(); } }
 }

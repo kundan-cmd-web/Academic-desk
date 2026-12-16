@@ -689,8 +689,14 @@ body.dark { --trog-navy:#a7bfe4; --trog-green:#a2c098; --trog-terracotta:#e6a18b
 .member-work-columns .member-profile-manuscripts{padding:0;overflow:hidden;background:var(--panel)}
 .member-work-columns .member-profile-manuscripts>.section-head{margin:0;border-radius:0;padding:.6rem .8rem}
 .member-work-columns .member-profile-manuscripts>.muted{padding:.75rem .8rem 0}
-.member-work-columns .member-profile-manuscripts>.pipeline{margin:.75rem}
-.member-work-columns .member-achievements>.lab-item{padding:10px}
+.member-work-columns .member-profile-manuscripts>.portfolio-preview{padding:.75rem}
+.member-work-columns .member-profile-manuscripts .portfolio-preview .pipeline{margin:0}
+.member-work-columns .member-achievements :is(.portfolio-visible,.portfolio-extra)>.lab-item{padding:10px}
+.portfolio-more{min-width:0;border-top:1px solid var(--line)}
+.portfolio-more>summary{cursor:pointer;min-height:44px;padding:12px;color:var(--primary);font-size:.8125rem;font-weight:650;overflow-wrap:anywhere}
+.portfolio-more>summary:hover{background:var(--soft)}
+.portfolio-more>summary:focus-visible{outline:2px solid var(--primary);outline-offset:-3px;border-radius:5px}
+.portfolio-visible,.portfolio-extra{min-width:0}.portfolio-visible>.muted{padding:12px}
 @media(min-width:1200px){
   .member-work-columns{grid-template-columns:repeat(2,minmax(0,1fr))}
   .member-work-columns .section-head{min-height:62px}

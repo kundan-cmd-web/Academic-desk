@@ -771,6 +771,9 @@ module.exports = async function checkSharedWorkspace(browser,origin) {
       }
       await client.locator('#nav a[href="#members"]').click();
       await client.locator('[data-profile-uid="member"]').click();
+      await client.locator('#labMemberProfile[data-uid="member"]').waitFor();
+      const portfolioMore=client.locator('.member-achievements .portfolio-more:not([open])>summary');
+      if(await portfolioMore.count())await portfolioMore.click();
       for (const stage of ['Poster Presented','Conference Paper Presented','Journal Paper Accepted','Journal Paper Published']) {
         await client.locator('.member-achievements').getByText('Milestone '+stage,{exact:true}).waitFor();
         assert.equal(await client.locator('.member-profile-manuscripts').getByText('Milestone '+stage,{exact:true}).count(),0);
