@@ -29,7 +29,20 @@ service cloud.firestore {
       allow read: if member();
     }
     match /privateJournalLists/{uid} {
-      allow get: if member() && profileId() == uid && resource.data.ownerUid == request.auth.uid;
+      function ownsList() {
+        return member() && profileId() == uid && resource.data.ownerUid == request.auth.uid;
+      }
+      allow get: if ownsList();
+      allow update: if ownsList()
+        && request.resource.data.diff(resource.data).affectedKeys().hasOnly(['contents'])
+        && request.resource.data.contents is string && request.resource.data.contents.size() <= 500000;
+    }
+    match /sharedJournalLists/{id} {
+      allow get, list: if member();
+      allow create: if member() && id.matches('addition-[a-f0-9]{64}')
+        && request.resource.data.keys().hasOnly(['kind','authorId','contents'])
+        && request.resource.data.kind == 'addition' && request.resource.data.authorId == profileId()
+        && request.resource.data.contents is string && request.resource.data.contents.size() <= 20000;
     }
     match /labMembers/{uid} {
       allow get: if member();

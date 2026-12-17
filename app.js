@@ -1,5 +1,6 @@
+import {createJournalDirectory} from './journal-directory.js?v=26.12.17-3';
 import { all, put, remove, saveMergedEvent, isBinned, changePersonalBin, applyPersonalBackup, erasePersonalRecords, validDate } from './db.js?v=26.12.02-7';
-import { eventSourceUrl, requestGeminiEventDraft, requestGeminiLinkDraft, verifiedScanAdmin } from './image-event-scan.js?v=26.12.01-1';
+import { eventSourceUrl, requestGeminiEventDraft, requestGeminiLinkDraft, verifiedScanAdmin } from './image-event-scan.js?v=26.12.17-3';
 import { combineEventDetails, mergeDeadlineRows, deadlineKey, mergePersonalEvents, omitMergedCopies } from './event-merge.js?v=26.12.16-8';
 import { moveDate, openDeadline, submissionDeadline, hasUpcomingDeadline, matchesMemberStage, resolveReminder, syncSummary, sharedCopyFingerprint } from './workflow-tools.js?v=26.12.16-9';
 const $=s=>document.querySelector(s),view=$('#view'),today=new Date();today.setHours(0,0,0,0);let events=[],submissions=[],route='lab',month=new Date(today.getFullYear(),today.getMonth(),1),search='',googleClientId=localStorage.getItem('academic-desk-google-client-id')||'',googleTokenClient,deadlineTypeFilter='',deadlineQuickFilter='all',autoDriveSync=localStorage.getItem('academic-desk-auto-drive-sync')==='true',syncTimer;
@@ -249,7 +250,7 @@ function renderNav() {
     return `<a href="#${key}" data-route="${key}" class="nav-link${current ? ' active' : ''}"${current ? ' aria-current="page"' : ''}>${label}</a>`;
   };
   $('#nav').innerHTML = NAV.filter(([key]) => (!['backup', 'settings'].includes(key) || labAdmin) &&
-    (key !== 'notifications' || events.length > 0) && (key !== 'journal-list' || privateJournalsForCurrentUser()))
+    (key !== 'notifications' || events.length > 0))
     .map(entry => entry[0] === 'events'
       ? `<details class="event-nav-group" ${expanded ? 'open' : ''}><summary>${link(entry)}</summary><div class="event-nav-categories" role="group" aria-label="Event categories">${EVENT_CATEGORIES.map(link).join('')}</div></details>`
       : link(entry)).join('');
@@ -4000,129 +4001,23 @@ privacyPage = () => {
 const renderWithSyncStatus=render;
 render=()=>{renderWithSyncStatus();refreshSyncIndicators();};
 
-let journalListSession;
-const journalDetailFields = [
-  ['publisher','Publisher'], ['indexing','Indexing'], ['impactFactor','Impact factor (Web of Science)'],
-  ['citeScore','CiteScore (Scopus)'], ['quartile','Scopus quartile'],
-  ['decisionTime','First decision to acceptance'], ['reviewTime','Review time'],
-  ['acceptanceRate','Acceptance rate'], ['apc','Article processing charge (APC)'],
-  ['topics','Research areas'], ['note','Workbook note'],
-];
-
-function privateJournalsForCurrentUser() {
-  return journalListSession && journalListSession.user === labUser && journalListSession.profileId === currentMemberId()
-    ? journalListSession.directory : null;
-}
-
-function clearPrivateJournalList() {
-  journalListSession?.controller.abort();
-  journalListSession = undefined;
-  const dialog = $('#journalDetails');
-  dialog?.close();
-  dialog?.remove();
-}
-
-function loadPrivateJournalList() {
-  const user = labUser;
-  const profileId = currentMemberId();
-  if (!navigator.onLine || !profileId || typeof user?.getIdToken !== 'function') return;
-  if (journalListSession?.user === user && journalListSession.profileId === profileId) return;
-  clearPrivateJournalList();
-  const session = {user, profileId, controller:new AbortController(), loading:true};
-  journalListSession = session;
-  // Fetch outside the shared Firestore cache so the directory stays in the signed-in session.
-  (async () => {
-    try {
-      const [{labFirebaseConfig}, token] = await Promise.all([import('./lab-config.js'), user.getIdToken()]);
-      const documentUrl = 'https://firestore.googleapis.com/v1/projects/' + encodeURIComponent(labFirebaseConfig.projectId) +
-        '/databases/(default)/documents/privateJournalLists/' + encodeURIComponent(profileId);
-      const response = await fetch(documentUrl, {
-        cache:'no-store', signal:session.controller.signal, headers:{Authorization:'Bearer ' + token},
-      });
-      if ([403,404].includes(response.status)) return;
-      if (!response.ok) throw Error('Could not load Journal List.');
-      const snapshot = await response.json();
-      const directory = JSON.parse(snapshot.fields?.contents?.stringValue || 'null');
-      if (snapshot.fields?.ownerUid?.stringValue === user.uid && directory?.schemaVersion === 1 && Array.isArray(directory.journals)) {
-        session.directory = directory;
-      }
-    } catch (error) {
-      if (error.name !== 'AbortError') session.failed = true;
-    } finally {
-      if (journalListSession !== session || labUser !== user || currentMemberId() !== profileId) return;
-      session.loading = false;
-      if (session.directory) renderNav();
-      if (route === 'journal-list') preserveUiFocus(view,renderJournalDirectory);
-    }
-  })();
-}
-
-function showJournalDetails(journal, trigger) {
-  const dialog = document.createElement('dialog');
-  dialog.id = 'journalDetails';
-  dialog.setAttribute('aria-labelledby','journalDetailsTitle');
-  const url = webLink(journal.url);
-  dialog.innerHTML = `<div class="modal"><div class="modal-head"><h2 id="journalDetailsTitle">${esc(journal.name)}</h2>
-    <button type="button" class="icon" aria-label="Close journal details">×</button></div>
-    <dl class="journal-detail-grid">${journalDetailFields.map(([key,label]) =>
-      `<div><dt>${esc(label)}</dt><dd>${esc(journal[key] || 'Not recorded')}</dd></div>`).join('')}</dl>
-    ${url ? `<p class="modal-footer"><a class="primary" href="${esc(url)}" target="_blank" rel="noopener noreferrer">Open journal website</a></p>` : ''}</div>`;
-  dialog.querySelector('button').onclick = () => dialog.close();
-  dialog.addEventListener('close',() => {dialog.remove();trigger.focus();},{once:true});
-  document.body.append(dialog);
-  dialog.showModal();
-}
-
-function renderJournalDirectory() {
-  const directory = privateJournalsForCurrentUser();
-  if (!directory) {
-    const loading = journalListSession?.loading;
-    const failed = journalListSession?.failed;
-    const message = loading ? 'Loading your private Journal List…' : !navigator.onLine
-      ? 'Connect to the internet to open your private Journal List.' : failed
-      ? 'Journal List could not load.' : 'This account has no Journal List.';
-    view.innerHTML = `<section class="panel journal-directory"><p role="status">${message}</p>
-      ${failed ? '<button type="button" class="secondary" id="retryJournalList">Retry</button>' : ''}</section>`;
-    $('#retryJournalList')?.addEventListener('click',() => {clearPrivateJournalList();loadPrivateJournalList();renderJournalDirectory();});
-    return;
-  }
-  const filters = {query:$('#journalSearch')?.value || '', index:$('#journalIndex')?.value || '', quartile:$('#journalQuartile')?.value || ''};
-  const journals = [...directory.journals].sort((a,b) => a.name.localeCompare(b.name));
-  const indexedBy = journal => (journal.indexing || '').split(',').map(value => value.trim()).filter(Boolean);
-  const indexes = [...new Set(journals.flatMap(indexedBy))].sort();
-  const quartiles = [...new Set(journals.map(journal => journal.quartile).filter(Boolean))].sort();
-  const options = (values,selected) => values.map(value => `<option${value===selected?' selected':''}>${esc(value)}</option>`).join('');
-  view.innerHTML = `<section class="panel journal-directory" aria-labelledby="journalListTitle">
-    <header class="section-head"><div><h2 id="journalListTitle">${workspaceHeading('type-special','Your journal shortlist')}</h2>
-    <p class="muted">Figures and notes from the workbook’s Journal List sheet.</p></div><span class="workspace-count" id="journalCount" role="status"></span></header>
-    <div class="journal-filters"><label>Search journals<input type="search" id="journalSearch" placeholder="Name, publisher or research area" value="${esc(filters.query)}"></label>
-    <label>Indexing<select id="journalIndex"><option value="">All indexes</option>${options(indexes,filters.index)}</select></label>
-    <label>Quartile<select id="journalQuartile"><option value="">All quartiles</option>${options(quartiles,filters.quartile)}</select></label></div>
-    <ul class="journal-results" id="journalResults"></ul><p class="empty" id="journalEmpty" hidden>No journals match these filters.</p></section>`;
-  const draw = () => {
-    const search = $('#journalSearch').value.trim().toLowerCase();
-    const index = $('#journalIndex').value;
-    const quartile = $('#journalQuartile').value;
-    const matches = journals.filter(journal => (!index || indexedBy(journal).includes(index)) &&
-      (!quartile || journal.quartile === quartile) && Object.values(journal).join(' ').toLowerCase().includes(search));
-    $('#journalCount').textContent = matches.length === journals.length ? itemCount(journals.length,'journal') : `${matches.length} of ${journals.length} journals`;
-    $('#journalResults').innerHTML = matches.map((journal,i) => `<li class="journal-result"><div><button type="button" class="research-title-button" data-private-journal="${i}">${esc(journal.name)}</button>
-      ${journal.publisher ? `<p class="muted">${esc(journal.publisher)}</p>` : ''}</div><div class="journal-tags">${[journal.indexing,journal.quartile].filter(Boolean).map(value => `<span class="event-type-label">${esc(value)}</span>`).join('')}</div></li>`).join('');
-    $('#journalEmpty').hidden = Boolean(matches.length);
-    view.querySelectorAll('[data-private-journal]').forEach(button => button.onclick = () => showJournalDetails(matches[Number(button.dataset.privateJournal)],button));
-  };
-  $('#journalSearch').oninput = draw;
-  $('#journalIndex').onchange = draw;
-  $('#journalQuartile').onchange = draw;
-  draw();
-}
+const journalDirectory = createJournalDirectory({
+  view, esc, webLink, isOpen:() => route === 'journal-list',
+  identity:() => typeof hasAppAccess === 'function' && hasAppAccess() ? {user:labUser, profileId:currentMemberId()} : null,
+  getKey:async interactive => {
+    const uid = interactive ? await scanMember() : labUser?.uid;
+    if (!uid || typeof hasAppAccess !== 'function' || !hasAppAccess() || labUser.uid !== uid) return '';
+    return localStorage.getItem(memberKeyStorage(uid)) || (interactive ? enterGeminiKey(uid) : '');
+  },
+});
+function renderJournalDirectory() {journalDirectory.render();}
 
 // BEGIN VERIFIED ACCESS GATE
 // This gate is always included in the deployed app. Offline access uses the
 // persisted Google session and previously cached roster, never a local flag.
 let authorizedGoogleUid='',appAccessCheck=null,appAccessError='',appAccessEpoch=0;
 function hasAppAccess(){return Boolean(authorizedGoogleUid&&labUser?.uid===authorizedGoogleUid&&labUser.emailVerified&&!labUser.isAnonymous&&labUser.providerData?.some(provider=>provider.providerId==='google.com'));}
-function lockAppAccess(){clearPrivateJournalList();authorizedGoogleUid='';appAccessEpoch++;appAccessCheck=null;document.body.classList.add('access-locked');}
+function lockAppAccess(){journalDirectory.clear();authorizedGoogleUid='';appAccessEpoch++;appAccessCheck=null;document.body.classList.add('access-locked');}
 function paintAccessGate(){
   document.body.classList.add('access-locked');
   $('#pageTitle').textContent='Sign in to TROG Desk';
@@ -4174,7 +4069,7 @@ render=()=>{
     if(!appAccessError&&!appAccessCheck)verifyAppAccess();
     return;
   }
-  document.body.classList.remove('access-locked');loadPrivateJournalList();renderApprovedWorkspace();
+  document.body.classList.remove('access-locked');journalDirectory.start();renderApprovedWorkspace();
 };
 document.body.classList.add('access-locked');
 document.addEventListener('click',event=>{

@@ -1,0 +1,428 @@
+import {labFirebaseConfig} from './lab-config.js';
+import {requestGeminiJournalDraft, requestGeminiJournalCalls} from './image-event-scan.js?v=26.12.17-3';
+
+const fields = [
+  ['name','Journal name'], ['publisher','Publisher'], ['indexing','Indexing'],
+  ['quartile','Scopus quartile'], ['wosQuartile','Web of Science quartile'],
+  ['impactFactor','Journal Impact Factor'], ['citeScore','CiteScore'],
+  ['decisionTime','First decision / acceptance time'], ['reviewTime','Review time'],
+  ['publicationTime','Publication time'], ['acceptanceRate','Acceptance rate'],
+  ['apc','Article processing charge'], ['topics','Research areas'], ['note','Notes'],
+];
+const metrics = fields.slice(3,7);
+const baseUrl = 'https://firestore.googleapis.com/v1/projects/' +
+  encodeURIComponent(labFirebaseConfig.projectId) + '/databases/(default)/documents';
+const interval = 24 * 60 * 60 * 1000;
+const canonical = value => value.normalize('NFKC').toLowerCase().match(/[\p{L}\p{N}]+/gu)?.join(' ') || '';
+const ahci = /\bA\s*&?\s*HCI\b|Arts\s*(?:&|and)\s*Humanities\s*Citation\s*Index/gi;
+const indexes = value => String(value || '').split(/[,;|/]/).map(field => field.trim()).filter(Boolean);
+const cleanIndexes = value => indexes(String(value||'').replace(ahci,'').replace(/\(\s*\)/g,'')).join(', ');
+const fieldValue = (value,field) => field === 'indexing' ? cleanIndexes(value) : value;
+const documentContents = snapshot => {
+  const directory = JSON.parse(snapshot.fields?.contents?.stringValue || 'null');
+  return directory?.schemaVersion === 1 && Array.isArray(directory.journals)
+    ? directory.journals.filter(journal => typeof journal?.name === 'string').map(journal => ({
+      ...journal, indexing:cleanIndexes(journal.indexing),
+    })) : [];
+};
+const wrap = stringValue => ({stringValue});
+const today = () => new Date(Date.now()-new Date().getTimezoneOffset()*60000).toISOString().slice(0,10);
+function noticeId(call) {
+  const url = new URL(call.url);
+  for (const key of [...url.searchParams.keys()]) if (key.startsWith('utm_')) url.searchParams.delete(key);
+  url.searchParams.sort();
+  return JSON.stringify([canonical(call.journal), url.hostname.replace(/^www\./,''), url.pathname.replace(/\/$/,''), url.search, canonical(call.title)]);
+}
+
+export function createJournalDirectory({view,isOpen,identity,getKey,esc,webLink}) {
+  let session;
+  const current = state => session === state && identity()?.user?.uid === state.user.uid;
+  const link = value => webLink(typeof value === 'string' ? value : '');
+  const $ = id => view.querySelector('#'+id);
+  const storageKey = state => 'trog-journal-watch:' + state.user.uid;
+  const notifyStatus = state => {
+    if (!current(state)) return;
+    if ($('cfpStatus')) $('cfpStatus').textContent = state.status || '';
+    if ($('cfpCheck')) $('cfpCheck').disabled = state.checking || !navigator.onLine || state.loading;
+    if ($('cfpRead')) {
+      const unread = activeCalls(state).filter(call => !call.read).length;
+      $('cfpRead').textContent = unread ? `Journal calls (${unread} new)` : 'Journal calls';
+    }
+  };
+  const refresh = state => {if (current(state) && isOpen()) render(state);};
+  function saveWatch(state) {
+    try {localStorage.setItem(storageKey(state),JSON.stringify(state.watch));} catch {}
+  }
+  function activeCalls(state) {
+    return Object.values(state.watch.calls).filter(call => !call.deadline || call.deadline >= today())
+      .sort((a,b) => (a.deadline || '9999').localeCompare(b.deadline || '9999') || a.title.localeCompare(b.title));
+  }
+  function clear() {
+    session?.controller.abort();
+    clearInterval(session?.timer);
+    session = undefined;
+    for (const dialog of document.querySelectorAll('dialog[data-journal]')) dialog.remove();
+  }
+  function start() {
+    const person = identity();
+    if (!person?.profileId || !person.user?.getIdToken) return;
+    if (session?.user.uid !== person.user.uid || session.profileId !== person.profileId) {
+      clear();
+      session = {...person, controller:new AbortController(), tabs:[], selected:'', filters:{}, status:''};
+      try {session.watch = JSON.parse(localStorage.getItem(storageKey(session)) || 'null');} catch {}
+      session.watch ||= {};
+      session.watch.calls ||= {};
+      session.watch.urls ||= {};
+      session.watch.attempted ||= {};
+      const state = session;
+      session.timer = setInterval(() => automaticCheck(state),60_000);
+    }
+    if (navigator.onLine && (isOpen() || session.watch.auto)) load(session);
+    return session;
+  }
+  async function request(state,path='',options={}) {
+    const token = await state.user.getIdToken();
+    const response = await fetch(baseUrl+path,{...options,cache:'no-store',signal:state.controller.signal,
+      headers:{Authorization:'Bearer '+token,...(options.body?{'Content-Type':'application/json'}:{})}});
+    return response;
+  }
+  async function load(state,force=false) {
+    if (!current(state) || state.loading || (!force && state.loaded) || !navigator.onLine) return;
+    state.loading = true;
+    state.failed = false;
+    try {
+      const privateRequest = request(state,'/privateJournalLists/'+encodeURIComponent(state.profileId));
+      const sharedRequest = (async () => {
+        const documents = [];
+        let pageToken = '';
+        do {
+          const query = new URLSearchParams({pageSize:'100'});
+          if (pageToken) query.set('pageToken',pageToken);
+          const response = await request(state,'/sharedJournalLists?'+query);
+          if (!response.ok) throw Error('Shared journal lists could not load.');
+          const page = await response.json();
+          documents.push(...(page.documents || []));
+          pageToken = page.nextPageToken;
+        } while (pageToken);
+        return documents;
+      })();
+      const [personal,shared] = await Promise.allSettled([privateRequest,sharedRequest]);
+      if (!current(state)) return;
+      const tabs = [];
+      if (shared.status === 'fulfilled') {
+        const additions = [];
+        for (const snapshot of shared.value) {
+          const id = snapshot.name.split('/').pop();
+          const journals = documentContents(snapshot);
+          if (snapshot.fields?.kind?.stringValue === 'workbook') {
+            tabs.push({id,label:snapshot.fields.label?.stringValue || 'Lab list',journals});
+          } else if(snapshot.fields?.kind?.stringValue === 'addition') additions.push(...journals);
+        }
+        tabs.sort((a,b) => a.label.localeCompare(b.label));
+        tabs.push({id:'additions',label:'Lab additions',journals:additions});
+      }
+      if (personal.status === 'fulfilled' && personal.value.ok) {
+        const snapshot = await personal.value.json();
+        if (snapshot.fields?.ownerUid?.stringValue === state.user.uid) {
+          tabs.push({id:'private',label:'My private list',journals:documentContents(snapshot),snapshot});
+        }
+      }
+      if (!current(state)) return;
+      state.tabs = tabs;
+      state.loaded = true;
+      state.failed = shared.status === 'rejected' || personal.status === 'rejected' ||
+        ![200,403,404].includes(personal.value?.status);
+      if (!tabs.some(tab => tab.id === state.selected)) state.selected = tabs.some(tab => tab.id === 'private') ? 'private' : tabs[0]?.id;
+    } catch {
+      state.failed = true;
+    } finally {
+      state.loading = false;
+      refresh(state);
+      if (state.loaded) automaticCheck(state);
+    }
+  }
+  function dialog(title, body, trigger) {
+    const element = document.createElement('dialog');
+    element.dataset.journal = '';
+    element.setAttribute('aria-label',title);
+    element.innerHTML = `<div class="modal"><div class="modal-head"><h2>${esc(title)}</h2><button type="button" class="icon" aria-label="Close">×</button></div>${body}</div>`;
+    element.querySelector('button').onclick = () => element.close();
+    element.onclick = ({target}) => {if (target === element) element.close();};
+    element.addEventListener('close',() => {element.remove();trigger?.focus();},{once:true});
+    document.body.append(element);
+    element.showModal();
+    return element;
+  }
+  const external = (url,label) => link(url) ? `<a href="${esc(link(url))}" target="_blank" rel="noopener noreferrer">${esc(label)}</a>` : '';
+  function detail(state,journal,trigger) {
+    const id = canonical(journal.name);
+    const site = state.watch.urls[id] || journal.url || journal.homepage || '';
+    const element = dialog(journal.name,`<dl class="journal-detail-grid">${fields.slice(1).map(([field,label]) => {
+      const source = journal.sources?.[field];
+      const provenance = [source?.year,source?.category].filter(Boolean).join(' · ');
+      return `<div><dt>${label}</dt><dd>${esc(journal[field] || 'Not recorded')}${provenance ? ' · '+esc(provenance) : ''} ${external(source?.url,'Source')}</dd></div>`;
+    }).join('')}</dl>${journal.review ? `<p class="journal-review">${esc(journal.review)}</p>` : ''}
+      ${site ? `<p>${external(site,'Open journal website')}</p>` : ''}
+      <form class="journal-site-form"><label>Official website for CFP checks<input name="website" type="url" value="${esc(site)}"></label>
+      <button class="secondary" type="submit">Save checking link</button><p role="status"></p></form>`,trigger);
+    element.querySelector('form').onsubmit = event => {
+      event.preventDefault();
+      if (!current(state)) return;
+      const value = event.currentTarget.website.value.trim();
+      if (value && !link(value)) {element.querySelector('[role=status]').textContent = 'Use an HTTP or HTTPS address.';return;}
+      if (value) state.watch.urls[id] = link(value);
+      else delete state.watch.urls[id];
+      delete state.watch.attempted[id];
+      saveWatch(state);
+      element.querySelector('[role=status]').textContent = 'Checking link saved on this device.';
+    };
+  }
+  async function saveJournal(state,journal,destination) {
+    if (!current(state) || !navigator.onLine) throw Error('Connect to the internet and sign in to save.');
+    const same = row => canonical(row.name) === canonical(journal.name);
+    const personal = state.tabs.find(tab => tab.id === 'private');
+    if (destination === 'private') {
+      if (!personal) throw Error('The private list could not be opened.');
+      if (personal.journals.some(same)) throw Error('This journal is already in your private list.');
+      const contents = JSON.stringify({schemaVersion:1,sheet:'Journal List',journals:[...personal.journals,journal]});
+      const query = new URLSearchParams({'updateMask.fieldPaths':'contents','currentDocument.updateTime':personal.snapshot.updateTime});
+      const response = await request(state,'/privateJournalLists/'+encodeURIComponent(state.profileId)+'?'+query,
+        {method:'PATCH',body:JSON.stringify({fields:{contents:wrap(contents)}})});
+      if (!response.ok) {
+        if ([400,409,412].includes(response.status)) {
+          await load(state,true);
+          throw Error('Your list changed. Review and try saving again.');
+        }
+        throw Error('Could not save your private journal.');
+      }
+      personal.snapshot = await response.json();
+      personal.journals.push(journal);
+    } else {
+      if (state.tabs.some(tab => tab.id !== 'private' && tab.journals.some(same))) throw Error('This journal is already on a shared list.');
+      const sha = await crypto.subtle.digest('SHA-256',new TextEncoder().encode(canonical(journal.name)));
+      const id = 'addition-'+Array.from(new Uint8Array(sha),byte=>byte.toString(16).padStart(2,'0')).join('');
+      const contents = JSON.stringify({schemaVersion:1,journals:[journal]});
+      const response = await request(state,'/sharedJournalLists?documentId='+id,{method:'POST',body:JSON.stringify({fields:{
+        kind:wrap('addition'),authorId:wrap(state.profileId),contents:wrap(contents),
+      }})});
+      if (response.status === 409) throw Error('This journal has already been added to the lab list.');
+      if (!response.ok) throw Error('Could not save this journal to the lab list.');
+      await load(state,true);
+    }
+    if (!current(state)) return;
+    state.selected = destination;
+    state.filters = {};
+    state.status = destination === 'private' ? 'Saved to your private list.' : 'Saved to Lab additions.';
+    refresh(state);
+  }
+  function importer(state,trigger) {
+    const privateOption = state.tabs.some(tab=>tab.id==='private');
+    const element = dialog('Add journal from website',`<div class="journal-import">
+      <form id="journalReadWebsite"><label>Official journal website<input name="url" type="url" required placeholder="https://"></label>
+      <label>Additional public metrics page (optional)<input name="extra" type="url" placeholder="https://"></label>
+      <button class="primary" type="submit">Read website</button></form>
+      <p class="muted" role="status">Review the suggested details before saving. You can also enter them yourself.</p>
+      <form id="journalReview"><div class="journal-detail-grid">${fields.map(([key,label]) =>
+        `<div><label>${label}<input name="${key}" maxlength="${key==='topics'?1200:300}" ${key==='name'?'required':''}></label><small data-source="${key}"></small></div>`).join('')}</div>
+      <div class="modal-footer"><label>Save to <select name="destination">
+      ${privateOption?`<option value="private" ${state.selected==='private'?'selected':''}>My private list</option>`:''}
+      <option value="additions" ${state.selected!=='private'?'selected':''}>Lab additions (visible to lab members)</option></select></label>
+      <button class="primary" type="submit">Save journal</button></div></form></div>`,trigger);
+    const read = element.querySelector('#journalReadWebsite');
+    const review = element.querySelector('#journalReview');
+    const status = element.querySelector('[role=status]');
+    const controller = new AbortController();
+    const signal = AbortSignal.any([state.controller.signal,controller.signal]);
+    element.addEventListener('close',()=>controller.abort(),{once:true});
+    let draft = {};
+    read.onsubmit = async event => {
+      event.preventDefault();
+      const submit = read.querySelector('button');
+      submit.disabled = true;
+      review.querySelector('button').disabled = true;
+      status.textContent = 'Reading journal website…';
+      try {
+        const key = await getKey(true);
+        if (!key) throw Error('A Gemini key is required to read websites. You can enter the fields below.');
+        draft = await requestGeminiJournalDraft(read.url.value,key,read.extra.value,signal);
+        for (const [field] of fields) {
+          const value = fieldValue(draft[field],field);
+          if (value) review.elements[field].value = value;
+          const source = draft.sources?.[field];
+          const year = source?.year ? ` · ${esc(source.year)}` : '';
+          element.querySelector(`[data-source="${field}"]`).innerHTML = value ? external(source?.url,'Source')+year : '';
+        }
+        status.textContent = 'Review the extracted fields. Check any missing or uncertain values before saving.';
+      } catch(error) {
+        if (!signal.aborted) status.textContent = error.message;
+      } finally {
+        submit.disabled = false;
+        review.querySelector('button').disabled = false;
+      }
+    };
+    review.onsubmit = async event => {
+      event.preventDefault();
+      const submit = review.querySelector('button');
+      submit.disabled = true;
+      try {
+        const journal = Object.fromEntries(fields.map(([key])=>[key,fieldValue(review.elements[key].value.trim(),key)]).filter(([,value])=>value));
+        if (!canonical(journal.name || '')) throw Error('Enter a journal name.');
+        const website = read.url.value.trim();
+        if (website && !link(website)) throw Error('Use an HTTP or HTTPS journal website.');
+        if (website) journal.url = link(website);
+        if (journal.url === link(draft.url)) journal.sources = Object.fromEntries(Object.entries(draft.sources || {})
+          .filter(([field])=>journal[field] && journal[field] === fieldValue(draft[field],field)));
+        await saveJournal(state,journal,review.destination.value);
+        element.close();
+      } catch(error) {
+        if (!signal.aborted) status.textContent = error.message;
+      } finally {submit.disabled = false;}
+    };
+  }
+  function targets(state) {
+    const matches = new Map();
+    for (const tab of state.tabs) for (const journal of tab.journals) {
+      const id = canonical(journal.name);
+      const url = link(state.watch.urls[id] || journal.url || journal.homepage);
+      if (id && (!matches.has(id) || (url && !matches.get(id).url))) matches.set(id,{id,name:journal.name,url});
+    }
+    return [...matches.values()];
+  }
+  function callsDialog(state,trigger,newOnly=false) {
+    const calls = activeCalls(state).filter(call => !newOnly || !call.read);
+    const element = dialog(newOnly?'New journal calls for papers':'Journal calls for papers',
+      calls.length ? `<ul class="journal-calls">${calls.map(call=>`<li><strong>${external(call.url,call.title)}</strong>
+      <p>${esc(call.journal)} · ${call.deadline ? 'Due '+esc(call.deadline) : 'Open · date unspecified'}</p></li>`).join('')}</ul>
+      <button class="secondary" type="button" data-cfp-read>Mark these as read</button>` :
+      '<p class="muted">No active calls have been found. Check the journal websites to look for open calls.</p>',trigger);
+    const mark = element.querySelector('[data-cfp-read]');
+    if (mark) mark.onclick = () => {
+      if (!current(state)) return;
+      calls.forEach(call=>{call.read=true;});
+      saveWatch(state);
+      notifyStatus(state);
+      element.close();
+    };
+  }
+  async function automaticCheck(state) {
+    if (!current(state) || !state.watch.auto || !navigator.onLine || document.hidden) return;
+    if (!state.loaded) {await load(state);return;}
+    if (Date.now() < (state.watch.retryAfter || 0)) return;
+    await check(state,false);
+  }
+  async function check(state,manual) {
+    if (!current(state) || state.loading || state.checking || !navigator.onLine) return;
+    const all = targets(state);
+    const pending = all.filter(target=>target.url && (manual || Date.now()-(state.watch.attempted[target.id] || 0)>=interval));
+    if (!pending.length && !manual) return;
+    state.checking = true;
+    notifyStatus(state);
+    let checked = 0, processed = 0, discovered = 0;
+    const missing = all.filter(target=>!target.url).length;
+    const summary = () => `${checked} of ${pending.length} sites checked. ${discovered} new ${discovered===1?'call':'calls'}.` +
+      (processed > checked ? ` ${processed-checked} could not be confirmed.` : '') + (missing ? ` ${missing} need an official link.` : '');
+    try {
+      if (!pending.length) {state.status = summary();return;}
+      const key = await getKey(manual);
+      if (!key) {state.status = 'Add a Gemini key to check journal websites.';return;}
+      for (let start=0; start<pending.length; start+=4) {
+        if (!current(state)) return;
+        state.status = `Checking journal websites · ${processed} of ${pending.length} processed…`;
+        notifyStatus(state);
+        const batch = pending.slice(start,start+4);
+        const results = await requestGeminiJournalCalls(batch,key,today(),state.controller.signal);
+        if (!current(state)) return;
+        for (const [index,result] of results.entries()) {
+          const target = batch[index];
+          state.watch.attempted[target.id] = Date.now();
+          if (result.checked) checked++;
+          processed++;
+          for (const call of result.calls) {
+            const id = noticeId(call);
+            const previous = state.watch.calls[id];
+            if (!previous) discovered++;
+            state.watch.calls[id] = {...call,read:Boolean(previous?.read)};
+          }
+        }
+        saveWatch(state);
+        notifyStatus(state);
+      }
+      state.status = summary();
+    } catch(error) {
+      if (!current(state)) return;
+      state.watch.retryAfter = Date.now()+60*60*1000;
+      saveWatch(state);
+      state.status = `${summary()} ${error.message}`;
+    } finally {
+      state.checking = false;
+      notifyStatus(state);
+      if (discovered && current(state) && !document.querySelector('dialog[open]')) {
+        callsDialog(state,$('cfpRead'),true);
+      }
+    }
+  }
+  function render(state=start()) {
+    if (!state || !current(state)) return;
+    const tab = state.tabs.find(tab=>tab.id===state.selected);
+    const journals = [...(tab?.journals || [])].sort((a,b)=>a.name.localeCompare(b.name));
+    const options = (values,selected) => values.map(value=>`<option ${value===selected?'selected':''}>${esc(value)}</option>`).join('');
+    const names = [...new Set(journals.flatMap(journal=>indexes(journal.indexing)))].sort();
+    view.innerHTML = `<section class="panel journal-directory" aria-labelledby="journalListTitle">
+      <header class="section-head"><div><h2 id="journalListTitle">Journal List</h2>
+      <p class="muted">Journal shortlists and calls for papers</p></div>
+      <button type="button" class="primary" id="journalAdd" ${!navigator.onLine||!state.loaded?'disabled':''}>Add from website</button></header>
+      <div class="journal-watch"><div class="row-actions"><button class="secondary" type="button" id="cfpCheck">Check for calls</button>
+      <button class="secondary" type="button" id="cfpRead">Journal calls</button></div>
+      <label><input type="checkbox" id="cfpAuto" ${state.watch.auto?'checked':''}> Check daily while the app is open and online</label>
+      <p class="muted">Checks use your Gemini API key and quota. Alerts appear here on this device.</p>
+      <p class="muted" role="status" id="cfpStatus"></p></div>
+      ${state.loading&&!state.loaded?'<p role="status">Loading journal lists…</p>':''}
+      ${!navigator.onLine&&!state.loaded?'<p>Connect to the internet to open Journal List.</p>':''}
+      ${state.failed?'<p>Some lists could not load. <button class="secondary" type="button" id="journalRetry">Retry</button></p>':''}
+      <div class="row-actions journal-tabs" role="group" aria-label="Journal shortlists">${state.tabs.map(tab=>
+        `<button type="button" class="secondary" data-journal-tab="${esc(tab.id)}" aria-pressed="${tab.id===state.selected}">${esc(tab.label)} (${tab.journals.length})</button>`).join('')}</div>
+      ${tab?`<div class="journal-filters"><label>Search journals<input id="journalSearch" type="search" value="${esc(state.filters.query||'')}" placeholder="Name, publisher or research area"></label>
+      <label>Indexing<select id="journalIndex"><option value="">All indexes</option>${options(names,state.filters.index)}</select></label>
+      <label>Quartile<select id="journalQuartile"><option value="">All quartiles</option>${options(['Q1','Q2','Q3','Q4'],state.filters.quartile)}</select></label></div>
+      <p class="muted" id="journalCount" role="status"></p><ul class="journal-results" id="journalResults"></ul>`:''}</section>`;
+    notifyStatus(state);
+    $('journalRetry')?.addEventListener('click',()=>load(state,true));
+    $('journalAdd').onclick = () => importer(state,$('journalAdd'));
+    $('cfpCheck').onclick = () => check(state,true);
+    $('cfpRead').onclick = () => callsDialog(state,$('cfpRead'));
+    $('cfpAuto').onchange = event => {
+      state.watch.auto = event.target.checked;
+      saveWatch(state);
+      if (state.watch.auto) automaticCheck(state);
+    };
+    for (const button of view.querySelectorAll('[data-journal-tab]')) button.onclick = () => {
+      const id = button.dataset.journalTab;
+      state.selected=id;
+      state.filters={};
+      render(state);
+      [...view.querySelectorAll('[data-journal-tab]')].find(button=>button.dataset.journalTab===id)?.focus();
+    };
+    if (!tab) return;
+    const draw = () => {
+      const query = $('journalSearch').value.trim().toLowerCase(), index = $('journalIndex').value, quartile = $('journalQuartile').value;
+      state.filters = {query,index,quartile};
+      const matches = journals.filter(journal => (!index||indexes(journal.indexing).includes(index)) &&
+        (!quartile||[journal.quartile,journal.wosQuartile].includes(quartile)) &&
+        [journal.name,journal.publisher,journal.topics].some(value=>String(value||'').toLowerCase().includes(query)));
+      $('journalCount').textContent = `${matches.length} of ${journals.length} journals`;
+      $('journalResults').innerHTML = matches.map((journal,i)=>`<li class="journal-result"><div>
+        <button type="button" class="research-title-button" data-journal-row="${i}">${esc(journal.name)}</button>
+        ${journal.publisher?`<p class="muted">${esc(journal.publisher)}</p>`:''}
+        <div class="journal-tags">${indexes(journal.indexing).map(value=>`<span class="event-type-label">${esc(value)}</span>`).join('')}
+        ${journal.review?'<span class="journal-review">Indexing needs review</span>':''}</div></div>
+        <dl class="journal-metrics">${metrics.map(([field,label])=>`<div><dt>${label}</dt><dd>${esc(journal[field] || '–')}</dd></div>`).join('')}</dl></li>`).join('') ||
+        '<li class="empty">No journals match this view.</li>';
+      for (const button of view.querySelectorAll('[data-journal-row]')) button.onclick = ()=>detail(state,matches[Number(button.dataset.journalRow)],button);
+    };
+    $('journalSearch').oninput = $('journalIndex').onchange = $('journalQuartile').onchange = draw;
+    draw();
+  }
+  window.addEventListener('online',() => {const state = start();if (state) {refresh(state);automaticCheck(state);}});
+  window.addEventListener('offline',() => {if (session) refresh(session);});
+  return {start,render,clear};
+}

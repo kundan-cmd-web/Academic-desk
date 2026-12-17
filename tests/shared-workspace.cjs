@@ -9,8 +9,13 @@ module.exports = async function checkSharedWorkspace(browser,origin) {
   const failures = [];
   const journalDirectory={schemaVersion:1,sheet:'Journal List',journals:[
     {name:'Example Research Journal',publisher:'Test Press',indexing:'Scopus, SSCI',quartile:'Q1',impactFactor:'3.2',citeScore:'5.1',decisionTime:'14 days',reviewTime:'8 weeks',acceptanceRate:'5.40%',apc:'$3,800',topics:'Urban accessibility',note:'Special issue reference',url:'https://example.com/journal'},
-    {name:'Example Methods Journal',publisher:'Lab Press',indexing:'ESCI',quartile:'Q2',topics:'Research methods'},
+    {name:'Example Methods Journal',publisher:'Lab Press',indexing:'AHCI, ESCI',quartile:'Q2',topics:'Research methods'},
   ]};
+  const enc = stringValue => ({stringValue});
+  const sharedJournals = ['Akhil','Apoorva'].map(label=>({
+    name:'documents/sharedJournalLists/'+label.toLowerCase(),fields:{kind:enc('workbook'),label:enc(label),
+      contents:enc(JSON.stringify({schemaVersion:1,journals:[{name:label+' journal',indexing:'SSCI',review:'Conflicting workbook indexing.'}]}))},
+  }));
   const lookup = (collection,id) => id ? records[collection][id] || null : Object.entries(records[collection]);
   const app = 'export const initializeApp=()=>({});';
   const auth = `const withToken=user=>user&&Object.assign(user,{getIdToken:async()=>user.uid});
@@ -63,6 +68,33 @@ module.exports = async function checkSharedWorkspace(browser,origin) {
       });
       await ctx.route(/^https:\/\//,route=>{
         const request=route.request(), url=new URL(request.url());
+        const cors={'access-control-allow-origin':'*','access-control-allow-methods':'GET, POST, PATCH, OPTIONS',
+          'access-control-allow-headers':'authorization, content-type, x-goog-api-key'};
+        if(url.hostname==='generativelanguage.googleapis.com'){
+          const {input}=request.postDataJSON();
+          const forCalls=input.includes('Return one result per input id');
+          const targets=forCalls?JSON.parse(input.split('\n')[1]):[];
+          const source='https://example.com/journal';
+          const verified={retrieved_url:source,status:'success'};
+          const draft={name:{source,value:'Website Evidence Journal'},publisher:{source,value:'Evidence Press'},
+            impactFactor:{source,value:'3.2',year:'2025'},indexing:{source,value:'AHCI, SCIE'},
+            citeScore:{source:'https://unread.example/metrics',value:'8.4'}};
+          const results=targets.filter(journal=>journal.url===source).map(({id})=>({id,readUrl:source,calls:[
+            {title:'Planning Futures',url:'https://example.com/journal/cfp',evidenceUrl:source,deadline:'2199-12-31',openWithoutDate:false},
+            {title:'Expired',url:'https://example.com/journal/old',evidenceUrl:source,deadline:'2000-01-01',openWithoutDate:false},
+            {title:'Wrong publisher',url:'https://foreign.example/cfp',evidenceUrl:source,deadline:'2199-12-31',openWithoutDate:false},
+          ]}));
+          return route.fulfill({headers:cors,json:{steps:[{type:'url_context_result',result:[verified]},
+            {type:'model_output',content:[{type:'text',text:JSON.stringify(forCalls?{results}:draft)}]}]}});
+        }
+        if(url.hostname==='firestore.googleapis.com' && url.pathname.endsWith('/documents/sharedJournalLists')){
+          if(request.method()==='POST'){
+            const doc={name:'documents/sharedJournalLists/'+url.searchParams.get('documentId'),...request.postDataJSON()};
+            sharedJournals.push(doc);
+            return route.fulfill({headers:cors,json:doc});
+          }
+          return route.fulfill({headers:cors,json:{documents:sharedJournals}});
+        }
         if(url.hostname==='firestore.googleapis.com' && url.pathname.includes('/documents/privateJournalLists/')){
           const headers={'access-control-allow-origin':'*'};
           if(url.pathname.endsWith('/owner') && request.headers().authorization==='Bearer owner')
@@ -110,7 +142,9 @@ module.exports = async function checkSharedWorkspace(browser,origin) {
     }
     const [owner,member]=clients;
     await owner.locator('#nav a[href="#journal-list"]').click();
-    await owner.locator('#journalCount').getByText('2 journals',{exact:true}).waitFor();
+    await owner.locator('#journalCount').getByText('2 of 2 journals',{exact:true}).waitFor();
+    assert.equal(await owner.getByText('AHCI',{exact:true}).count(),0);
+    await owner.getByRole('button',{name:'Example Methods Journal',exact:true}).waitFor();
     for(const width of [320,1440]) for(const theme of ['light','dark']){
       await owner.setViewportSize({width,height:900});
       await owner.evaluate(theme=>{if(document.body.classList.contains('dark')!==(theme==='dark'))document.getElementById('themeToggle').click();},theme);
@@ -131,10 +165,43 @@ module.exports = async function checkSharedWorkspace(browser,origin) {
       await owner.locator('#journalQuartile').selectOption('');
     }
     await member.evaluate(()=>location.hash='journal-list');
-    await member.getByText('This account has no Journal List.',{exact:true}).waitFor();
-    assert.equal(await member.locator('#nav a[href="#journal-list"],#journalResults').count(),0);
+    await member.getByRole('button',{name:'Akhil (1)',exact:true}).waitFor();
+    await member.getByText('Indexing needs review',{exact:true}).waitFor();
+    await member.getByRole('button',{name:'Apoorva (1)',exact:true}).click();
+    await member.getByRole('button',{name:'Apoorva journal',exact:true}).waitFor();
+    assert.equal(await member.getByRole('button',{name:/My private list|Example Research Journal/}).count(),0);
+    await owner.evaluate(()=>localStorage.setItem('academic-desk-gemini-key:owner','mock-key'));
+    await owner.getByRole('button',{name:'Check for calls',exact:true}).click();
+    const cfp=owner.getByRole('dialog',{name:'New journal calls for papers'});
+    await cfp.getByRole('link',{name:'Planning Futures'}).waitFor();
+    assert.equal(await cfp.getByText(/Expired|Wrong publisher/).count(),0);
+    await cfp.getByRole('button',{name:'Mark these as read'}).click();
+    await owner.getByRole('button',{name:'Check for calls',exact:true}).click();
+    await owner.locator('#cfpStatus').getByText(/0 new calls/).waitFor();
+    assert.equal(await cfp.count(),0);
+    await owner.getByRole('button',{name:'Add from website',exact:true}).click();
+    const journalEditor=owner.getByRole('dialog',{name:'Add journal from website'});
+    await journalEditor.getByLabel('Official journal website').fill('https://example.com/journal');
+    await journalEditor.getByRole('button',{name:'Read website'}).click();
+    await journalEditor.getByText('Review the extracted fields.',{exact:false}).waitFor();
+    assert.equal(await journalEditor.getByLabel('Journal name').inputValue(),'Website Evidence Journal');
+    assert.equal(await journalEditor.getByLabel('Indexing',{exact:true}).inputValue(),'SCIE');
+    assert.equal(await journalEditor.getByLabel('CiteScore',{exact:true}).inputValue(),'');
+    await journalEditor.getByLabel('Save to').selectOption('additions');
+    await journalEditor.getByRole('button',{name:'Save journal',exact:true}).click();
+    await owner.getByRole('button',{name:'Website Evidence Journal',exact:true}).waitFor();
+    await member.evaluate(async()=>{
+      const {getAuth}=await import('https://www.gstatic.com/firebasejs/10.13.2/firebase-auth.js');
+      sessionStorage.setItem('test-google-session',JSON.stringify(getAuth().currentUser));
+    });
+    await member.reload();
+    await member.getByRole('button',{name:'Lab additions (1)',exact:true}).click();
+    await member.getByRole('button',{name:'Website Evidence Journal',exact:true}).waitFor();
+    await member.evaluate(()=>sessionStorage.removeItem('test-google-session'));
+    await owner.getByRole('button',{name:'My private list (2)',exact:true}).waitFor();
+    await owner.evaluate(()=>localStorage.removeItem('academic-desk-gemini-key:owner'));
     await Promise.all([owner,member].map(page=>page.locator('#nav a[href="#lab"]').click()));
-    console.log('PASS private Journal List navigation, search, filters, source details, mobile and desktop, and member isolation');
+    console.log('PASS shared and private Journal Lists, source review, CFP filtering and duplicate alerts, mobile and desktop, and member isolation');
     records.labMembers.member.phdProgress={rpecCommittee:[{role:'Supervisor',name:'Dr Harsimran Kaur',department:'Architecture'},{role:'Internal Member',name:'Dr Vishal Chettry',department:'Architecture'},{role:'External Member',name:'Dr Lakshay',department:'Mechanical Engineering'}],milestones:[
       {label:'Date of Registration',date:'2023-07-20',note:'Hidden source note'},
       {label:'RPEC 10',date:'2029-05-03'},
