@@ -7,12 +7,17 @@ module.exports = async function checkSharedWorkspace(browser,origin) {
   },labAnnouncements:{},labReminders:{},labUpdates:{}};
   const clients = [];
   const failures = [];
+  const journalDirectory={schemaVersion:1,sheet:'Journal List',journals:[
+    {name:'Example Research Journal',publisher:'Test Press',indexing:'Scopus, SSCI',quartile:'Q1',impactFactor:'3.2',citeScore:'5.1',decisionTime:'14 days',reviewTime:'8 weeks',acceptanceRate:'5.40%',apc:'$3,800',topics:'Urban accessibility',note:'Special issue reference',url:'https://example.com/journal'},
+    {name:'Example Methods Journal',publisher:'Lab Press',indexing:'ESCI',quartile:'Q2',topics:'Research methods'},
+  ]};
   const lookup = (collection,id) => id ? records[collection][id] || null : Object.entries(records[collection]);
   const app = 'export const initializeApp=()=>({});';
-  const auth = `const auth={currentUser:JSON.parse(sessionStorage.getItem('test-google-session')||'null'),authStateReady:async()=>{}};
+  const auth = `const withToken=user=>user&&Object.assign(user,{getIdToken:async()=>user.uid});
+    const auth={currentUser:withToken(JSON.parse(sessionStorage.getItem('test-google-session')||'null')),authStateReady:async()=>{}};
     const listeners=[];const changed=()=>listeners.forEach(callback=>callback(auth.currentUser));
     export const getAuth=()=>auth, onAuthStateChanged=(_,callback)=>{listeners.push(callback);queueMicrotask(()=>callback(auth.currentUser));return()=>{};}, GoogleAuthProvider=class {setCustomParameters(params){this.params=params;}};
-    export async function signInWithPopup(identity,provider){ if(provider.params.prompt!=="select_account")throw Error("Account picker missing"); auth.currentUser={uid:window.testUid==="member"?"new-google-uid":window.testUid,emailVerified:window.testAuthVariant!=='unverified',email:window.testUid+"@example.test",isAnonymous:window.testAuthVariant==='anonymous',providerData:[{providerId:window.testAuthVariant==='password'?'password':'google.com'}]};changed();return {user:auth.currentUser}; }
+    export async function signInWithPopup(identity,provider){ if(provider.params.prompt!=="select_account")throw Error("Account picker missing"); auth.currentUser=withToken({uid:window.testUid==="member"?"new-google-uid":window.testUid,emailVerified:window.testAuthVariant!=='unverified',email:window.testUid+"@example.test",isAnonymous:window.testAuthVariant==='anonymous',providerData:[{providerId:window.testAuthVariant==='password'?'password':'google.com'}]});changed();return {user:auth.currentUser}; }
     export const getAdditionalUserInfo=()=>({isNewUser:false}), reauthenticateWithPopup=async()=>{},deleteUser=async()=>{auth.currentUser=null;sessionStorage.removeItem('test-google-session');changed();};
     export async function signOut(){auth.currentUser=null;sessionStorage.removeItem('test-google-session');changed();}`;
   const firestore = `export const persistentLocalCache=()=>({}),persistentMultipleTabManager=()=>({}),initializeFirestore=()=>({});
@@ -57,6 +62,13 @@ module.exports = async function checkSharedWorkspace(browser,origin) {
         return {id};
       });
       await ctx.route(/^https:\/\//,route=>{
+        const request=route.request(), url=new URL(request.url());
+        if(url.hostname==='firestore.googleapis.com' && url.pathname.includes('/documents/privateJournalLists/')){
+          const headers={'access-control-allow-origin':'*'};
+          if(url.pathname.endsWith('/owner') && request.headers().authorization==='Bearer owner')
+            return route.fulfill({headers,json:{fields:{ownerUid:{stringValue:'owner'},contents:{stringValue:JSON.stringify(journalDirectory)}}}});
+          return route.fulfill({headers,status:403,body:'Private directory'});
+        }
         const type = /\/firebase-(app|auth|firestore)\.js$/.exec(route.request().url())?.[1];
         if(!type)return route.abort();
         return route.fulfill({contentType:'text/javascript',headers:{'access-control-allow-origin':'*'},body:{app,auth,firestore}[type]});
@@ -70,7 +82,7 @@ module.exports = async function checkSharedWorkspace(browser,origin) {
       if(uid==='outside'){
         await page.locator('#labSignInStatus').getByText(/outside the lab roster/).waitFor();
         assert.equal(await page.locator('#addLabEvent').count(),0);
-        for(const target of ['events','calendar','submissions','members','bin','settings','backup','privacy']){
+        for(const target of ['events','calendar','submissions','members','bin','settings','backup','privacy','journal-list']){
           await page.goto(origin+'/#'+target);await page.locator('#googleLabSignIn').waitFor();
           assert.equal(await page.locator('#eventRows,#eventForm:visible,#labMemberProfile,#personalBin').count(),0);
           assert.ok(await page.locator('#quickAdd').isHidden());
@@ -97,6 +109,32 @@ module.exports = async function checkSharedWorkspace(browser,origin) {
       }
     }
     const [owner,member]=clients;
+    await owner.locator('#nav a[href="#journal-list"]').click();
+    await owner.locator('#journalCount').getByText('2 journals',{exact:true}).waitFor();
+    for(const width of [320,1440]) for(const theme of ['light','dark']){
+      await owner.setViewportSize({width,height:900});
+      await owner.evaluate(theme=>{if(document.body.classList.contains('dark')!==(theme==='dark'))document.getElementById('themeToggle').click();},theme);
+      await owner.locator('#journalSearch').fill('accessibility');
+      await owner.locator('#journalCount').getByText('1 of 2 journals',{exact:true}).waitFor();
+      await owner.locator('#journalIndex').selectOption('Scopus');
+      await owner.locator('#journalQuartile').selectOption('Q1');
+      await owner.getByRole('button',{name:'Example Research Journal',exact:true}).click();
+      const detail=owner.getByRole('dialog',{name:'Example Research Journal'});
+      await detail.getByText('$3,800',{exact:true}).waitFor();
+      await detail.getByText('5.40%',{exact:true}).waitFor();
+      assert.equal(await detail.getByRole('link',{name:'Open journal website'}).getAttribute('href'),'https://example.com/journal');
+      assert.ok(await owner.evaluate(()=>document.documentElement.scrollWidth<=innerWidth+1));
+      assert.ok(await detail.evaluate(el=>el.scrollWidth<=el.clientWidth+1));
+      await owner.keyboard.press('Escape');
+      await owner.locator('#journalSearch').fill('');
+      await owner.locator('#journalIndex').selectOption('');
+      await owner.locator('#journalQuartile').selectOption('');
+    }
+    await member.evaluate(()=>location.hash='journal-list');
+    await member.getByText('This account has no Journal List.',{exact:true}).waitFor();
+    assert.equal(await member.locator('#nav a[href="#journal-list"],#journalResults').count(),0);
+    await Promise.all([owner,member].map(page=>page.locator('#nav a[href="#lab"]').click()));
+    console.log('PASS private Journal List navigation, search, filters, source details, mobile and desktop, and member isolation');
     records.labMembers.member.phdProgress={rpecCommittee:[{role:'Supervisor',name:'Dr Harsimran Kaur',department:'Architecture'},{role:'Internal Member',name:'Dr Vishal Chettry',department:'Architecture'},{role:'External Member',name:'Dr Lakshay',department:'Mechanical Engineering'}],milestones:[
       {label:'Date of Registration',date:'2023-07-20',note:'Hidden source note'},
       {label:'RPEC 10',date:'2029-05-03'},

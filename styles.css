@@ -703,6 +703,26 @@ body.dark { --trog-navy:#a7bfe4; --trog-green:#a2c098; --trog-terracotta:#e6a18b
 .workspace-heading-icon{display:grid;place-items:center;flex:none;width:28px;height:28px;border-radius:7px;background:var(--soft);color:var(--primary)}
 .workspace-heading-icon svg{width:18px;height:18px}
 .workspace-count{display:inline-flex;align-items:center;max-width:100%;border:1px solid var(--line);border-radius:999px;background:var(--soft);color:var(--text);padding:5px 10px;font-size:.8125rem;font-weight:650;font-variant-numeric:tabular-nums;overflow-wrap:anywhere}
+body:has(.journal-directory) #globalSearch{display:none}
+.journal-directory .section-head{gap:8px 16px;flex-wrap:wrap}
+.journal-directory .section-head .muted{margin-top:5px}
+.journal-filters{display:grid;grid-template-columns:minmax(0,2fr) minmax(0,1fr) minmax(0,1fr);gap:10px;margin-bottom:14px}
+.journal-filters input,.journal-filters select{min-height:44px;min-width:0}
+.journal-results{list-style:none;margin:0;padding:0;border-top:1px solid var(--line)}
+.journal-result{display:grid;grid-template-columns:minmax(0,1fr) auto;gap:6px 14px;align-items:center;padding:8px 4px;border-bottom:1px solid var(--line);overflow-wrap:anywhere}
+.journal-result .research-title-button{min-height:44px;color:var(--primary);text-align:left}
+.journal-result .research-title-button:hover{text-decoration:underline}
+.journal-tags{display:flex;gap:6px;flex-wrap:wrap;justify-content:flex-end}
+.journal-detail-grid{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:8px;margin:0;overflow-wrap:anywhere}
+.journal-detail-grid>div{padding:10px;border-radius:8px;background:var(--soft)}
+.journal-detail-grid dt{font-size:.75rem;font-weight:650;color:var(--muted)}
+.journal-detail-grid dd{margin:3px 0 0;white-space:pre-line}
+@media(max-width:560px){
+  .journal-filters{grid-template-columns:repeat(2,minmax(0,1fr))}
+  .journal-filters label:first-child{grid-column:1/-1}
+  .journal-result,.journal-detail-grid{grid-template-columns:minmax(0,1fr)}
+  .journal-tags{justify-content:flex-start}
+}
 .collection-overview{display:flex;align-items:center;justify-content:space-between;flex-wrap:wrap;gap:8px 16px;margin-bottom:12px}
 .collection-overview #eventOrderContext{overflow-wrap:anywhere;font-size:.8125rem;line-height:1.5}
 .collection-overview #eventCount{margin:0}

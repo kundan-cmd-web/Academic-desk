@@ -28,6 +28,9 @@ service cloud.firestore {
     match /labSettings/admin {
       allow read: if member();
     }
+    match /privateJournalLists/{uid} {
+      allow get: if member() && profileId() == uid && resource.data.ownerUid == request.auth.uid;
+    }
     match /labMembers/{uid} {
       allow get: if member();
       allow list: if member();
