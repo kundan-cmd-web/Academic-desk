@@ -757,6 +757,80 @@ body.dark [data-tone=event]{--cal-fill:#17345b;--cal-ink:#e0edff;--cal-mark:#8eb
 @media(min-width:401px) and (max-width:1099px){.calendar-controls+.calendar-legend{grid-template-columns:repeat(2,minmax(0,1fr))}}
 @media(max-width:850px){.calendar-controls{padding:10px}.calendar-navigation{width:100%}.calendar-navigation .calendar-period-title{flex:1}.calendar-actions{gap:8px}.calendar-view-label{flex:1}.calendar-controls .calendar-view-label select{flex:1}.calendar-scope-context{font-size:.75rem}}
 @media(max-width:400px){.calendar-period-title .workspace-heading-icon{display:none}.calendar-navigation .calendar-jump{width:100%;grid-template-columns:auto minmax(0,1fr);align-items:center}.calendar-navigation .calendar-jump input{width:100%}.collection-overview #eventOrderContext{flex:1 1 100%}}
+/* At-a-glance counts, optional context, and records in the same order on each screen. */
+.workflow-screen{display:grid;gap:14px;min-width:0}
+.workflow-metrics{display:grid;grid-template-columns:repeat(auto-fit,minmax(min(100%,8rem),1fr));gap:8px}
+.workflow-metric{display:grid;gap:8px;align-content:space-between;min-width:0;min-height:78px;padding:10px 12px;text-align:start;border:1px solid var(--line);border-radius:10px;background:var(--panel);color:var(--text)}
+.workflow-metric .workspace-heading{font-size:.8125rem;font-weight:650}
+.workflow-metric-value{display:flex;align-items:center;justify-content:space-between;gap:6px;flex-wrap:wrap}
+.workflow-metric-value strong{font-size:1.65rem;line-height:1.1;font-variant-numeric:tabular-nums}
+.workflow-metric-state:not(:empty){padding:2px 5px;border-radius:4px;background:var(--primary);color:var(--panel);font-size:.6875rem;font-weight:650}
+.workflow-metric[aria-pressed=true]{background:var(--soft);box-shadow:inset 0 0 0 2px var(--primary)}
+.workflow-metric:hover{border-color:var(--primary)}
+.workflow-tools{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));align-items:start;gap:8px}
+.workflow-disclosure{min-width:0;border:1px solid var(--line);border-radius:9px;background:var(--panel)}
+.workflow-disclosure>summary{min-height:44px;padding:11px 12px;cursor:pointer;color:var(--primary);font-weight:650;font-size:.8125rem}
+.workflow-disclosure-content{display:grid;justify-items:start;gap:10px;padding:2px 12px 12px;line-height:1.5;overflow-wrap:anywhere}
+.workflow-controls{display:flex;flex-wrap:wrap;gap:6px;max-width:100%;align-items:end}
+.workflow-controls[hidden]{display:none}
+.workflow-controls button,.workflow-disclosure-content>button,.workflow-list-panel #clearDeadlineType{min-height:44px;font-size:.8125rem}
+.workflow-controls button[aria-pressed=true]{background:var(--primary);color:var(--panel)}
+.workflow-controls label{min-width:0}
+.deadline-week-ahead,.workflow-disclosure-content .deadline-colour-key{width:100%}
+.deadline-week-ahead h3{font-size:.875rem}
+.deadline-week-ahead ol,.workflow-disclosure-content .deadline-colour-key{margin:6px 0 0;padding:0;list-style:none;display:grid;gap:6px}
+.deadline-week-ahead li{display:grid;grid-template-columns:minmax(4rem,auto) minmax(1rem,1fr) auto;align-items:center;gap:8px;font-size:.75rem;font-variant-numeric:tabular-nums}
+.workflow-track{height:7px;border-radius:6px;background:var(--soft)}
+.workflow-track>span{display:block;width:var(--bar-size);height:100%;border-radius:inherit;background:var(--primary)}
+.workflow-disclosure-content .deadline-colour-key{grid-template-columns:repeat(auto-fit,minmax(min(100%,145px),1fr));padding-top:10px;border-top:1px solid var(--line);font-size:.75rem}
+.workflow-disclosure-content .deadline-colour-key li{display:flex;align-items:center;gap:6px}
+.workflow-list-panel,.bin-panel{box-shadow:none;min-width:0}
+.workflow-section-head{flex-wrap:wrap;align-items:flex-start;gap:10px;padding-bottom:10px;margin-bottom:10px;border-bottom:1px solid var(--line)}
+.workflow-context{margin-top:5px;line-height:1.5;overflow-wrap:anywhere}
+.workflow-section-head>div{min-width:0}
+.deadline-screen #deadlineResults .item{grid-template-columns:48px minmax(0,1fr) auto;min-height:60px;padding:10px 4px;border-radius:6px;color:var(--text)}
+.deadline-screen #deadlineResults .item:hover{box-shadow:inset 0 0 0 1px var(--primary)}
+.deadline-screen #deadlineResults .item b{font-size:.875rem;overflow-wrap:anywhere}
+.deadline-screen #deadlineResults .item .deadline{padding:4px 7px;border-radius:6px;background:var(--deadline-badge-surface,var(--soft));font-size:.8125rem;text-align:start;overflow-wrap:anywhere}
+.workflow-metric[data-tone=urgent] .workspace-heading-icon,.deadline-screen .deadline.red{background:#fee8e6;color:#9d1928}
+.workflow-metric[data-tone=past] .workspace-heading-icon,.deadline-screen .deadline.past,.submission-stage-badge[data-tone=past]{background:#f0e7ff;color:#6533a0}
+.deadline-screen .deadline.red{--deadline-badge-surface:#fee8e6}
+.deadline-screen .deadline.past{--deadline-badge-surface:#f0e7ff}
+.workflow-metric[data-tone=outcome] .workspace-heading-icon{background:#f0e7ff;color:#6533a0}
+.workflow-metric[data-tone=attention] .workspace-heading-icon,.submission-stage-badge[data-tone=attention]{background:#fff1d6;color:#804500}
+.submission-stage-badge[data-tone=positive]{background:#dff3e8;color:#13553c}
+body.dark .workflow-metric[data-tone=urgent] .workspace-heading-icon,body.dark .deadline-screen .deadline.red{background:#482323;color:#ffe1e1}
+body.dark .workflow-metric[data-tone=past] .workspace-heading-icon,body.dark .deadline-screen .deadline.past,body.dark .submission-stage-badge[data-tone=past]{background:#462964;color:#eedfff}
+body.dark .deadline-screen .deadline.red{--deadline-badge-surface:#482323}
+body.dark .deadline-screen .deadline.past{--deadline-badge-surface:#462964}
+body.dark .workflow-metric[data-tone=outcome] .workspace-heading-icon{background:#462964;color:#eedfff}
+body.dark .workflow-metric[data-tone=attention] .workspace-heading-icon,body.dark .submission-stage-badge[data-tone=attention]{background:#624000;color:#ffda91}
+body.dark .submission-stage-badge[data-tone=positive]{background:#125044;color:#d9fff1}
+.submission-overview{display:grid;grid-template-columns:1fr auto;align-items:center;gap:6px 12px}
+.submission-mix{grid-column:1/-1;display:flex;gap:2px;height:7px;overflow:hidden;border-radius:8px}
+.submission-mix span[data-group=preparing]{background:var(--primary)}
+.submission-mix span[data-group=review]{background:var(--orange)}
+.submission-mix span[data-group=outcomes]{background:var(--passed-ink)}
+.submission-stage-badge{display:inline-block;max-width:100%;margin:5px 0;padding:3px 7px;border-radius:6px;background:var(--soft);color:var(--text);font-size:.75rem;font-weight:600;line-height:1.4;overflow-wrap:anywhere}
+.workflow-portfolio-link{display:inline-flex;align-items:center;min-height:44px;margin-top:6px;color:var(--primary);font-size:.8125rem}
+.submission-screen #manuscriptSyncStatus:empty{display:none}
+.submission-screen #retryManuscriptSharing:not([hidden]){margin:7px 0}
+.bin-guidance{line-height:1.5;margin-bottom:12px}
+.bin-grid{grid-template-columns:repeat(2,minmax(0,1fr));align-items:start;gap:14px}
+.bin-heading{display:flex;align-items:center;justify-content:space-between;gap:8px;flex-wrap:wrap;padding:10px;border-radius:8px;border-inline-start:3px solid var(--bin-line);background:var(--bin-tint);color:var(--bin-ink)}
+.bin-heading h2{font-size:1rem}
+#personalBin{--bin-line:#2563a8;--bin-tint:#e3edfa;--bin-ink:#193d68}
+#sharedBin{--bin-line:#8b5cb5;--bin-tint:#eee8f8;--bin-ink:#50376d}
+body.dark #personalBin{--bin-line:#75bfff;--bin-tint:#123e78;--bin-ink:#f0f7ff}
+body.dark #sharedBin{--bin-line:#d5a1ff;--bin-tint:#512977;--bin-ink:#faf0ff}
+.bin-context{margin:8px 0 4px;line-height:1.5}
+.bin-records .lab-item{padding:10px 0;line-height:1.5}
+.bin-records .actions{flex-wrap:wrap}
+.bin-records button,.bin-footer button{min-height:44px;font-size:.8125rem}
+.bin-records .bin-restore{box-shadow:inset 0 0 0 1px var(--primary);color:var(--primary)}
+.bin-footer{margin-top:8px;padding-top:10px;border-top:1px solid var(--line)}
+@media(max-width:1050px){.bin-grid{grid-template-columns:minmax(0,1fr)}}
+@media(max-width:560px){.workflow-metrics{grid-template-columns:repeat(2,minmax(0,1fr))}.workflow-tools,.submission-overview{grid-template-columns:minmax(0,1fr)}.deadline-screen #deadlineResults .item{grid-template-columns:42px minmax(0,1fr);gap:6px}.deadline-screen #deadlineResults .item .deadline{grid-column:2;justify-self:start}.bin-records .actions{justify-content:start}}
 /* Category cues and readable detail levels in the existing lab dashboard. */
 .lab-metrics .lab-filter{position:relative;border:1px solid var(--line);border-radius:12px;padding:12px 14px;gap:7px;box-shadow:none}
 .lab-metrics .metric-heading{display:flex;align-items:center;gap:8px;min-width:0}

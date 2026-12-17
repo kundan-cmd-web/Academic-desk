@@ -1,0 +1,63 @@
+const assert=require('node:assert/strict'),path=require('node:path'),os=require('node:os');
+module.exports=async function workflowDesign(page,records,measureContrast){
+  const dates=await page.evaluate(()=>[-1,0,2,4].map(offset=>{const d=new Date();d.setDate(d.getDate()+offset);return[d.getFullYear(),String(d.getMonth()+1).padStart(2,'0'),String(d.getDate()).padStart(2,'0')].join('-');}));
+  const title='Workflow design check: '+('Research deadlines and academic manuscript progress with a long title. ').repeat(3);
+  records.labEvents.designWorkflow={title,authorId:'owner',type:'Conference',date:dates[3],createdAt:123,deadlines:dates.map((date,i)=>({id:'design-workflow-'+i,type:i===2?'Full paper submission':'Abstract submission',date,status:i===3?'Completed':'Pending'}))};
+  for(const [key,stage]of Object.entries({prep:'Journal Paper Draft Stage',review:'Journal Paper Under Review',done:'Journal Paper Published'}))records.labUpdates['design-'+key]={kind:'manuscript',title:title+' '+key,authorId:'owner',eventTitle:'Test journal',workflowType:'Journal Paper',stage,updatedAt:Date.now()};
+  records.labAnnouncements.designDelete={title:'Workflow design recovery check',authorId:'owner',bin:{id:'design-bin',deletedAt:Date.now(),deletedBy:'owner'}};
+  await page.evaluate(()=>{['labEvents','labUpdates','labAnnouncements'].forEach(name=>dispatchEvent(new Event(name)));});
+  const go=async route=>page.evaluate(route=>location.hash=route,route);
+  const contrast=async(selector,label)=>{const ratios=await measureContrast(selector);assert.ok(ratios.length&&Math.min(...ratios)>=4.5,label+' contrast '+Math.min(...ratios));};
+  const fits=async label=>assert.equal(await page.evaluate(()=>document.documentElement.scrollWidth<=innerWidth+1),true,label+' page fit');
+  for(const width of [320,390,1024,1440])for(const mode of ['light','dark']){
+    await page.setViewportSize({width,height:900});
+    await page.evaluate(mode=>{if(document.body.classList.contains('dark')!==(mode==='dark'))document.getElementById('themeToggle').click();},mode);
+    const label=width+' '+mode;
+    await go('deadlines');const soon=page.locator('[data-filter=soon]');await soon.waitFor();await soon.press('Enter');
+    assert.equal(await soon.getAttribute('aria-pressed'),'true');
+    const rows=page.locator('#deadlineResults [data-event-id=designWorkflow]');assert.equal(await rows.count(),2);
+    assert.deepEqual(await rows.locator('.deadline.red').allTextContents(),['Today','2d']);
+    await rows.first().click();await page.locator('#detailDialog[open]').waitFor();await page.keyboard.press('Escape');
+    const guide=page.locator('#deadlineGuide');if(await guide.getAttribute('open')===null)await guide.locator('summary').press('Enter');
+    assert.equal(await guide.locator('.deadline-week-ahead li:visible').count(),7);
+    assert.equal(await guide.locator('.deadline-colour-key li:visible').count(),6);
+    await contrast('.deadline-screen .workflow-heading>span:last-child,.deadline-screen .workflow-metric-state:not(:empty),#deadlineResults .deadline,#deadlineCount,#deadlineGuide li',label+' deadlines');
+    await fits(label+' deadlines');
+    if(width===390||width===1440)await page.locator('.deadline-screen').screenshot({path:path.join(os.tmpdir(),'trog-deadline-design-'+width+'-'+mode+'.png')});
+
+    await go('submissions');const review=page.locator('[data-submission-view=review]');await review.waitFor();await review.press('Enter');
+    assert.equal(await review.getAttribute('aria-pressed'),'true');
+    await page.locator('[data-manuscript-view=design-review]').waitFor();assert.equal(await page.locator('[data-manuscript-view=design-done]').count(),0);
+    const manuscript=page.locator('.pipeline-row').filter({has:page.locator('[data-manuscript-view=design-review]')});
+    await manuscript.getByRole('button',{name:'Edit',exact:true}).click();await page.getByRole('dialog',{name:'Edit manuscript',exact:true}).waitFor();await page.keyboard.press('Escape');
+    await page.locator('[data-manuscript-view=design-review]').click();await page.locator('dialog[open]').waitFor();await page.keyboard.press('Escape');
+    await contrast('.submission-screen .workflow-heading>span:last-child,.submission-screen .workflow-metric-state:not(:empty),.submission-stage-badge',label+' submissions');
+    await fits(label+' submissions');
+    if(width===390||width===1440)await page.locator('.submission-screen').screenshot({path:path.join(os.tmpdir(),'trog-submission-design-'+width+'-'+mode+'.png')});
+
+    await go('bin');const deleted=page.locator('#sharedBin .lab-item').filter({hasText:'Workflow design recovery check'});await deleted.waitFor();
+    assert.ok(await page.locator('#sharedBin .workspace-count').evaluate(el=>parseInt(el.textContent,10)>=1));
+    await deleted.getByRole('button',{name:'Restore',exact:true}).waitFor();
+    assert.equal(await page.getByRole('button',{name:'Empty Shared lab Bin',exact:true}).isEnabled(),true);
+    await contrast('.bin-heading h2,.bin-heading .workspace-count,.bin-restore,.bin-context',label+' Bin');
+    await fits(label+' Bin');
+    if(width===390||width===1440)await page.locator('.bin-grid').screenshot({path:path.join(os.tmpdir(),'trog-bin-design-'+width+'-'+mode+'.png')});
+  }
+  await go('deadlines');const custom=page.locator('#deadlineMore');await custom.waitFor();if(await custom.getAttribute('open')===null)await custom.locator('summary').click();
+  await page.locator('[data-filter=custom]').click();await page.locator('#rangeStart').fill(dates[2]);await page.locator('#rangeEnd').fill(dates[0]);
+  await page.getByText('Choose a start date on or before the end date.',{exact:true}).waitFor();
+  await page.locator('#rangeEnd').fill(dates[2]);await page.locator('#deadlineResults [data-event-id=designWorkflow]').waitFor();
+  await page.locator('#saveDeadlineView').click();await page.getByText('Saved as your default on this device.',{exact:true}).waitFor();
+  await page.evaluate(async()=>{const {getAuth}=await import('https://www.gstatic.com/firebasejs/10.13.2/firebase-auth.js');sessionStorage.setItem('test-google-session',JSON.stringify(getAuth().currentUser));});
+  await page.reload();await page.locator('[data-filter=custom][aria-pressed=true]').waitFor();assert.equal(await page.locator('#rangeStart').inputValue(),dates[2]);
+  await go('submissions');await page.locator('[data-submission-view=review][aria-pressed=true]').waitFor();await page.locator('[data-submission-view=all]').click();
+  await go('bin');const deleted=page.locator('#sharedBin .lab-item').filter({hasText:'Workflow design recovery check'});
+  await deleted.getByRole('button',{name:'Restore',exact:true}).click();await deleted.waitFor({state:'detached'});assert.equal(records.labAnnouncements.designDelete.bin,undefined);
+  await go('deadlines');await page.locator('[data-filter=all]').click();
+  await page.evaluate(()=>{localStorage.removeItem('trog-view:deadlines:owner');localStorage.removeItem('trog-view:submissions:owner');});
+  delete records.labEvents.designWorkflow;delete records.labAnnouncements.designDelete;
+  for(const key of ['prep','review','done'])delete records.labUpdates['design-'+key];
+  await page.evaluate(()=>{['labEvents','labUpdates','labAnnouncements'].forEach(name=>dispatchEvent(new Event(name)));});
+  await go('lab');await page.locator('#addLabEvent').waitFor();
+  console.log('PASS deadline urgency, range and saved view, manuscript stages and actions, Bin recovery, and contrast at four widths in both themes');
+};

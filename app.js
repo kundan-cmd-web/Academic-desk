@@ -3,9 +3,30 @@ import { eventSourceUrl, requestGeminiEventDraft, requestGeminiLinkDraft, verifi
 import { combineEventDetails, mergeDeadlineRows, deadlineKey, mergePersonalEvents, omitMergedCopies } from './event-merge.js?v=26.12.16-8';
 import { moveDate, openDeadline, submissionDeadline, hasUpcomingDeadline, matchesMemberStage, resolveReminder, syncSummary, sharedCopyFingerprint } from './workflow-tools.js?v=26.12.16-9';
 const $=s=>document.querySelector(s),view=$('#view'),today=new Date();today.setHours(0,0,0,0);let events=[],submissions=[],route='lab',month=new Date(today.getFullYear(),today.getMonth(),1),search='',googleClientId=localStorage.getItem('academic-desk-google-client-id')||'',googleTokenClient,deadlineTypeFilter='',deadlineQuickFilter='all',autoDriveSync=localStorage.getItem('academic-desk-auto-drive-sync')==='true',syncTimer;
-const APP_VERSION='TROG Desk v26.12.16';
+const APP_VERSION='TROG Desk v26.12.17';
 function workspaceHeading(icon,text) {
   return '<span class="workspace-heading"><span class="workspace-heading-icon" aria-hidden="true">'+dashboardCategoryIcon(icon)+'</span><span>'+esc(text)+'</span></span>';
+}
+function workspaceViewKey(screen) {
+  return 'trog-view:'+screen+':'+(currentMemberId()||'local');
+}
+function readWorkspaceView(screen) {
+  try { return JSON.parse(localStorage.getItem(workspaceViewKey(screen))||'{}')||{}; }
+  catch { return {}; }
+}
+function saveWorkspaceView(screen,settings) {
+  try { localStorage.setItem(workspaceViewKey(screen),JSON.stringify(settings));return true; }
+  catch { return false; }
+}
+const itemCount=(count,singular,plural=singular+'s')=>count+' '+(count===1?singular:plural);
+function workflowMetric({key,label,icon,tone='',count}, attribute) {
+  return `<button type="button" class="workflow-metric" ${attribute}="${key}" aria-pressed="false" data-tone="${tone}">
+    ${workspaceHeading(icon,label)}<span class="workflow-metric-value"><strong>${count}</strong><span class="workflow-metric-state" aria-hidden="true"></span></span></button>`;
+}
+function setWorkflowSelection(button,selected) {
+  button.setAttribute('aria-pressed',String(selected));
+  const mark=button.querySelector('.workflow-metric-state');
+  if(mark)mark.textContent=selected?'Selected':'';
 }
 function recordActionIcon(action) {
   const path=action==='edit' ? '<path d="m16 3 5 5-12 12-6 1 1-6L16 3Z M14 5l5 5"/>'
@@ -987,14 +1008,14 @@ async function connectLab() {
     if (name === 'members' && route === 'members') preserveUiFocus(view,labMemberDirectory);
     if (name === 'events' && eventListRoutes.has(route)) refreshEventList?.();
     if (route === 'calendar' && ['members', 'events'].includes(name)) refreshCalendarEntries?.();
-    if (route === 'bin') renderBin();
+    if (route === 'bin') preserveUiFocus(view,renderBin);
     if (['events', 'updates', 'members'].includes(name)) {
       refreshArchive();
       refreshSharedProgress();
       refreshMemberProfile();
     }
     if(name==='events')refreshPersonalSharing();
-    if (['events','updates','members'].includes(name) && ['deadlines','submissions','reports'].includes(route)) render();
+    if (['events','updates','members'].includes(name) && ['deadlines','submissions','reports'].includes(route)) preserveUiFocus(view,render);
     if (name === 'announcements') refreshAnnouncements?.();
     renderNav();
     scheduleLabPaint();
@@ -1124,17 +1145,20 @@ function renderBin() {
   ];
   const shared = labSections.flatMap(section => labBin[section.records].filter(canManageLabRecord)
     .map(record => ({record, collection:section.collection, label:record.kind === 'manuscript' ? 'Manuscript' : section.itemLabel})));
-  const deletedAt = entry => entry.record.deletedAt || entry.record.bin?.deletedAt;
-  const list = (entries, empty) => entries.sort((a, b) => deletedAt(b) - deletedAt(a))
+  const deletedAt = entry => recordedTime(entry.record.deletedAt || entry.record.bin?.deletedAt);
+  const list = (entries, empty) => entries.sort((a, b) => (deletedAt(b)||0) - (deletedAt(a)||0))
     .map(entry => `<div class="lab-item"><div class="lab-item-content"><b>${esc(entry.record.title || entry.record.text || 'Untitled')}</b>
-      <p class="muted">${entry.label} · ${esc(new Date(deletedAt(entry)).toLocaleDateString())}</p></div>
-      <div class="actions"><button type="button" class="secondary" data-bin-action="restore">Restore</button>
+      <p class="muted">${entry.label}${deletedAt(entry)?' · Removed '+esc(recordedDate(deletedAt(entry))):''}</p></div>
+      <div class="actions"><button type="button" class="secondary bin-restore" data-bin-action="restore">Restore</button>
       <button type="button" class="secondary danger" data-bin-action="purge">Permanently delete</button></div></div>`).join('') || `<p class="empty">${empty}</p>`;
   const personalEmpty = 'No personal items in the Bin.';
   const sharedEmpty = labUnsubscribers.length ? 'No shared items you can manage are in the Bin.' : 'Open the <a href="#lab">Lab Workspace Dashboard</a> to connect to the shared Bin.';
-  view.innerHTML = `<div class="grid"><section class="panel bin-panel" id="personalBin"><h2>Personal Bin</h2><p class="muted">Restore items you moved to the Bin.</p>
-    ${list(personal, personalEmpty)}</section><section class="panel bin-panel" id="sharedBin"><h2>Shared lab Bin</h2>
-    <p class="muted">Owners and administrators can manage deleted lab items while online.</p>${list(shared, sharedEmpty)}</section></div>`;
+  const section=(id,title,icon,entries,help,empty)=>`<section class="panel bin-panel" id="${id}" aria-labelledby="${id}Title">
+    <div class="bin-heading"><h2 id="${id}Title">${workspaceHeading(icon,title)}</h2><span class="workspace-count" role="status">${itemCount(entries.length,'item')}</span></div>
+    <p class="bin-context muted">${help}</p><div class="bin-records">${list(entries,empty)}</div><div class="bin-footer"></div></section>`;
+  view.innerHTML = `<p class="bin-guidance muted">Restore to put an item back. Permanent deletion cannot be undone.</p><div class="grid bin-grid">
+    ${section('personalBin','Personal Bin','paper',personal,'Personal records you moved to the Bin.',personalEmpty)}
+    ${section('sharedBin','Shared lab Bin','type-conferences',shared,navigator.onLine?'Owners and administrators can manage deleted lab items while online.':'You are offline. Reconnect to restore or permanently delete shared items.',sharedEmpty)}</div>`;
   const bindRows = (entries, selector) => {
     view.querySelectorAll(selector + ' .lab-item').forEach((row, index) => {
       const entry = entries[index];
@@ -1147,7 +1171,7 @@ function renderBin() {
     });
   };
   for (const [selector,entries,isShared] of [['#personalBin',personal,false],['#sharedBin',shared,true]]) {
-    const heading = view.querySelector(selector + ' h2');
+    const footer = view.querySelector(selector + ' .bin-footer');
     const button = document.createElement('button');
     button.type = 'button';
     button.className = 'secondary danger empty-bin';
@@ -1155,7 +1179,7 @@ function renderBin() {
     button.setAttribute('aria-label','Empty ' + (isShared ? 'Shared lab Bin' : 'Personal Bin'));
     button.disabled = emptyBinRunning || !entries.length || (isShared && !navigator.onLine);
     button.onclick = () => emptyBin(entries,isShared);
-    heading.after(button);
+    footer.append(button);
     if (emptyBinRunning) view.querySelectorAll(selector + ' [data-bin-action]').forEach(control => control.disabled = true);
   }
   bindRows(personal, '#personalBin');
@@ -1378,7 +1402,7 @@ function preserveUiFocus(root, paint) {
   const focused = document.activeElement;
   const inside = root?.contains(focused);
   const identity = inside ? {tag:focused.tagName,text:focused.textContent,
-    attributes:[...focused.attributes].filter(attr => attr.name.startsWith('data-') || ['aria-label','href'].includes(attr.name))
+    attributes:[...focused.attributes].filter(attr => attr.name.startsWith('data-') || ['id','aria-label','href'].includes(attr.name))
       .map(attr => [attr.name,attr.value])} : null;
   paint();
   if (!identity || focused.isConnected) return;
@@ -1721,9 +1745,12 @@ function dashboardCategoryIcon(key) {
   return '<svg aria-hidden="true" focusable="false" width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round"><path d="'+paths[key]+'"/></svg>';
 }
 function dashboardDeadlineKey() {
-  return '<details class="dashboard-deadline-key"'+(dashboardKeyOpen?' open':'')+'><summary>Deadline colours</summary><ul aria-label="Submission deadline colours">'+
+  return '<details class="dashboard-deadline-key"'+(dashboardKeyOpen?' open':'')+'><summary>Deadline colours</summary>'+deadlineColourList()+'</details>';
+}
+function deadlineColourList() {
+  return '<ul class="deadline-colour-key" aria-label="Submission deadline colours">'+
     [['past','Deadline passed'],['red','Due today to 3 days'],['orange','Due in 4–7 days'],['yellow','Due in 8–15 days'],['green','More than 15 days'],['grey','Completed / archived']]
-      .map(([tone,text])=>'<li><span class="dashboard-key-swatch countdown-'+tone+'" aria-hidden="true"></span>'+text+'</li>').join('')+'</ul></details>';
+      .map(([tone,text])=>'<li><span class="dashboard-key-swatch countdown-'+tone+'" aria-hidden="true"></span>'+text+'</li>').join('')+'</ul>';
 }
 function labDashboardOverview() {
   const achievementEventIds = new Set(sharedResearchItems().map(item => item.sourceEventId).filter(Boolean));
@@ -2776,7 +2803,89 @@ function deadlineLabel(deadline) {
 }
 function deadlineClass(d){return ['Completed','Archived'].includes(d.status)?'grey':urgency(d.date)||'green'}
 deadlineItems=ds=>ds.length?`<div class="list">${ds.map(d=>{let dt=new Date(d.date+'T00:00:00'),label=deadlineLabel(d);return `<button class="item ${d.shared ? 'member-deadline-open' : 'deadline-open'}" data-event-id="${esc(d.event.id)}" style="text-align:left;background:transparent;width:100%"><div class="date-box">${dt.getDate()}<small>${dt.toLocaleString(undefined,{month:'short'}).toUpperCase()}</small></div><div><b>${esc(d.event.title)}</b><div class="muted">${esc(d.type)} · ${esc(d.event.type)}</div></div><span class="deadline ${deadlineClass(d)}">${label}</span></button>`}).join('')}</div>`:'<p class="empty">No matching deadlines.</p>';
-deadlineList=()=>{let filters=[['all','All pending deadlines'],['today','Today'],['tomorrow','Tomorrow'],['week','This week'],['next15','Next 15 days'],['month','This month'],['custom','Custom date range'],['overdue','Deadline passed'],['completed','Marked complete'],['archived','Archived']];view.innerHTML=`<div class="toolbar">${filters.map(([key,label])=>`<button class="filter-btn ${deadlineQuickFilter===key?'selected':''}" data-filter="${key}">${label}</button>`).join('')}</div><div id="deadlineRange" class="toolbar" ${deadlineQuickFilter==='custom'?'':'hidden'}><label>From<input id="rangeStart" type="date"></label><label>To<input id="rangeEnd" type="date"></label></div><section class="panel"><div class="section-head"><div><h2>Personal deadline tracker</h2><p class="muted">Purple · Deadline passed · Red: today through 3 days ahead · Orange: 4–7 days · Yellow: 8–15 days · Green: over 15 days · Grey: marked complete or archived.</p></div>${deadlineTypeFilter?'<button class="secondary" id="clearDeadlineType">Clear type filter</button>':''}</div><div id="deadlineResults"></div></section>`;let draw=()=>{let now=new Date(),start=new Date(now.getFullYear(),now.getMonth(),now.getDate()),endWeek=new Date(start);endWeek.setDate(start.getDate()+6-start.getDay());let rows=memberDeadlines().filter(d=>{if(deadlineTypeFilter&&!(deadlineTypeFilter==='submission'?submissionDeadline(d):deadlineTypeFilter==='paper'?/paper|Journal/i.test(d.type):d.type===deadlineTypeFilter))return false;let status=d.status||'Pending',n=days(d.date),filter=deadlineQuickFilter;if(filter==='completed')return status==='Completed';if(filter==='archived')return status==='Archived';if(status==='Completed'||status==='Archived')return false;if(filter==='today')return n===0;if(filter==='tomorrow')return n===1;if(filter==='week')return n>=0&&d.date<=dateIso(endWeek);if(filter==='next15')return n>=0&&n<=15;if(filter==='month')return n>=0&&d.date.slice(0,7)===dateIso(now).slice(0,7);if(filter==='overdue')return n<0;if(filter==='custom'){let a=$('#rangeStart').value,b=$('#rangeEnd').value;return(!a||d.date>=a)&&(!b||d.date<=b)}return true});$('#deadlineResults').innerHTML=deadlineItems(rows)};document.querySelectorAll('[data-filter]').forEach(button=>button.onclick=()=>{deadlineQuickFilter=button.dataset.filter;document.querySelectorAll('[data-filter]').forEach(b=>b.classList.toggle('selected',b===button));$('#deadlineRange').hidden=deadlineQuickFilter!=='custom';draw()});$('#rangeStart').onchange=draw;$('#rangeEnd').onchange=draw;let clear=$('#clearDeadlineType');if(clear)clear.onclick=()=>{deadlineTypeFilter='';clear.remove();draw()};draw()};
+const deadlineMetrics=[
+  {key:'soon',label:'Due within 3 days',icon:'week',tone:'urgent'},
+  {key:'week',label:'This week',icon:'week'},
+  {key:'overdue',label:'Deadline passed',icon:'past',tone:'past'},
+  {key:'all',label:'All pending deadlines',icon:'events-upcoming'},
+  {key:'completed',label:'Marked complete',icon:'completed',tone:'neutral'},
+];
+const deadlineExtraFilters=[['today','Today'],['tomorrow','Tomorrow'],['next15','Next 15 days'],['month','This month'],['custom','Custom date range'],['archived','Archived']];
+const deadlineViewLabels=new Map([...deadlineMetrics.map(({key,label})=>[key,label]),...deadlineExtraFilters]);
+let deadlineViewOwner,deadlineRangeValues={start:'',end:''},deadlineMoreOpen=false,deadlineGuideOpen=false;
+function deadlineWeekAhead(rows,now) {
+  const periods=Array.from({length:7},(_,offset)=>{
+    const date=calendarDateAt(now,offset);
+    return {date,count:rows.filter(row=>row.date===dateIso(date)&&!['Completed','Archived'].includes(row.status)).length};
+  });
+  const max=Math.max(1,...periods.map(day=>day.count));
+  return `<div class="deadline-week-ahead"><h3>Next 7 days</h3><p class="muted">Pending dates, including today.</p><ol>${periods.map(({date,count})=>`<li><time datetime="${dateIso(date)}" aria-label="${esc(fmt(dateIso(date)))}">${esc(date.toLocaleDateString(undefined,{weekday:'short'}))} ${date.getDate()}</time><span aria-hidden="true" class="workflow-track"><span style="--bar-size:${100*count/max}%"></span></span><strong>${count}<span class="sr-only"> ${count===1?'deadline':'deadlines'}</span></strong></li>`).join('')}</ol></div>`;
+}
+deadlineList=()=>{
+  const owner=workspaceViewKey('deadlines');
+  if(deadlineViewOwner!==owner){
+    const saved=readWorkspaceView('deadlines');deadlineViewOwner=owner;
+    if(deadlineQuickFilter==='all'&&!deadlineTypeFilter&&deadlineViewLabels.has(saved.filter))deadlineQuickFilter=saved.filter;
+    deadlineRangeValues={start:validDate(saved.start)?saved.start:'',end:validDate(saved.end)?saved.end:''};
+  }
+  const oldMore=$('#deadlineMore'),oldGuide=$('#deadlineGuide');
+  if(oldMore)deadlineMoreOpen=oldMore.open;if(oldGuide)deadlineGuideOpen=oldGuide.open;
+  const now=new Date(),weekEnd=dateIso(calendarDateAt(now,6-now.getDay()));
+  const records=memberDeadlines();
+  const byType=()=>records.filter(d=>!deadlineTypeFilter||(deadlineTypeFilter==='submission'?submissionDeadline(d):deadlineTypeFilter==='paper'?/paper|Journal/i.test(d.type):d.type===deadlineTypeFilter));
+  const matches=(d,filter)=>{
+    const n=days(d.date),{start,end}=deadlineRangeValues;
+    if(filter==='completed')return d.status==='Completed';
+    if(filter==='archived')return d.status==='Archived';
+    if(['Completed','Archived'].includes(d.status))return false;
+    if(filter==='today')return n===0;
+    if(filter==='tomorrow')return n===1;
+    if(filter==='soon')return n>=0&&n<=3;
+    if(filter==='week')return n>=0&&d.date<=weekEnd;
+    if(filter==='next15')return n>=0&&n<=15;
+    if(filter==='month')return n>=0&&d.date.slice(0,7)===dateIso(now).slice(0,7);
+    if(filter==='overdue')return n<0;
+    if(filter==='custom')return (!start||d.date>=start)&&(!end||d.date<=end);
+    return true;
+  };
+  view.innerHTML=`<div class="workflow-screen deadline-screen"><div class="workflow-metrics" role="group" aria-label="Key deadline views">${deadlineMetrics.map(metric=>workflowMetric({...metric,count:0},'data-filter')).join('')}</div>
+    <div class="workflow-tools">
+      <details id="deadlineMore" class="workflow-disclosure" ${deadlineMoreOpen||deadlineExtraFilters.some(([key])=>key===deadlineQuickFilter)?'open':''}><summary>Date filters &amp; saved view</summary>
+        <div class="workflow-disclosure-content"><div class="workflow-controls" role="group" aria-label="More deadline views">${deadlineExtraFilters.map(([key,label])=>`<button type="button" class="secondary" data-filter="${key}" aria-pressed="false">${label}</button>`).join('')}</div>
+        <div id="deadlineRange" class="workflow-controls" hidden><label>From<input id="rangeStart" type="date" value="${deadlineRangeValues.start}"></label><label>To<input id="rangeEnd" type="date" value="${deadlineRangeValues.end}"></label></div>
+        <button type="button" class="secondary" id="saveDeadlineView">Save as default view</button><p class="muted" id="deadlineSaveFeedback" role="status">Your default is saved on this device.</p></div></details>
+      <details id="deadlineGuide" class="workflow-disclosure" ${deadlineGuideOpen?'open':''}><summary>Week ahead &amp; colour key</summary><div class="workflow-disclosure-content" id="deadlineGuideContent"></div></details>
+    </div>
+    <section class="panel workflow-list-panel" aria-labelledby="personalDeadlineTitle"><div class="section-head workflow-section-head">
+      <div><h2 id="personalDeadlineTitle">${workspaceHeading('events-upcoming','Personal deadline tracker')}</h2><p id="deadlineViewContext" class="muted workflow-context"></p></div>
+      <span id="deadlineCount" class="workspace-count" role="status" aria-atomic="true"></span></div>
+      ${deadlineTypeFilter?'<button class="secondary" id="clearDeadlineType">Clear type filter</button>':''}<div id="deadlineResults"></div></section></div>`;
+  const draw=()=>{
+    const typed=byType(),invalidRange=deadlineQuickFilter==='custom'&&deadlineRangeValues.start&&deadlineRangeValues.end&&deadlineRangeValues.start>deadlineRangeValues.end;
+    const rows=invalidRange?[]:typed.filter(d=>matches(d,deadlineQuickFilter));
+    view.querySelectorAll('[data-filter]').forEach(button=>{
+      setWorkflowSelection(button,button.dataset.filter===deadlineQuickFilter);
+      const count=button.querySelector('strong');if(count)count.textContent=typed.filter(row=>matches(row,button.dataset.filter)).length;
+    });
+    $('#deadlineRange').hidden=deadlineQuickFilter!=='custom';
+    const next=rows.find(row=>days(row.date)>=0&&!['Completed','Archived'].includes(row.status));
+    const type=deadlineTypeFilter==='submission'?'Submission deadlines':deadlineTypeFilter==='paper'?'Paper and journal deadlines':deadlineTypeFilter;
+    $('#deadlineViewContext').textContent=[deadlineViewLabels.get(deadlineQuickFilter),type,next?'Next: '+fmt(next.date):''].filter(Boolean).join(' · ');
+    $('#deadlineCount').textContent=itemCount(rows.length,'deadline');
+    $('#deadlineResults').innerHTML=invalidRange?'<p class="empty" role="status">Choose a start date on or before the end date.</p>':deadlineItems(rows);
+    $('#deadlineGuideContent').innerHTML=deadlineWeekAhead(typed,now)+deadlineColourList();
+  };
+  view.querySelectorAll('[data-filter]').forEach(button=>button.onclick=()=>{deadlineQuickFilter=button.dataset.filter;draw();});
+  $('#rangeStart').onchange=event=>{deadlineRangeValues.start=event.target.value;draw();};
+  $('#rangeEnd').onchange=event=>{deadlineRangeValues.end=event.target.value;draw();};
+  $('#saveDeadlineView').onclick=()=>{
+    const {start,end}=deadlineRangeValues;
+    if(deadlineQuickFilter==='custom'&&start&&end&&start>end){$('#deadlineSaveFeedback').textContent='Correct the date range before saving.';return;}
+    const saved=saveWorkspaceView('deadlines',{filter:deadlineQuickFilter,...deadlineRangeValues});$('#deadlineSaveFeedback').textContent=saved?'Saved as your default on this device.':'This browser could not save the default view.';
+  };
+  $('#clearDeadlineType')?.addEventListener('click',event=>{deadlineTypeFilter='';event.target.remove();draw();view.querySelector('[data-filter="'+deadlineQuickFilter+'"]')?.focus();});
+  draw();
+};
 let calendarMode = 'month';
 let calendarCursor = new Date(today);
 let calendarSort = 'date';
@@ -3331,6 +3440,7 @@ paintLab = () => {
 };
 function clearLabSession() {
   openPortfolioSections.clear();
+  deadlineViewOwner=undefined;deadlineQuickFilter='all';deadlineTypeFilter='';deadlineMoreOpen=deadlineGuideOpen=false;
   if(typeof lockAppAccess==='function')lockAppAccess();
   labProfileId = null;
   labUnsubscribers.splice(0).forEach(stop => stop());
@@ -3523,11 +3633,11 @@ function manuscriptMilestoneLabel(record) {
   if(record.stage==='Completed' && record.workflowType)return record.workflowType+' Completed';
   return record.stage==='Targeting' ? 'Targeted' : submissionLabel(record.stage);
 }
-function manuscriptRows(records, showAuthor = false) {
+function manuscriptRows(records, showAuthor = false, showStageBadge = false) {
   return records.length ? '<div class="pipeline">' + [...records].sort((a,b)=>(b.updatedAt || 0)-(a.updatedAt || 0)).map(record =>
     '<div class="pipeline-row"><div>' + (showAuthor || record.coauthorIds?.length ? '<p class="muted research-attribution">By ' + esc(manuscriptAuthors(record)) + '</p>' : '') +
     '<button type="button" class="research-title-button" title="View details" data-manuscript-view="' + esc(record.id) + '">' + esc(record.title) + '</button><p class="muted">' + esc(record.eventTitle || 'Standalone manuscript') +
-    ' · ' + esc(manuscriptMilestoneLabel(record)) + '</p>'+(record.paperPlan?'<p class="muted paper-plan-summary">'+esc((record.paperPlan.nextAction?'Next: '+record.paperPlan.nextAction+' · ':'')+sharedMemberName(record.paperPlan.responsibleId)+' · '+record.paperPlan.tasks.filter(task=>task.done).length+'/'+record.paperPlan.tasks.length+' tasks')+'</p>':'')+'</div>' + (canManageLabRecord(record) ? '<div class="actions"><button type="button" class="secondary record-action-icon" aria-label="Edit" title="Edit" data-manuscript-edit="' + esc(record.id) +
+    (showStageBadge?'</p>'+submissionStageBadge(manuscriptMilestoneLabel(record)):' · '+esc(manuscriptMilestoneLabel(record))+'</p>')+(record.paperPlan?'<p class="muted paper-plan-summary">'+esc((record.paperPlan.nextAction?'Next: '+record.paperPlan.nextAction+' · ':'')+sharedMemberName(record.paperPlan.responsibleId)+' · '+record.paperPlan.tasks.filter(task=>task.done).length+'/'+record.paperPlan.tasks.length+' tasks')+'</p>':'')+'</div>' + (canManageLabRecord(record) ? '<div class="actions"><button type="button" class="secondary record-action-icon" aria-label="Edit" title="Edit" data-manuscript-edit="' + esc(record.id) +
     '">' + recordActionIcon('edit') + '</button><button type="button" class="secondary danger record-action-icon" aria-label="Move to Bin" title="Move to Bin" data-manuscript-bin="' + esc(record.id) + '">' + recordActionIcon('bin') + '</button></div>' : '') + '</div>').join('') + '</div>' :
     '<p class="empty">No shared manuscripts yet.</p>';
 }
@@ -3658,29 +3768,62 @@ function openManuscriptForm(record, readOnly = false) {
   document.body.append(dialog);dialog.showModal();
 }
 const localManuscriptList = submissionList;
+const submissionMetrics=[
+  {key:'all',label:'All work',icon:'paper'},
+  {key:'preparing',label:'Planning & drafting',icon:'abstract'},
+  {key:'review',label:'Submitted & in review',icon:'week',tone:'attention'},
+  {key:'outcomes',label:'Outcomes',icon:'completed',tone:'outcome'},
+];
+function submissionGroup(stage) {
+  if(/accepted|rejected|withdrawn|published|completed|presented|award|delivered/i.test(stage))return 'outcomes';
+  if(/submitted|under review|revision|applied/i.test(stage))return 'review';
+  return 'preparing';
+}
+function submissionStageBadge(label) {
+  const tone=/rejected|withdrawn/i.test(label)?'past':/accepted|published|presented|award|completed/i.test(label)?'positive':submissionGroup(label)==='review'?'attention':'neutral';
+  return `<span class="submission-stage-badge" data-tone="${tone}">${esc(label)}</span>`;
+}
 submissionList = () => {
   if (!labUser || !labState.members.some(member=>member.id===currentMemberId())) {
     localManuscriptList();
-    view.insertAdjacentHTML('afterbegin','<p class="muted">Sign in to the lab to share manuscripts in your portfolio.</p>');
+    const panel=view.querySelector('.panel');
+    panel.classList.add('workflow-list-panel');
+    panel.querySelector('h2').innerHTML=workspaceHeading('paper','Manuscript tracker');
+    panel.querySelector('.section-head').insertAdjacentHTML('beforeend','<span class="workspace-count">'+itemCount(submissions.length,'submission')+'</span>');
+    view.insertAdjacentHTML('afterbegin','<p class="muted workflow-context">Sign in to the lab to share manuscripts in your portfolio.</p>');
     return;
   }
   const uid=currentMemberId();
   const own=labState.manuscripts.filter(record=>manuscriptMemberIds(record).includes(uid));
   const linked=labState.events.flatMap(event=>sharedEventProgress(event).filter(progress=>progress.authorId===uid&&progress.status!=='Targeting').map(progress=>({event,progress})));
-  view.innerHTML='<section class="panel"><div class="section-head"><h2>My manuscripts</h2><button class="primary" id="addSharedManuscript">Add manuscript</button></div>' +
-    '<p class="muted">Everyone in the lab can view these in your academic portfolio.</p>' +
-    '<p role="status" id="manuscriptSyncStatus">' + esc(manuscriptMigrationMessage) + '</p>' +
-    '<button class="secondary" id="retryManuscriptSharing">Retry sharing local manuscripts</button>' +
-    manuscriptRows(own) + '<a href="#members">Browse everyone’s portfolios</a></section>' +
-    '<section class="panel"><h2>My shared lab submissions</h2>' +
-    (linked.length ? linked.map(({event,progress})=>'<div class="pipeline-row"><div><button type="button" class="research-title-button" data-linked-event="'+esc(event.id)+'">'+esc(event.title)+'</button><p class="muted">'+esc(submissionLabel(progress.status))+
-      '</p></div></div>').join('') :
-      '<p class="empty">Track a shared event to see your submission here.</p>') + '</section>';
+  const stages=[...own.map(record=>record.stage),...linked.map(({progress})=>progress.status)];
+  const totals=submissionMetrics.map(metric=>({...metric,count:stages.filter(stage=>metric.key==='all'||submissionGroup(stage)===metric.key).length}));
+  const saved=readWorkspaceView('submissions');let selected=submissionMetrics.some(metric=>metric.key===saved.filter)?saved.filter:'all';
+  const helpOpen=$('#submissionViewHelp')?.open;
+  view.innerHTML=`<div class="workflow-screen submission-screen"><div class="workflow-metrics" role="group" aria-label="Submission stage views">${totals.map(metric=>workflowMetric(metric,'data-submission-view')).join('')}</div>
+    <div class="submission-overview"><p id="submissionViewContext" class="muted" role="status" aria-atomic="true"></p><details id="submissionViewHelp" class="workflow-disclosure" ${helpOpen?'open':''}><summary>About these views</summary><div class="workflow-disclosure-content muted">The counts include your manuscripts and stages you recorded on shared lab events. Outcomes include accepted, presented, published, rejected and withdrawn work. Your stage view is saved on this device.</div></details>
+      ${stages.length?`<div class="submission-mix" aria-hidden="true">${totals.slice(1).filter(metric=>metric.count).map(metric=>`<span data-group="${metric.key}" style="flex-grow:${metric.count}"></span>`).join('')}</div>`:''}</div>
+    <section class="panel workflow-list-panel" aria-labelledby="myManuscriptsTitle"><div class="section-head workflow-section-head"><div><h2 id="myManuscriptsTitle">${workspaceHeading('paper','My manuscripts')}</h2><p class="workflow-context muted">Visible to the lab in your academic portfolio.</p></div><button class="primary" id="addSharedManuscript">Add manuscript</button></div>
+    <p role="status" id="manuscriptSyncStatus">${esc(manuscriptMigrationMessage)}</p><button class="secondary" id="retryManuscriptSharing">Retry sharing local manuscripts</button>
+    <div id="myManuscriptsResults"></div><a class="workflow-portfolio-link" href="#members">Browse everyone’s portfolios</a></section>
+    <section class="panel workflow-list-panel" aria-labelledby="myLinkedTitle"><div class="section-head workflow-section-head"><h2 id="myLinkedTitle">${workspaceHeading('events-upcoming','My shared lab submissions')}</h2><span class="workspace-count" id="myLinkedCount"></span></div><div class="pipeline" id="myLinkedResults"></div></section></div>`;
+  const draw=()=>{
+    const matches=stage=>selected==='all'||selected===submissionGroup(stage);
+    const manuscripts=own.filter(record=>matches(record.stage)),linkedRows=linked.filter(({progress})=>matches(progress.status));
+    view.querySelectorAll('[data-submission-view]').forEach(button=>setWorkflowSelection(button,button.dataset.submissionView===selected));
+    $('#submissionViewContext').textContent=submissionMetrics.find(metric=>metric.key===selected).label+' · '+itemCount(manuscripts.length,'manuscript')+' · '+itemCount(linkedRows.length,'shared event');
+    $('#myManuscriptsResults').innerHTML=manuscripts.length?manuscriptRows(manuscripts,false,true):'<p class="empty">'+(selected==='all'?'No shared manuscripts yet.':'No manuscripts match this stage view.')+'</p>';
+    $('#myLinkedCount').textContent=itemCount(linkedRows.length,'event');
+    $('#myLinkedResults').innerHTML=linkedRows.length?linkedRows.map(({event,progress})=>'<div class="pipeline-row"><div><button type="button" class="research-title-button" data-linked-event="'+esc(event.id)+'">'+esc(event.title)+'</button>'+submissionStageBadge(submissionLabel(progress.status))+'</div></div>').join(''):
+      '<p class="empty">'+(selected==='all'?'Track a shared event to see your submission here.':'No shared events match this stage view.')+'</p>';
+    bindManuscriptRows(view);
+    view.querySelectorAll('[data-linked-event]').forEach(button=>button.onclick=()=>{const event=labState.events.find(event=>event.id===button.dataset.linkedEvent);if(event)showSharedDetails(event);});
+  };
+  view.querySelectorAll('[data-submission-view]').forEach(button=>button.onclick=()=>{selected=button.dataset.submissionView;saveWorkspaceView('submissions',{filter:selected});draw();});
   $('#addSharedManuscript').onclick=()=>openManuscriptForm();
   $('#retryManuscriptSharing').onclick=()=>publishLocalManuscripts();
   $('#retryManuscriptSharing').hidden=!submissions.some(record=>!record.sharedRecordId&&!record.sharedProfileId);
-  bindManuscriptRows(view);
-  view.querySelectorAll('[data-linked-event]').forEach(button=>button.onclick=()=>showSharedDetails(labState.events.find(event=>event.id===button.dataset.linkedEvent)));
+  draw();
 };
 document.addEventListener('click', event => {
   const button = event.target.closest('.member-deadline-open');

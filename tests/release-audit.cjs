@@ -76,6 +76,7 @@ async function main() {
     await page.locator('#personalBin [data-bin-action=restore]').click();
     await page.waitForSelector('#personalBin [data-bin-action=restore]',{state:'detached'});
     await go('deadlines');
+    await page.locator('#deadlineMore summary').click();
     await page.locator('[data-filter=today]').click();
     await page.getByRole('button',{name:/Edited audit event/}).waitFor();
     console.log('PASS offline reload, real IndexedDB create/edit/search/Bin/restore and deadline filtering');
