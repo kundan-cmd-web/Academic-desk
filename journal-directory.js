@@ -1,5 +1,5 @@
 import {labFirebaseConfig} from './lab-config.js';
-import {requestGeminiJournalDraft, requestGeminiJournalCalls} from './image-event-scan.js?v=26.12.17-3';
+import {requestGeminiJournalDraft, requestGeminiJournalCalls} from './image-event-scan.js?v=26.12.17-4';
 
 const fields = [
   ['name','Journal name'], ['publisher','Publisher'], ['indexing','Indexing'],
@@ -164,12 +164,21 @@ export function createJournalDirectory({view,isOpen,identity,getKey,esc,webLink}
     }).join('')}</dl>${journal.review ? `<p class="journal-review">${esc(journal.review)}</p>` : ''}
       ${site ? `<p>${external(site,'Open journal website')}</p>` : ''}
       <form class="journal-site-form"><label>Official website for CFP checks<input name="website" type="url" value="${esc(site)}"></label>
-      <button class="secondary" type="submit">Save checking link</button><p role="status"></p></form>`,trigger);
+      <div class="row-actions"><button class="secondary" type="submit" value="save">Save checking link</button>
+      <button class="primary" type="submit" value="check" ${state.checking || !navigator.onLine ? 'disabled' : ''}>Check this journal</button></div>
+      <p role="status"></p></form>`,trigger);
     element.querySelector('form').onsubmit = event => {
       event.preventDefault();
       if (!current(state)) return;
       const value = event.currentTarget.website.value.trim();
       if (value && !link(value)) {element.querySelector('[role=status]').textContent = 'Use an HTTP or HTTPS address.';return;}
+      if (event.submitter?.value === 'check') {
+        if (!value) {element.querySelector('[role=status]').textContent = 'Enter the official journal or CFP page.';return;}
+        if (state.checking || !navigator.onLine) return;
+        element.close();
+        check(state,true,[{id,name:journal.name,url:link(value)}]);
+        return;
+      }
       if (value) state.watch.urls[id] = link(value);
       else delete state.watch.urls[id];
       delete state.watch.attempted[id];
@@ -310,9 +319,9 @@ export function createJournalDirectory({view,isOpen,identity,getKey,esc,webLink}
     if (Date.now() < (state.watch.retryAfter || 0)) return;
     await check(state,false);
   }
-  async function check(state,manual) {
+  async function check(state,manual,selection) {
     if (!current(state) || state.loading || state.checking || !navigator.onLine) return;
-    const all = targets(state);
+    const all = selection || targets(state);
     const pending = all.filter(target=>target.url && (manual || Date.now()-(state.watch.attempted[target.id] || 0)>=interval));
     if (!pending.length && !manual) return;
     state.checking = true;
@@ -334,7 +343,7 @@ export function createJournalDirectory({view,isOpen,identity,getKey,esc,webLink}
         if (!current(state)) return;
         for (const [index,result] of results.entries()) {
           const target = batch[index];
-          state.watch.attempted[target.id] = Date.now();
+          if (!selection) state.watch.attempted[target.id] = Date.now();
           if (result.checked) checked++;
           processed++;
           for (const call of result.calls) {

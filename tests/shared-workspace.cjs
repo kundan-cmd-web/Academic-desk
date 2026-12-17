@@ -179,6 +179,10 @@ module.exports = async function checkSharedWorkspace(browser,origin) {
     await owner.getByRole('button',{name:'Check for calls',exact:true}).click();
     await owner.locator('#cfpStatus').getByText(/0 new calls/).waitFor();
     assert.equal(await cfp.count(),0);
+    await owner.getByRole('button',{name:'Example Research Journal',exact:true}).click();
+    await owner.getByRole('dialog',{name:'Example Research Journal'}).getByRole('button',{name:'Check this journal'}).click();
+    await owner.locator('#cfpStatus').getByText('1 of 1 sites checked. 0 new calls.',{exact:true}).waitFor();
+    assert.equal(await cfp.count(),0);
     await owner.getByRole('button',{name:'Add from website',exact:true}).click();
     const journalEditor=owner.getByRole('dialog',{name:'Add journal from website'});
     await journalEditor.getByLabel('Official journal website').fill('https://example.com/journal');
