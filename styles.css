@@ -709,7 +709,7 @@ body:has(.journal-directory) #globalSearch{display:none}
 .journal-filters{display:grid;grid-template-columns:minmax(0,2fr) minmax(0,1fr) minmax(0,1fr);gap:10px;margin-bottom:14px}
 .journal-filters input,.journal-filters select{min-height:44px;min-width:0}
 .journal-header-actions{align-items:end}
-.shortlist-search{width:clamp(180px,24vw,290px);max-width:100%}
+.shortlist-search{width:clamp(270px,28vw,330px);max-width:100%}
 .shortlist-search input,.shortlist-filters select{min-height:44px;width:100%}
 .shortlist-filters{display:flex;flex-wrap:wrap;align-items:end;gap:8px 14px;margin-bottom:14px}
 .shortlist-filters>label{min-width:125px}

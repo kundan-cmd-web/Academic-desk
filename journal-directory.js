@@ -1,7 +1,7 @@
 import {labFirebaseConfig} from './lab-config.js';
-import {isJournalCfpNoticeUrl, requestGeminiJournalDraft, requestGeminiJournalCalls, requestGeminiJournalMetrics} from './image-event-scan.js?v=26.12.18-14';
-import {metricChanges, metricIdentity, metricTitle, refreshFields, speedAvailability, speedEvidence, speedFields, speedText, speedValue, storedMetricEvidence, updateJournalMetrics} from './journal-metrics.js?v=26.12.18-14';
-import {exportCsv} from './csv-export.js?v=26.12.18-14';
+import {isJournalCfpNoticeUrl, requestGeminiJournalDraft, requestGeminiJournalCalls, requestGeminiJournalMetrics} from './image-event-scan.js?v=26.12.19-1';
+import {metricChanges, metricIdentity, metricTitle, refreshFields, speedAvailability, speedEvidence, speedFields, speedText, speedValue, storedMetricEvidence, updateJournalMetrics} from './journal-metrics.js?v=26.12.19-1';
+import {exportCsv} from './csv-export.js?v=26.12.19-1';
 
 const fields = [
   ['name','Journal name'], ['publisher','Publisher'], ['indexing','Indexing'],
@@ -968,8 +968,8 @@ export function createJournalDirectory({view,isOpen,identity,getKey,esc,webLink}
     view.innerHTML = `<section class="panel journal-directory" aria-labelledby="journalListTitle">
       <header class="section-head"><div><h2 id="journalListTitle">Journal List</h2>
       <p class="muted">Journal shortlists and calls for papers</p></div>
-      ${isApc?'':`<div class="row-actions journal-header-actions">${tab?`<label class="shortlist-search">Search journals
-      <input id="journalSearch" type="search" value="${esc(state.filters.query||'')}" placeholder="Name, publisher or research area"></label>`:''}
+      ${isApc?'':`<div class="row-actions journal-header-actions">${tab?`<label class="shortlist-search"><span class="sr-only">Search Journal, publisher or research area</span>
+      <input id="journalSearch" type="search" value="${esc(state.filters.query||'')}" placeholder="Search Journal, publisher or research area"></label>`:''}
       <button type="button" class="secondary" id="journalMetrics" aria-haspopup="dialog" ${!navigator.onLine||!state.loaded||state.failed?'disabled':''}>Refresh journal metrics</button>
       ${tab?'<button type="button" class="secondary" id="journalExport">Export CSV</button>':''}
       <button type="button" class="primary" id="journalAdd" ${!navigator.onLine||!state.loaded?'disabled':''}>Add from website</button></div>`}</header>
