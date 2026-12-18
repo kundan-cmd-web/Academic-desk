@@ -1,5 +1,5 @@
 import {labFirebaseConfig} from './lab-config.js';
-import {isJournalCfpNoticeUrl, requestGeminiJournalDraft, requestGeminiJournalCalls} from './image-event-scan.js?v=26.12.18-4';
+import {isJournalCfpNoticeUrl, requestGeminiJournalDraft, requestGeminiJournalCalls} from './image-event-scan.js?v=26.12.18-5';
 
 const fields = [
   ['name','Journal name'], ['publisher','Publisher'], ['indexing','Indexing'],
@@ -10,6 +10,10 @@ const fields = [
   ['apc','Article processing charge'], ['topics','Research areas'], ['note','Notes'],
 ];
 const metrics = fields.slice(3,7);
+const decimalMetric = new Intl.NumberFormat('en',{minimumFractionDigits:1,maximumFractionDigits:1,useGrouping:false});
+const apcTab = 'apc-support';
+const apcCatalog = 'https://window-sdlib.iitbhu.ac.in/onoslist';
+const apcGuidelines = 'https://window-sdlib.iitbhu.ac.in/guidelines';
 const baseUrl = 'https://firestore.googleapis.com/v1/projects/' +
   encodeURIComponent(labFirebaseConfig.projectId) + '/databases/(default)/documents';
 const interval = 24 * 60 * 60 * 1000;
@@ -27,7 +31,13 @@ function indexBadges(value) {
   if (declared.some(isWosIndex)) badges.unshift(editions.length ? 'Web of Science · '+editions.join(', ') : 'Web of Science');
   return badges;
 }
-const fieldValue = (value,field) => field === 'indexing' ? cleanIndexes(value) : value;
+function fieldValue(value,field) {
+  if (field==='indexing') return cleanIndexes(value);
+  if (!metrics.some(([key])=>key===field)) return value;
+  if (/^N\/?A$/i.test(value||'')) return 'NA';
+  if (['impactFactor','citeScore'].includes(field) && /^\d+(?:\.\d+)?$/.test(value||'')) return decimalMetric.format(Number(value));
+  return value;
+}
 const documentContents = snapshot => {
   const directory = JSON.parse(snapshot.fields?.contents?.stringValue || 'null');
   return directory?.schemaVersion === 1 && Array.isArray(directory.journals)
@@ -36,6 +46,7 @@ const documentContents = snapshot => {
     })) : [];
 };
 const wrap = stringValue => ({stringValue});
+const titleKey = value => canonical(value.replace(/&/g,' and '));
 const today = () => new Date(Date.now()-new Date().getTimezoneOffset()*60000).toISOString().slice(0,10);
 function noticeId(call) {
   const url = new URL(call.url);
@@ -135,6 +146,7 @@ export function createJournalDirectory({view,isOpen,identity,getKey,esc,webLink}
       const [personal,shared] = await Promise.allSettled([privateRequest,sharedRequest]);
       if (!current(state)) return;
       const tabs = [];
+      let apc;
       if (shared.status === 'fulfilled') {
         const additions = [];
         for (const snapshot of shared.value) {
@@ -143,6 +155,10 @@ export function createJournalDirectory({view,isOpen,identity,getKey,esc,webLink}
           if (snapshot.fields?.kind?.stringValue === 'workbook') {
             tabs.push({id,label:snapshot.fields.label?.stringValue || 'Lab list',journals});
           } else if(snapshot.fields?.kind?.stringValue === 'addition') additions.push(...journals);
+          else if (id===apcTab && snapshot.fields?.kind?.stringValue==='apc-support') {
+            const listed = journals.filter(row=>typeof row.publisher==='string'&&row.publisher);
+            apc={id,label:'IIT (BHU) APC support',journals:listed,byTitle:new Map(listed.map(row=>[titleKey(row.name),row]))};
+          }
         }
         tabs.sort((a,b) => a.label.localeCompare(b.label));
         tabs.push({id:'additions',label:'Lab additions',journals:additions});
@@ -155,10 +171,13 @@ export function createJournalDirectory({view,isOpen,identity,getKey,esc,webLink}
       }
       if (!current(state)) return;
       state.tabs = tabs;
+      state.apc = apc;
       state.loaded = true;
       state.failed = shared.status === 'rejected' || personal.status === 'rejected' ||
         ![200,403,404].includes(personal.value?.status);
-      if (!tabs.some(tab => tab.id === state.selected)) state.selected = tabs.some(tab => tab.id === 'private') ? 'private' : tabs[0]?.id;
+      if (!tabs.some(tab => tab.id === state.selected) && state.selected!==apc?.id) {
+        state.selected = tabs.some(tab => tab.id === 'private') ? 'private' : tabs[0]?.id;
+      }
     } catch {
       state.failed = true;
     } finally {
@@ -183,11 +202,14 @@ export function createJournalDirectory({view,isOpen,identity,getKey,esc,webLink}
   function detail(state,journal,trigger) {
     const id = canonical(journal.name);
     const site = state.watch.urls[id] || journal.url || journal.homepage || '';
-    const element = dialog(journal.name,`<dl class="journal-detail-grid">${fields.slice(1).map(([field,label]) => {
+    const eligible = state.apc?.byTitle.get(titleKey(journal.name));
+    const element = dialog(journal.name,`${eligible?`<p>${external(apcCatalog,'Listed for IIT (BHU) APC support')} · October 2026</p>`:''}
+      <dl class="journal-detail-grid">${fields.slice(1).map(([field,label]) => {
       const source = journal.sources?.[field];
       const provenance = [source?.year,source?.category].filter(Boolean).join(' · ');
-      const value = field==='indexing' ? indexBadges(journal[field]).join(' / ') : journal[field];
-      return `<div><dt>${label}</dt><dd>${esc(value || 'Not recorded')}${provenance ? ' · '+esc(provenance) : ''} ${external(source?.url,'Source')}</dd></div>`;
+      const value = field==='indexing' ? indexBadges(journal[field]).join(' / ') : fieldValue(journal[field],field);
+      return `<div><dt>${label}</dt><dd>${esc(value || 'Not recorded')}${provenance ? ' · '+esc(provenance) : ''} ${external(source?.url,'Source')}
+      ${source?.note?`<small>${esc(source.note)} ${external(source.publisherUrl,'Journal information')}</small>`:''}</dd></div>`;
     }).join('')}</dl>${journal.review ? `<p class="journal-review">${esc(journal.review)}</p>` : ''}
       ${site ? `<p>${external(site,'Open journal website')}</p>` : ''}
       <form class="journal-site-form"><label>Official website for CFP checks<input name="website" type="url" value="${esc(site)}"></label>
@@ -422,8 +444,50 @@ export function createJournalDirectory({view,isOpen,identity,getKey,esc,webLink}
       }
     }
   }
+  function renderApc(state) {
+    const catalog = state.apc.journals;
+    const publishers = [...new Set(catalog.map(row=>row.publisher))].sort((a,b)=>a.localeCompare(b));
+    const filter = state.apcFilter ||= {query:'',publisher:'',page:0};
+    const size = 25;
+    $('apcDirectory').innerHTML = `<p class="muted">October 2026 ONOS list. Funding is subject to author eligibility and available funds.
+      ${external(apcGuidelines,'Eligibility and how to apply')} · ${external(apcCatalog,'Official IIT (BHU) list')}</p>
+      <div class="journal-filters apc-filters"><label>Search APC titles<input type="search" id="apcSearch" value="${esc(filter.query)}" placeholder="Title, subject, publisher or ISSN"></label>
+      <label>Provider<select id="apcPublisher"><option value="">All providers</option>${publishers.map(name=>`<option ${name===filter.publisher?'selected':''}>${esc(name)}</option>`).join('')}</select></label></div>
+      <p class="muted" id="apcCount" role="status"></p><ul class="journal-results apc-results" id="apcRows"></ul>
+      <div class="row-actions apc-pages"><button type="button" class="secondary" id="apcPrev">Previous</button>
+      <button type="button" class="secondary" id="apcNext">Next</button></div>`;
+    const draw = () => {
+      const terms = titleKey(filter.query).split(' ').filter(Boolean);
+      const compact = filter.query.trim().replace(/[\s-]/g,'').toUpperCase();
+      const rows = catalog.filter(row=>{
+        if (filter.publisher && row.publisher!==filter.publisher) return false;
+        const searchable = titleKey([row.name,row.publisher,row.topics,row.issn,row.eissn].filter(Boolean).join(' '));
+        return terms.every(term=>searchable.includes(term)) || (/^\d{4,7}[\dX]?$/.test(compact) &&
+          [row.issn,row.eissn].some(id=>id?.replace('-','').toUpperCase().includes(compact)));
+      });
+      const start = filter.page*size;
+      $('apcCount').textContent = rows.length ? `Showing ${start+1}–${Math.min(start+size,rows.length)} of ${rows.length} titles` : 'No matching titles';
+      $('apcRows').innerHTML = rows.slice(start,start+size).map(row=>`<li class="journal-result apc-result"><div>
+        <strong>${esc(row.name)}</strong><p class="muted">${esc(row.publisher)}</p>${row.topics?`<p>${esc(row.topics)}</p>`:''}</div>
+        <dl>${[['issn','Print ISSN'],['eissn','Online ISSN']].filter(([key])=>row[key]).map(([key,label])=>`<div><dt>${label}</dt><dd>${esc(row[key])}</dd></div>`).join('')}</dl></li>`).join('');
+      $('apcPrev').disabled = filter.page===0;
+      $('apcNext').disabled = start+size>=rows.length;
+    };
+    const changeFilter = () => {
+      filter.query = $('apcSearch').value;
+      filter.publisher = $('apcPublisher').value;
+      filter.page = 0;
+      draw();
+    };
+    $('apcSearch').oninput = $('apcPublisher').onchange = changeFilter;
+    $('apcPrev').onclick = () => {filter.page--;draw();};
+    $('apcNext').onclick = () => {filter.page++;draw();};
+    draw();
+  }
   function render(state=start()) {
     if (!state || !current(state)) return;
+    const isApc = state.selected===apcTab && state.apc;
+    const tabs = state.apc ? [...state.tabs,state.apc] : state.tabs;
     const tab = state.tabs.find(tab=>tab.id===state.selected);
     const journals = [...(tab?.journals || [])].sort((a,b)=>a.name.localeCompare(b.name));
     const options = (values,selected) => values.map(value=>`<option ${value===selected?'selected':''}>${esc(value)}</option>`).join('');
@@ -433,18 +497,19 @@ export function createJournalDirectory({view,isOpen,identity,getKey,esc,webLink}
     view.innerHTML = `<section class="panel journal-directory" aria-labelledby="journalListTitle">
       <header class="section-head"><div><h2 id="journalListTitle">Journal List</h2>
       <p class="muted">Journal shortlists and calls for papers</p></div>
-      <button type="button" class="primary" id="journalAdd" ${!navigator.onLine||!state.loaded?'disabled':''}>Add from website</button></header>
-      <div class="journal-watch"><div class="row-actions"><button class="secondary" type="button" id="cfpCheck">Check for calls</button>
+      ${isApc?'':`<button type="button" class="primary" id="journalAdd" ${!navigator.onLine||!state.loaded?'disabled':''}>Add from website</button>`}</header>
+      ${isApc?'':`<div class="journal-watch"><div class="row-actions"><button class="secondary" type="button" id="cfpCheck">Check for calls</button>
       <button class="secondary" type="button" id="cfpRetry" hidden>Retry unchecked sites</button>
       <button class="secondary" type="button" id="cfpRead">Journal calls</button></div>
       <label><input type="checkbox" id="cfpAuto" ${state.watch.auto?'checked':''}> Check daily while the app is open and online</label>
       <p class="muted">Checks use your Gemini API key and quota. Alerts appear here on this device.</p>
-      <p class="muted" role="status" id="cfpStatus"></p></div>
+      <p class="muted" role="status" id="cfpStatus"></p></div>`}
       ${state.loading&&!state.loaded?'<p role="status">Loading journal lists…</p>':''}
       ${!navigator.onLine&&!state.loaded?'<p>Connect to the internet to open Journal List.</p>':''}
       ${state.failed?'<p>Some lists could not load. <button class="secondary" type="button" id="journalRetry">Retry</button></p>':''}
-      <div class="row-actions journal-tabs" role="group" aria-label="Journal shortlists">${state.tabs.map(tab=>
+      <div class="row-actions journal-tabs" role="group" aria-label="Journal lists">${tabs.map(tab=>
         `<button type="button" class="secondary" data-journal-tab="${esc(tab.id)}" aria-pressed="${tab.id===state.selected}">${esc(tab.label)} (${tab.journals.length})</button>`).join('')}</div>
+      ${isApc?'<div id="apcDirectory"></div>':''}
       ${tab?`<div class="journal-filters"><label>Search journals<input id="journalSearch" type="search" value="${esc(state.filters.query||'')}" placeholder="Name, publisher or research area"></label>
       <label>Indexing<select id="journalIndex"><option value="">All indexes</option>
       ${wosNames.length?`<optgroup label="Web of Science (WoS)"><option value="@wos" ${state.filters.index==='@wos'?'selected':''}>All Web of Science entries</option>
@@ -454,6 +519,14 @@ export function createJournalDirectory({view,isOpen,identity,getKey,esc,webLink}
       <p class="muted" id="journalCount" role="status"></p><ul class="journal-results" id="journalResults"></ul>`:''}</section>`;
     notifyStatus(state);
     $('journalRetry')?.addEventListener('click',()=>load(state,true));
+    for (const button of view.querySelectorAll('[data-journal-tab]')) button.onclick = () => {
+      const id = button.dataset.journalTab;
+      state.selected=id;
+      state.filters={};
+      render(state);
+      [...view.querySelectorAll('[data-journal-tab]')].find(button=>button.dataset.journalTab===id)?.focus();
+    };
+    if (isApc) {renderApc(state);return;}
     $('journalAdd').onclick = () => importer(state,$('journalAdd'));
     $('cfpCheck').onclick = () => check(state,true);
     $('cfpRetry').onclick = () => check(state,true,state.retryTargets);
@@ -462,13 +535,6 @@ export function createJournalDirectory({view,isOpen,identity,getKey,esc,webLink}
       state.watch.auto = event.target.checked;
       saveWatch(state);
       if (state.watch.auto) automaticCheck(state);
-    };
-    for (const button of view.querySelectorAll('[data-journal-tab]')) button.onclick = () => {
-      const id = button.dataset.journalTab;
-      state.selected=id;
-      state.filters={};
-      render(state);
-      [...view.querySelectorAll('[data-journal-tab]')].find(button=>button.dataset.journalTab===id)?.focus();
     };
     if (!tab) return;
     const draw = () => {
@@ -482,8 +548,9 @@ export function createJournalDirectory({view,isOpen,identity,getKey,esc,webLink}
         <button type="button" class="research-title-button" data-journal-row="${i}">${esc(journal.name)}</button>
         ${journal.publisher?`<p class="muted">${esc(journal.publisher)}</p>`:''}
         <div class="journal-tags">${indexBadges(journal.indexing).map(value=>`<span class="event-type-label">${esc(value)}</span>`).join('')}
+        ${state.apc?.byTitle.has(titleKey(journal.name))?'<span class="event-type-label">ONOS APC list</span>':''}
         ${journal.review?'<span class="journal-review">Indexing needs review</span>':''}</div></div>
-        <dl class="journal-metrics">${metrics.map(([field,label])=>`<div><dt>${label}</dt><dd>${esc(journal[field] || '–')}</dd></div>`).join('')}</dl></li>`).join('') ||
+        <dl class="journal-metrics">${metrics.map(([field,label])=>`<div><dt>${label}</dt><dd>${esc(fieldValue(journal[field],field) || '–')}</dd></div>`).join('')}</dl></li>`).join('') ||
         '<li class="empty">No journals match this view.</li>';
       for (const button of view.querySelectorAll('[data-journal-row]')) button.onclick = ()=>detail(state,matches[Number(button.dataset.journalRow)],button);
     };

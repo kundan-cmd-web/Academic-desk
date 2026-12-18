@@ -730,6 +730,14 @@ body:has(.journal-directory) #globalSearch{display:none}
 .journal-calls{list-style:none;margin:0 0 14px;padding:0}
 .journal-calls li{padding:10px 0;border-bottom:1px solid var(--line);overflow-wrap:anywhere}
 .journal-calls p{margin:4px 0 0;color:var(--muted)}
+.apc-filters{grid-template-columns:minmax(0,2fr) minmax(0,1fr);margin-top:12px}
+.apc-result{grid-template-columns:minmax(0,1fr) auto;align-items:start}
+.apc-result p{margin:4px 0;color:var(--muted)}
+.apc-result dl{display:flex;flex-wrap:wrap;gap:6px 16px;margin:0}
+.apc-result dt{font-size:.75rem;color:var(--muted)}
+.apc-result dd{margin:0;font-variant-numeric:tabular-nums}
+.apc-pages{margin-top:12px}
+.journal-detail-grid dd small{display:block;margin-top:4px}
 .journal-directory button,.journal-site-form button,.journal-import button{min-height:44px}
 .journal-detail-grid{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:8px;margin:0;overflow-wrap:anywhere}
 .journal-detail-grid>div{padding:10px;border-radius:8px;background:var(--soft)}

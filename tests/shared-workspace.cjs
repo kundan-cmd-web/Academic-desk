@@ -13,8 +13,8 @@ module.exports = async function checkSharedWorkspace(browser,origin) {
   const unavailableJournal='https://unavailable.example/journal';
   const workingJournal='https://working.example/journal';
   const journalDirectory={schemaVersion:1,sheet:'Journal List',journals:[
-    {name:'Example Research Journal',publisher:'Test Press',indexing:'Scopus, SSCI',quartile:'Q1',impactFactor:'3.2',citeScore:'5.1',decisionTime:'14 days',reviewTime:'8 weeks',acceptanceRate:'5.40%',apc:'$3,800',topics:'Urban accessibility',note:'Special issue reference',url:'https://example.com/journal'},
-    {name:'Example Methods Journal',publisher:'Lab Press',indexing:'AHCI, ESCI',quartile:'Q2',topics:'Research methods'},
+    {name:'Example Research Journal',publisher:'Test Press',indexing:'Scopus, SSCI',quartile:'Q1',impactFactor:'3.246',citeScore:'5',decisionTime:'14 days',reviewTime:'8 weeks',acceptanceRate:'5.40%',apc:'$3,800',topics:'Urban accessibility',note:'Special issue reference',url:'https://example.com/journal'},
+    {name:'Example Methods Journal',publisher:'Lab Press',indexing:'AHCI, ESCI',quartile:'Q2',wosQuartile:'N/A',topics:'Research methods'},
   ]};
   const enc = stringValue => ({stringValue});
   const sharedJournals = ['Akhil','Apoorva'].map(label=>({
@@ -22,6 +22,13 @@ module.exports = async function checkSharedWorkspace(browser,origin) {
       contents:enc(JSON.stringify({schemaVersion:1,journals:[{name:label+' journal',indexing:'SSCI',review:'Conflicting workbook indexing.',
         url:label==='Akhil'?unavailableJournal:workingJournal}]}))},
   }));
+  sharedJournals.push({name:'documents/sharedJournalLists/apc-support',fields:{
+    kind:enc('apc-support'),label:enc('IIT (BHU) APC support'),
+    contents:enc(JSON.stringify({schemaVersion:1,journals:[
+      {name:'Example Research Journal',publisher:'Test Press',eissn:'1234-5679',topics:'Planning'},
+      ...Array.from({length:26},(_,n)=>({name:`Waiver example ${n+1}`,publisher:'Other Provider',topics:'Engineering',url:'https://apc.example/'+n})),
+    ]})),
+  }});
   const lookup = (collection,id) => id ? records[collection][id] || null : Object.entries(records[collection]);
   const app = 'export const initializeApp=()=>({});';
   const auth = `const withToken=user=>user&&Object.assign(user,{getIdToken:async()=>user.uid});
@@ -172,6 +179,10 @@ module.exports = async function checkSharedWorkspace(browser,origin) {
     assert.equal(await owner.getByText('AHCI',{exact:true}).count(),0);
     assert.equal(await owner.getByText('Web of Science · SSCI',{exact:true}).count(),1);
     assert.equal(await owner.getByText('Web of Science · ESCI',{exact:true}).count(),1);
+    assert.equal(await owner.getByText('ONOS APC list',{exact:true}).count(),1);
+    assert.equal(await owner.getByText('3.2',{exact:true}).count(),1);
+    assert.equal(await owner.getByText('5.0',{exact:true}).count(),1);
+    assert.equal(await owner.getByText('NA',{exact:true}).count(),1);
     await owner.locator('#journalIndex').selectOption('@wos');
     assert.equal(await owner.locator('#journalCount').textContent(),'2 of 2 journals');
     await owner.locator('#journalIndex').selectOption('SSCI');
@@ -197,12 +208,26 @@ module.exports = async function checkSharedWorkspace(browser,origin) {
       await owner.locator('#journalIndex').selectOption('');
       await owner.locator('#journalQuartile').selectOption('');
     }
+    await owner.getByRole('button',{name:'IIT (BHU) APC support (27)',exact:true}).click();
+    assert.equal(await owner.locator('#apcRows > li').count(),25);
+    await owner.locator('#apcNext').click();
+    await owner.locator('#apcCount').getByText('Showing 26–27 of 27 titles',{exact:true}).waitFor();
+    assert.equal(await owner.locator('#apcRows > li').count(),2);
+    await owner.locator('#apcSearch').fill('12345679');
+    await owner.locator('#apcRows').getByText('Example Research Journal',{exact:true}).waitFor();
+    assert.equal(await owner.locator('#apcRows > li').count(),1);
+    await owner.locator('#apcPublisher').selectOption('Other Provider');
+    await owner.locator('#apcCount').getByText('No matching titles',{exact:true}).waitFor();
+    assert.equal(await owner.locator('#cfpCheck').count(),0);
+    await owner.getByRole('button',{name:'My private list (2)',exact:true}).click();
     await member.evaluate(()=>location.hash='journal-list');
     await member.getByRole('button',{name:'Akhil (1)',exact:true}).waitFor();
     await member.getByText('Indexing needs review',{exact:true}).waitFor();
     await member.getByRole('button',{name:'Apoorva (1)',exact:true}).click();
     await member.getByRole('button',{name:'Apoorva journal',exact:true}).waitFor();
     assert.equal(await member.getByRole('button',{name:/My private list|Example Research Journal/}).count(),0);
+    await member.getByRole('button',{name:'IIT (BHU) APC support (27)',exact:true}).click();
+    await member.locator('#apcCount').getByText('Showing 1–25 of 27 titles',{exact:true}).waitFor();
     await owner.evaluate(()=>localStorage.setItem('academic-desk-gemini-key:owner','mock-key'));
     await owner.getByRole('button',{name:'Check for calls',exact:true}).click();
     const cfp=owner.getByRole('dialog',{name:'New journal calls for papers'});
