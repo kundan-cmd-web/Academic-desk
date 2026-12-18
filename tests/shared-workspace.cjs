@@ -89,16 +89,27 @@ module.exports = async function checkSharedWorkspace(browser,origin) {
             return route.fulfill({headers:cors,status:503,json:{error:{message:'Temporarily unavailable'}}});
           }
           if (targets.some(journal=>journal.url===source)) planningScans++;
-          const verified=[source,workingJournal].map(url=>({retrieved_url:url,status:'success'}));
+          const planningUrl=planningScans>1?'https://example.com/short/cfp':'https://example.com/journal/sample/cfp';
+          const designUrl='https://example.com/journal/sample/design';
+          const wrongYearUrl='https://example.com/journal/sample/wrong-year';
+          const verified=[source,workingJournal,planningUrl,designUrl,wrongYearUrl].map(url=>({retrieved_url:url,status:'success'}));
           const draft={name:{source,value:'Website Evidence Journal'},publisher:{source,value:'Evidence Press'},
             impactFactor:{source,value:'3.2',year:'2025'},indexing:{source,value:'AHCI, SCIE'},
             citeScore:{source:'https://unread.example/metrics',value:'8.4'}};
-          const results=targets.filter(journal=>[source,workingJournal].includes(journal.url)).map(({id,url})=>({id,readUrl:url,calls:url===workingJournal?[]:[
-            {title:'Planning Futures',url:planningScans>1?'https://example.com/short/cfp':'https://example.com/journal/cfp',evidenceUrl:source,deadline:'2199-12-31',openWithoutDate:false},
-            ...(planningScans>1 ? [{title:'Design Futures',url:'https://example.com/journal/design',evidenceUrl:source,deadline:'2199-12-30',openWithoutDate:false}] : []),
-            {title:'Expired',url:'https://example.com/journal/old',evidenceUrl:source,deadline:'2000-01-01',openWithoutDate:false},
-            {title:'Wrong publisher',url:'https://foreign.example/cfp',evidenceUrl:source,deadline:'2199-12-31',openWithoutDate:false},
-          ]}));
+          const candidates=[
+            {title:'Planning Futures',url:planningUrl,deadline:'2199-12-31'},
+            ...(planningScans>1 ? [{title:'Design Futures',url:designUrl,deadline:'2199-12-30'}] : []),
+            {title:'Wrong year on journal index',url:wrongYearUrl,deadline:'2199-12-31'},
+            {title:'Homepage only',url:source,deadline:'2199-12-31'},
+            {title:'Expired',url:'https://example.com/journal/old',deadline:'2000-01-01'},
+            {title:'Wrong publisher',url:'https://foreign.example/cfp',deadline:'2199-12-31'},
+          ];
+          const results=targets.filter(journal=>verified.some(page=>page.retrieved_url===journal.url)).map(({id,url})=>({id,readUrl:url,
+            calls:(url===source?candidates:candidates.filter(candidate=>candidate.url===url)).map(candidate=>({
+              ...candidate,evidenceUrl:url,openWithoutDate:false,
+              deadline:url===wrongYearUrl?'2000-12-31':candidate.deadline,
+            })),
+          }));
           return route.fulfill({headers:cors,json:{steps:[{type:'url_context_result',result:verified},
             {type:'model_output',content:[{type:'text',text:JSON.stringify(forCalls?{results}:draft)}]}]}});
         }
@@ -192,7 +203,7 @@ module.exports = async function checkSharedWorkspace(browser,origin) {
     assert.match(await owner.locator('#cfpStatus').textContent(),/^2 of 3 sites checked\. 1 new call\. 1 could not be confirmed\./);
     assert.ok(failedPublisherRequests>=3);
     assert.equal(workingPublisherRequests,2);
-    assert.equal(await cfp.getByText(/Expired|Wrong publisher/).count(),0);
+    assert.equal(await cfp.getByText(/Expired|Wrong publisher|Wrong year|Homepage only/).count(),0);
     await owner.keyboard.press('Escape');
     await owner.getByRole('button',{name:'Check for calls',exact:true}).press('Enter');
     await cfp.getByRole('link',{name:'Design Futures'}).waitFor();

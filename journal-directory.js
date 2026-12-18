@@ -1,5 +1,5 @@
 import {labFirebaseConfig} from './lab-config.js';
-import {requestGeminiJournalDraft, requestGeminiJournalCalls} from './image-event-scan.js?v=26.12.18-2';
+import {isJournalCfpNoticeUrl, requestGeminiJournalDraft, requestGeminiJournalCalls} from './image-event-scan.js?v=26.12.18-3';
 
 const fields = [
   ['name','Journal name'], ['publisher','Publisher'], ['indexing','Indexing'],
@@ -70,7 +70,7 @@ export function createJournalDirectory({view,isOpen,identity,getKey,esc,webLink}
   }
   function activeCalls(state,ids) {
     const entries = ids ? [...ids].map(id => state.watch.calls[id]) : Object.values(state.watch.calls);
-    return entries.filter(call => !call.deadline || call.deadline >= today())
+    return entries.filter(call => isJournalCfpNoticeUrl(call.url) && (!call.deadline || call.deadline >= today()))
       .sort((a,b) => (a.deadline || '9999').localeCompare(b.deadline || '9999') || a.title.localeCompare(b.title));
   }
   function clear() {
