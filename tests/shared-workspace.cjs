@@ -7,6 +7,7 @@ module.exports = async function checkSharedWorkspace(browser,origin) {
   },labAnnouncements:{},labReminders:{},labUpdates:{}};
   const clients = [];
   const failures = [];
+  let planningScans = 0;
   const journalDirectory={schemaVersion:1,sheet:'Journal List',journals:[
     {name:'Example Research Journal',publisher:'Test Press',indexing:'Scopus, SSCI',quartile:'Q1',impactFactor:'3.2',citeScore:'5.1',decisionTime:'14 days',reviewTime:'8 weeks',acceptanceRate:'5.40%',apc:'$3,800',topics:'Urban accessibility',note:'Special issue reference',url:'https://example.com/journal'},
     {name:'Example Methods Journal',publisher:'Lab Press',indexing:'AHCI, ESCI',quartile:'Q2',topics:'Research methods'},
@@ -75,12 +76,14 @@ module.exports = async function checkSharedWorkspace(browser,origin) {
           const forCalls=input.includes('Return one result per input id');
           const targets=forCalls?JSON.parse(input.split('\n')[1]):[];
           const source='https://example.com/journal';
+          if (targets.some(journal=>journal.url===source)) planningScans++;
           const verified={retrieved_url:source,status:'success'};
           const draft={name:{source,value:'Website Evidence Journal'},publisher:{source,value:'Evidence Press'},
             impactFactor:{source,value:'3.2',year:'2025'},indexing:{source,value:'AHCI, SCIE'},
             citeScore:{source:'https://unread.example/metrics',value:'8.4'}};
           const results=targets.filter(journal=>journal.url===source).map(({id})=>({id,readUrl:source,calls:[
             {title:'Planning Futures',url:'https://example.com/journal/cfp',evidenceUrl:source,deadline:'2199-12-31',openWithoutDate:false},
+            ...(planningScans>1 ? [{title:'Design Futures',url:'https://example.com/journal/design',evidenceUrl:source,deadline:'2199-12-30',openWithoutDate:false}] : []),
             {title:'Expired',url:'https://example.com/journal/old',evidenceUrl:source,deadline:'2000-01-01',openWithoutDate:false},
             {title:'Wrong publisher',url:'https://foreign.example/cfp',evidenceUrl:source,deadline:'2199-12-31',openWithoutDate:false},
           ]}));
@@ -175,9 +178,11 @@ module.exports = async function checkSharedWorkspace(browser,origin) {
     const cfp=owner.getByRole('dialog',{name:'New journal calls for papers'});
     await cfp.getByRole('link',{name:'Planning Futures'}).waitFor();
     assert.equal(await cfp.getByText(/Expired|Wrong publisher/).count(),0);
+    await owner.keyboard.press('Escape');
+    await owner.getByRole('button',{name:'Check for calls',exact:true}).press('Enter');
+    await cfp.getByRole('link',{name:'Design Futures'}).waitFor();
+    assert.equal(await cfp.getByRole('link',{name:'Planning Futures'}).count(),0);
     await cfp.getByRole('button',{name:'Mark these as read'}).click();
-    await owner.getByRole('button',{name:'Check for calls',exact:true}).click();
-    await owner.locator('#cfpStatus').getByText(/0 new calls/).waitFor();
     assert.equal(await cfp.count(),0);
     await owner.getByRole('button',{name:'Example Research Journal',exact:true}).click();
     await owner.getByRole('dialog',{name:'Example Research Journal'}).getByRole('button',{name:'Check this journal'}).click();

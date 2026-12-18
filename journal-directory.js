@@ -1,5 +1,5 @@
 import {labFirebaseConfig} from './lab-config.js';
-import {requestGeminiJournalDraft, requestGeminiJournalCalls} from './image-event-scan.js?v=26.12.17-4';
+import {requestGeminiJournalDraft, requestGeminiJournalCalls} from './image-event-scan.js?v=26.12.18-1';
 
 const fields = [
   ['name','Journal name'], ['publisher','Publisher'], ['indexing','Indexing'],
@@ -53,8 +53,9 @@ export function createJournalDirectory({view,isOpen,identity,getKey,esc,webLink}
   function saveWatch(state) {
     try {localStorage.setItem(storageKey(state),JSON.stringify(state.watch));} catch {}
   }
-  function activeCalls(state) {
-    return Object.values(state.watch.calls).filter(call => !call.deadline || call.deadline >= today())
+  function activeCalls(state,ids) {
+    const entries = ids ? [...ids].map(id => state.watch.calls[id]) : Object.values(state.watch.calls);
+    return entries.filter(call => !call.deadline || call.deadline >= today())
       .sort((a,b) => (a.deadline || '9999').localeCompare(b.deadline || '9999') || a.title.localeCompare(b.title));
   }
   function clear() {
@@ -176,7 +177,7 @@ export function createJournalDirectory({view,isOpen,identity,getKey,esc,webLink}
         if (!value) {element.querySelector('[role=status]').textContent = 'Enter the official journal or CFP page.';return;}
         if (state.checking || !navigator.onLine) return;
         element.close();
-        check(state,true,[{id,name:journal.name,url:link(value)}]);
+        check(state,true,[{id,name:journal.name,url:link(value)}],link(value)!==link(site));
         return;
       }
       if (value) state.watch.urls[id] = link(value);
@@ -297,9 +298,9 @@ export function createJournalDirectory({view,isOpen,identity,getKey,esc,webLink}
     }
     return [...matches.values()];
   }
-  function callsDialog(state,trigger,newOnly=false) {
-    const calls = activeCalls(state).filter(call => !newOnly || !call.read);
-    const element = dialog(newOnly?'New journal calls for papers':'Journal calls for papers',
+  function callsDialog(state,trigger,newIds) {
+    const calls = activeCalls(state,newIds);
+    const element = dialog(newIds?'New journal calls for papers':'Journal calls for papers',
       calls.length ? `<ul class="journal-calls">${calls.map(call=>`<li><strong>${external(call.url,call.title)}</strong>
       <p>${esc(call.journal)} · ${call.deadline ? 'Due '+esc(call.deadline) : 'Open · date unspecified'}</p></li>`).join('')}</ul>
       <button class="secondary" type="button" data-cfp-read>Mark these as read</button>` :
@@ -319,16 +320,17 @@ export function createJournalDirectory({view,isOpen,identity,getKey,esc,webLink}
     if (Date.now() < (state.watch.retryAfter || 0)) return;
     await check(state,false);
   }
-  async function check(state,manual,selection) {
+  async function check(state,manual,selection,exactPage=false) {
     if (!current(state) || state.loading || state.checking || !navigator.onLine) return;
     const all = selection || targets(state);
     const pending = all.filter(target=>target.url && (manual || Date.now()-(state.watch.attempted[target.id] || 0)>=interval));
     if (!pending.length && !manual) return;
     state.checking = true;
     notifyStatus(state);
-    let checked = 0, processed = 0, discovered = 0;
+    let checked = 0, processed = 0;
+    const newIds = new Set();
     const missing = all.filter(target=>!target.url).length;
-    const summary = () => `${checked} of ${pending.length} sites checked. ${discovered} new ${discovered===1?'call':'calls'}.` +
+    const summary = () => `${checked} of ${pending.length} sites checked. ${newIds.size} new ${newIds.size===1?'call':'calls'}.` +
       (processed > checked ? ` ${processed-checked} could not be confirmed.` : '') + (missing ? ` ${missing} need an official link.` : '');
     try {
       if (!pending.length) {state.status = summary();return;}
@@ -339,7 +341,7 @@ export function createJournalDirectory({view,isOpen,identity,getKey,esc,webLink}
         state.status = `Checking journal websites · ${processed} of ${pending.length} processed…`;
         notifyStatus(state);
         const batch = pending.slice(start,start+4);
-        const results = await requestGeminiJournalCalls(batch,key,today(),state.controller.signal);
+        const results = await requestGeminiJournalCalls(batch,key,today(),state.controller.signal,exactPage);
         if (!current(state)) return;
         for (const [index,result] of results.entries()) {
           const target = batch[index];
@@ -349,7 +351,7 @@ export function createJournalDirectory({view,isOpen,identity,getKey,esc,webLink}
           for (const call of result.calls) {
             const id = noticeId(call);
             const previous = state.watch.calls[id];
-            if (!previous) discovered++;
+            if (!previous) newIds.add(id);
             state.watch.calls[id] = {...call,read:Boolean(previous?.read)};
           }
         }
@@ -365,8 +367,8 @@ export function createJournalDirectory({view,isOpen,identity,getKey,esc,webLink}
     } finally {
       state.checking = false;
       notifyStatus(state);
-      if (discovered && current(state) && !document.querySelector('dialog[open]')) {
-        callsDialog(state,$('cfpRead'),true);
+      if (current(state) && activeCalls(state,newIds).length && !document.querySelector('dialog[open]')) {
+        callsDialog(state,$('cfpRead'),newIds);
       }
     }
   }
