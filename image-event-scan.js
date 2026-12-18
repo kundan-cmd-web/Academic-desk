@@ -1,4 +1,4 @@
-import {cleanMetricValue,metricTitle,refreshFields} from './journal-metrics.js?v=26.12.18-7';
+import {cleanMetricValue,metricTitle,refreshFields} from './journal-metrics.js?v=26.12.18-8';
 
 const model = 'gemini-3.5-flash-lite';
 const textFields = ['title', 'organizer', 'publication', 'country', 'city', 'fee', 'tags', 'notes'];
@@ -239,7 +239,11 @@ export async function requestGeminiJournalMetrics(targets,key,signal) {
     const site = safeSourceUrl(website || '');
     const slug = metricTitle(name).replaceAll(' ','-');
     const known = sources.flatMap(source=>[source?.url,source?.publisherUrl]).map(safeSourceUrl).filter(Boolean);
-    const urls = [...new Set([site,...known,'https://researchjournalrank.com/journal/'+encodeURIComponent(slug)].filter(Boolean))].slice(0,6);
+    const issn = sources.map(source=>String(source?.note || '').match(/\bISSN (\d{4}-\d{3}[\dX])/i)?.[1]).find(Boolean);
+    const profile = issn ? `https://journalcompass.com/en/journals/${encodeURIComponent(slug)}-${issn.replace('-','').toLowerCase()}.html` : '';
+    // The generic JCR search page needs JavaScript. Send an exact-title profile instead.
+    const direct = known.filter(url=>url!=='https://absnexora.com/journal-rankings/jcr/');
+    const urls = [...new Set([site,profile,...direct,'https://researchjournalrank.com/journal/'+encodeURIComponent(slug)].filter(Boolean))].slice(0,6);
     return {id,name,urls,site};
   });
   const urls = [...new Set(rows.flatMap(row=>row.urls))];
@@ -252,6 +256,8 @@ Each result has id, journal (the actual title on the evidence page), and metrics
 Fields: impactFactor (Clarivate Journal Impact Factor), citeScore (annual Elsevier Scopus CiteScore), quartile (best CiteScore category Q1–Q4), wosQuartile (best JCR Impact Factor category Q1–Q4), scopusIndexing (Scopus), wosIndexing (comma-separated SCI, SCIE, SSCI or ESCI).
 Each field is an object with value (string), source (exact retrieved URL), year (four-digit reporting year), and category for quartiles.
 Return the latest explicit metric year for each field. Give the metric data year, not the publication year. For indexing use the stated edition or dated coverage year.
+The annual JCR release year is one year after the data year. When the page explicitly labels a Clarivate annual release, use the corresponding data year for its JCR quartile and edition. Prefer an explicitly dated publisher or Clarivate Journal Impact Factor over undated reported values.
+If the source explicitly says the journal is active in a dated Scopus Source List, return Scopus indexing with the year of that list. A dated JCR Web of Science edition can establish WoS indexing.
 For an indexing field, use "Not indexed" only when its official database explicitly confirms current non-coverage or discontinuation. No search result or missing coverage never proves this.
 Only use a journal-specific publisher, Scopus, Clarivate, or supplied metrics source. Do not use SJR quartiles, JCI quartiles, CiteScore Tracker, guesses, or data without a reporting year.
 Leave a field out if it is unconfirmed. Use a separate result for each exact journal. Do not assume that a predecessor or a similarly named title has the same metrics.`,
@@ -280,6 +286,10 @@ Leave a field out if it is unconfirmed. Use a separate result for each exact jou
           (field.endsWith('uartile') && !category)) continue;
       const domain = new URL(url).hostname.toLowerCase();
       const isDomain = allowed=>domain===allowed || domain.endsWith('.'+allowed);
+      const isWos = ['impactFactor','wosQuartile','wosIndexing'].includes(field);
+      // These two sources publish different metric families.
+      if ((isWos && isDomain('researchjournalrank.com')) || (!isWos && isDomain('absnexora.com')) ||
+          (field==='impactFactor' && isDomain('journalcompass.com'))) continue;
       if (value==='Not indexed' && !(field==='scopusIndexing' ? isDomain('scopus.com') :
         isDomain('clarivate.com') || isDomain('webofscience.com'))) continue;
       if (!row.urls.includes(url) && rows.some(other=>other!==row && other.urls.includes(url))) continue;

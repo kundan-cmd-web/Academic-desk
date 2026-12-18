@@ -13,6 +13,18 @@ export function metricTitle(value) {
     .match(/[\p{L}\p{N}]+/gu)?.join(' ') || '';
 }
 
+export function metricIdentity(journal) {
+  const scopusIds = new Set();
+  for (const source of Object.values(journal.sources || {})) {
+    for (const value of [source?.url,source?.publisherUrl]) {
+      const id = /^https:\/\/(?:www\.)?scopus\.com\/sourceid\/(\d+)(?:[/?#]|$)/i.exec(value || '')?.[1];
+      if (id) scopusIds.add(id);
+    }
+  }
+  const edition = scopusIds.size===1 ? 'Scopus '+[...scopusIds][0] : 'Publisher '+metricTitle(journal.publisher);
+  return metricTitle(journal.name)+'\n'+edition;
+}
+
 export function cleanMetricValue(field,value) {
   if (typeof value !== 'string') return '';
   const text = value.trim();
@@ -31,6 +43,13 @@ function currentValue(journal,field) {
   if (field==='scopusIndexing') return splitIndexes(journal.indexing).find(label=>/^Scopus$/i.test(label)) || journal.sources?.[field]?.status || '';
   if (field==='wosIndexing') return splitIndexes(journal.indexing).filter(label=>wosCode.test(label)).sort().join(', ') || journal.sources?.[field]?.status || '';
   return cleanMetricValue(field,journal[field]) || journal[field] || '';
+}
+
+export function storedMetricEvidence(journal,field) {
+  const source = journal.sources?.[field];
+  const value = currentValue(journal,field);
+  if (!value || !source?.url || !/^20\d{2}$/.test(source.year || '')) return null;
+  return {...source,value};
 }
 
 export function metricChanges(journal,findings) {

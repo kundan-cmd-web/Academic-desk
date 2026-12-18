@@ -1,6 +1,6 @@
 import {labFirebaseConfig} from './lab-config.js';
-import {isJournalCfpNoticeUrl, requestGeminiJournalDraft, requestGeminiJournalCalls, requestGeminiJournalMetrics} from './image-event-scan.js?v=26.12.18-7';
-import {metricChanges, metricTitle, refreshFields, updateJournalMetrics} from './journal-metrics.js?v=26.12.18-7';
+import {isJournalCfpNoticeUrl, requestGeminiJournalDraft, requestGeminiJournalCalls, requestGeminiJournalMetrics} from './image-event-scan.js?v=26.12.18-8';
+import {metricChanges, metricIdentity, metricTitle, refreshFields, storedMetricEvidence, updateJournalMetrics} from './journal-metrics.js?v=26.12.18-8';
 
 const fields = [
   ['name','Journal name'], ['publisher','Publisher'], ['indexing','Indexing'],
@@ -296,7 +296,7 @@ export function createJournalDirectory({view,isOpen,identity,getKey,esc,webLink}
       const {journals} = storedDirectory(document.snapshot) || {};
       for (const [index,journal] of (journals || []).entries()) {
         if (typeof journal?.name!=='string' || !metricTitle(journal.name)) continue;
-        const key = metricTitle(journal.name)+'\n'+metricTitle(journal.publisher);
+        const key = metricIdentity(journal);
         const target = targets.get(key) || {name:journal.name,website:'',sources:[],records:[]};
         target.website ||= link(journal.url) || link(journal.homepage);
         const evidence = ['impactFactor','quartile','citeScore','wosQuartile','scopusIndexing','wosIndexing','indexing'];
@@ -374,9 +374,16 @@ export function createJournalDirectory({view,isOpen,identity,getKey,esc,webLink}
     },{once:true});
     function drawResults(message='') {
       if (!current(state) || !element.open) return;
-      const covered = targets.filter(target=>Object.keys(findings.get(target) || {}).length===refreshFields.length);
-      const incomplete = targets.filter(target=>!covered.includes(target));
+      const report = new Map(targets.map(target=>[target,refreshFields.map(([field,label])=>{
+        const live = findings.get(target)?.[field];
+        const saved = target.records.map(({journal})=>storedMetricEvidence(journal,field)).filter(Boolean)
+          .sort((a,b)=>Number(b.year)-Number(a.year))[0];
+        const recent = live && (!saved || Number(live.year)>=Number(saved.year));
+        return {label,live:recent?live:null,saved,older:live&&!recent?live:null};
+      })]));
+      const incomplete = targets.filter(target=>report.get(target).some(item=>!item.live));
       const unchecked = targets.filter(target=>!findings.has(target) || !Object.keys(findings.get(target)).length);
+      const unverified = unchecked.filter(target=>findings.has(target)).length;
       proposed = [];
       const rows = targets.map(target=>{
         const entries = target.records.flatMap(record=>metricChanges(record.journal,findings.get(target))
@@ -393,11 +400,22 @@ export function createJournalDirectory({view,isOpen,identity,getKey,esc,webLink}
               <small>${esc(change.proposed.year)}${change.proposed.category?' · '+esc(change.proposed.category):''} · ${external(change.proposed.url,'Source')}</small></li>`;
           }).join('')}</ul></details>`;
       }).join('');
-      control('status').textContent = `${findings.size} of ${targets.length} journals checked. ${proposed.length} proposed ${proposed.length===1?'update':'updates'}.${message?' '+message:''}`;
-      control('results').innerHTML = rows + (incomplete.length ? `<details class="journal-refresh-entry">
+      control('status').textContent = `${findings.size} of ${targets.length} journals attempted. ${targets.length-unchecked.length} returned source evidence. ${proposed.length} proposed ${proposed.length===1?'update':'updates'}.${unverified?' '+unverified+' returned no verifiable fields.':''}${message?' '+message:''}`;
+      const coverage = refreshFields.map(([,label],index)=>{
+        const live = targets.filter(target=>report.get(target)[index].live).length;
+        const saved = targets.filter(target=>!report.get(target)[index].live && report.get(target)[index].saved).length;
+        return `<li><strong>${esc(label)}</strong><small>${live} live · ${saved} saved source records · ${targets.length-live-saved} without evidence</small></li>`;
+      }).join('');
+      const cite = (entry,kind) => `${esc(entry.value)} · ${esc(entry.year)}${entry.category?' · '+esc(entry.category):''} · ${esc(kind)} · ${external(entry.url,'Source')}`;
+      const reports = targets.map(target=>`<li><details><summary>${esc(target.name)}</summary>
+        <ul>${report.get(target).map(({label,live,saved,older})=>`<li><strong>${esc(label)}</strong>
+          <small>${live?cite(live,'Live'):saved?cite(saved,'Saved'):'No verified source'}</small>
+          ${older?`<small>${cite(older,'Older live result')}</small>`:''}</li>`).join('')}</ul></details></li>`).join('');
+      control('results').innerHTML = rows + `<details class="journal-refresh-entry"><summary>Evidence by field</summary><ul>${coverage}</ul></details>
+        <details class="journal-refresh-entry"><summary>All journal sources and reporting years</summary><ul>${reports}</ul></details>` + (incomplete.length ? `<details class="journal-refresh-entry">
         <summary>${incomplete.length} journals with missing evidence or checks</summary>
         <ul>${incomplete.map(target=>`<li><strong>${esc(target.name)}</strong>
-          <small>${esc(findings.has(target)?refreshFields.filter(([field])=>!findings.get(target)[field]).map(([,label])=>label).join(', '):'Not checked')}</small></li>`).join('')}</ul></details>` : '');
+          <small>${esc(findings.has(target)?report.get(target).filter(item=>!item.live).map(item=>item.label).join(', '):'Not checked')}</small></li>`).join('')}</ul></details>` : '');
       const save = control('save');
       save.hidden = !proposed.some(({record})=>record.document.personal || admin);
       control('results').onchange = syncButtons;

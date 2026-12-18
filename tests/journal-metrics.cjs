@@ -8,12 +8,14 @@ const origin = 'http://127.0.0.1:'+port;
 const root = 'projects/academic-desk-lab-workspace/databases/(default)/documents/';
 const source = 'https://www.scopus.com/sourceid/12345';
 const publisher = 'https://example.org/journals/test';
+const scopusMirror = 'https://researchjournalrank.com/journal/journal-a';
 const year = String(new Date().getFullYear()-1);
 const previousYear = String(Number(year)-1);
 const evidence = (value,url=source,category) => ({value,source:url,year,...(category?{category}:{})});
 const record = (name,old='6.5') => ({name,publisher:'Example Press',url:publisher,indexing:'ESCI, DOAJ',
   citeScore:old,impactFactor:'4.0',note:'Keep this note',review:'Keep index review',
-  sources:{citeScore:{url:source,year:previousYear},impactFactor:{url:publisher,year}}});
+  sources:{citeScore:{url:source,year:previousYear},
+    impactFactor:{url:publisher,year,note:'JCR record (ISSN 1234-5678).'}}});
 const snapshot = (collection,id,kind,journals,extra={}) => ({
   name:root+collection+'/'+id,updateTime:'2026-12-18T00:00:00Z',
   fields:{kind:{stringValue:kind},contents:{stringValue:JSON.stringify({schemaVersion:1,journals})},
@@ -22,7 +24,7 @@ const snapshot = (collection,id,kind,journals,extra={}) => ({
 const workbook = snapshot('sharedJournalLists','lab','workbook',[record('Journal A'),record('Journal B')],{label:'Lab list'});
 const addition = snapshot('sharedJournalLists','addition','addition',[record('Journal C')]);
 const apc = snapshot('sharedJournalLists','apc-support','apc-support',[record('APC directory only')]);
-const personal = snapshot('privateJournalLists','member','private',[record('Journal A')],{ownerUid:'user'});
+const personal = snapshot('privateJournalLists','member','private',[{...record('Journal A'),publisher:'Example Journals'}],{ownerUid:'user'});
 
 async function setup(browser,{admin,width,dark=false,conflict=false}) {
   const context = await browser.newContext({viewport:{width,height:840},serviceWorkers:'block'});
@@ -72,16 +74,20 @@ async function setup(browser,{admin,width,dark=false,conflict=false}) {
     requests.push(targets.map(row=>row.name));
     if (targets.length>1 || targets[0].name==='Journal C') return route.fulfill({status:503,json:{}});
     const target = targets[0];
+    const jcrProfile = 'https://journalcompass.com/en/journals/journal-b-12345678.html';
+    if (target.name==='Journal B') assert.ok(target.urls.includes(jcrProfile));
     const results = [{id:target.id,journal:target.name,metrics:{
       citeScore:evidence('8.8'),
       impactFactor:{...evidence('6.5',publisher),year:previousYear}, // too old
       quartile:evidence('Q1',source,'Urban Studies'),
-      wosQuartile:evidence('Q3','https://clarivate.com/unretrieved','Planning'),
+      wosQuartile:evidence('Q3',target.name==='Journal A' ? scopusMirror :
+        target.name==='Journal B' ? jcrProfile : 'https://clarivate.com/unretrieved','Planning'),
       scopusIndexing:evidence('Scopus'),
       wosIndexing:evidence('SSCI',publisher),
     }}];
     return route.fulfill({json:{steps:[
-      {type:'url_context_result',result:[{status:'success',url:source},{status:'success',url:publisher}]},
+      {type:'url_context_result',result:[{status:'success',url:source},{status:'success',url:publisher},
+        {status:'success',url:scopusMirror},{status:'success',url:jcrProfile}]},
       {type:'model_output',content:[{type:'text',text:JSON.stringify({results})}]},
     ]}});
   });
@@ -98,8 +104,10 @@ async function setup(browser,{admin,width,dark=false,conflict=false}) {
   const dialog = page.getByRole('dialog',{name:'Refresh journal metrics'});
   const count = dark ? 4 : 3;
   await dialog.getByRole('button',{name:`Check ${count} journals`}).click();
-  await dialog.getByText(`${count} of ${count} journals checked.`,{exact:false}).waitFor();
-  assert.equal(await dialog.getByText('Journal C',{exact:true}).count(),1);
+  await dialog.getByText(`${count} of ${count} journals attempted.`,{exact:false}).waitFor();
+  assert.match(await dialog.locator('[data-metrics-status]').innerText(),/returned source evidence/);
+  const incomplete = dialog.locator('.journal-refresh-entry').filter({hasText:'journals with missing evidence or checks'});
+  assert.equal(await incomplete.getByText('Journal C',{exact:true}).count(),1);
   assert.ok(requests.some(batch=>batch.length===1&&batch[0]==='Journal B'));
   assert.ok(requests.every(batch=>!batch.includes('APC directory only')));
   if (dark) assert.ok(requests.some(batch=>batch.includes('Journal D')));
@@ -109,6 +117,13 @@ async function setup(browser,{admin,width,dark=false,conflict=false}) {
   assert.ok(await entry.getByRole('link',{name:'Source'}).count());
   assert.doesNotMatch(await entry.innerText(),/Web of Science quartile|Journal Impact Factor/);
   assert.ok(await dialog.evaluate(element=>element.scrollWidth<=element.clientWidth+1));
+  await dialog.getByText('Evidence by field',{exact:true}).click();
+  await dialog.getByText(/live · \d+ saved source records ·/).first().waitFor();
+  await dialog.getByText('All journal sources and reporting years',{exact:true}).click();
+  const sourceReport=dialog.locator('.journal-refresh-entry').filter({hasText:'All journal sources and reporting years'});
+  const journalReport=sourceReport.locator('details').filter({hasText:/^Journal A/});
+  await journalReport.getByText('Journal A',{exact:true}).click();
+  await journalReport.getByText(`4.0 · ${year} · Saved`,{exact:false}).waitFor();
   if (admin) assert.equal(await entry.locator('input:disabled').count(),0);
   else assert.equal(await entry.locator('input:disabled').count(),4);
   const save = dialog.getByRole('button',{name:'Save selected updates'});
@@ -132,6 +147,11 @@ async function setup(browser,{admin,width,dark=false,conflict=false}) {
     assert.equal(saved.review,'Keep index review');
     assert.equal(saved.sources.quartile.year,year);
     assert.equal(saved.sources.citeScore.url,source);
+    if (admin) {
+      const shared = JSON.parse(savedWorkbook.fields.contents.stringValue).journals.find(journal=>journal.name==='Journal B');
+      assert.equal(shared.wosQuartile,'Q3');
+      assert.equal(shared.sources.wosQuartile.year,year);
+    }
     await page.getByRole('button',{name:'Journal A',exact:true}).click();
     const details = page.getByRole('dialog',{name:'Journal A'});
     await details.getByText('8.8 · '+year,{exact:false}).waitFor();
