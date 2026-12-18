@@ -264,7 +264,7 @@ ${exactPage
   ? 'Limit evidence to the supplied page. If it is an individual notice, report only that notice. If it is an index, use only listings with submission status or dates shown on that page. Ignore related content and do not visit linked pages.'
   : 'When the journal page links to a relevant official calls or special-issues page, put that exact link in callsPage so it can be checked. Do not invent paths.'}
 Use readUrl only if the page was read and its journal identity was matched; otherwise omit the result.`,
-    },signal);
+    },signal,30_000);
     const parts=modelTextParts(payload);
     const parsed=JSON.parse(parts.filter(part=>part.type==='text').map(part=>part.text).join('')||'{}');
     const confirmed=confirmedSourceUrls(payload,parts,urls);
@@ -288,7 +288,32 @@ Use readUrl only if the page was read and its journal identity was matched; othe
     }
     return results;
   };
-  const results=await inspect(targets);
+  // Retry an overloaded request once, then isolate each URL in the failed batch.
+  // A failed publisher or response must not discard the successful checks.
+  async function inspectWithRecovery(pages) {
+    if (!pages.length) return new Map();
+    try {
+      return await inspect(pages);
+    } catch(error) {
+      if (stopJournalScan(error,signal)) throw error;
+      if (error.retryable) {
+        const wait = error.status===429 ? error.retryAfter : Math.min(8000,Math.max(error.retryAfter || 0,800+Math.random()*400));
+        await waitForJournalRetry(wait,signal);
+        try {
+          return await inspect(pages);
+        } catch(retryError) {
+          if (stopJournalScan(retryError,signal) || retryError.status===429) throw retryError;
+        }
+      }
+      if (pages.length===1) return new Map();
+      const recovered = new Map();
+      for (const page of pages) {
+        for (const [id,result] of await inspectWithRecovery([page])) recovered.set(id,result);
+      }
+      return recovered;
+    }
+  }
+  const results=await inspectWithRecovery(targets.filter(target=>target.url));
   const confirmedChecks=new Set([...results].filter(([,result])=>!result.callsPage).map(([id])=>id));
   const follow=targets.flatMap(target=>{
     const link=results.get(target.id)?.callsPage;
@@ -296,14 +321,17 @@ Use readUrl only if the page was read and its journal identity was matched; othe
   });
   if(follow.length){
     try {
-      const more=await inspect(follow);
+      const more=await inspectWithRecovery(follow);
       for(const [id,extra] of more){
         results.get(id).calls.push(...extra.calls);
         confirmedChecks.add(id);
       }
     } catch(error) {
-      if(signal?.aborted)throw error;
-      // Keep supported calls already found and report the unchecked linked page.
+      if(stopJournalScan(error,signal) || error.status===429) {
+        // Return confirmed homepage findings and let the caller pause the queue.
+        error.partialCalls=targets.map(target=>({journal:target.name,checked:confirmedChecks.has(target.id),calls:results.get(target.id)?.calls||[]}));
+        throw error;
+      }
     }
   }
   return targets.map(target=>({journal:target.name,checked:confirmedChecks.has(target.id),calls:results.get(target.id)?.calls||[]}));
@@ -313,25 +341,57 @@ function draftResponseFormat(options, deadlineTypes) {
   return {type: 'text', mime_type: 'application/json', schema: scanSchema(options, deadlineTypes)};
 }
 
-async function requestGeminiInteraction(key, input, signal) {
+function stopJournalScan(error,signal) {
+  return signal?.aborted || globalThis.navigator?.onLine===false ||
+    [401,403].includes(error.status) ||
+    (error.status===429 && !(error.retryAfter>0 && error.retryAfter<=8000));
+}
+
+function waitForJournalRetry(ms,signal) {
+  signal?.throwIfAborted();
+  return new Promise((resolve,reject)=>{
+    const abort=()=>{
+      clearTimeout(timer);
+      reject(signal.reason);
+    };
+    const timer=setTimeout(()=>{
+      signal?.removeEventListener('abort',abort);
+      resolve();
+    },ms);
+    signal?.addEventListener('abort',abort,{once:true});
+  });
+}
+
+async function requestGeminiInteraction(key, input, signal, timeout=60_000) {
   const request = {
     method: 'POST',
     // Gemini's browser preflight does not allow the optional Api-Revision header.
     headers: {'Content-Type': 'application/json', 'x-goog-api-key': key},
-    signal: signal ? AbortSignal.any([signal,AbortSignal.timeout(60000)]) : AbortSignal.timeout(60000),
+    signal: signal ? AbortSignal.any([signal,AbortSignal.timeout(timeout)]) : AbortSignal.timeout(timeout),
     body: JSON.stringify({model, store: false, ...input}),
   };
   let response;
   try {
     response = await fetch('https://generativelanguage.googleapis.com/v1beta/interactions', request);
   } catch (error) {
-    if (error.name === 'TimeoutError') throw Error('Gemini took too long to respond. Try again.');
-    if (error instanceof TypeError) throw Error('The browser could not reach Gemini. Check your connection and try again.');
+    if (error.name === 'TimeoutError') throw Object.assign(Error('Gemini took too long to respond. Try again.'),{retryable:true});
+    if (error instanceof TypeError) throw Object.assign(Error('The browser could not reach Gemini. Check your connection and try again.'),{retryable:true});
     throw error;
   }
-  if (response.status === 429) throw Error('Gemini reached its request or quota limit. Try again later or check your API quota.');
-  if ([401, 403].includes(response.status)) throw Error('Gemini did not accept the API key. Check the key under Calendar → Gemini key.');
-  if (!response.ok) throw Error('Gemini could not process this request (HTTP ' + response.status + '). Try again.');
+  if (!response.ok) {
+    const {status}=response;
+    const header=response.headers.get('Retry-After');
+    let retryAfter=header ? Math.max(0,/^\d+$/.test(header) ? Number(header)*1000 : Date.parse(header)-Date.now()) : 0;
+    if (status===429 && !retryAfter) {
+      const payload=await response.json().catch(()=>null);
+      const retryInfo=payload?.error?.details?.find(detail=>detail['@type']==='type.googleapis.com/google.rpc.RetryInfo');
+      retryAfter=(Number.parseFloat(retryInfo?.retryDelay)||0)*1000;
+    }
+    const message=status===429 ? 'Gemini reached its request or quota limit. Try again later or check your API quota.'
+      : [401,403].includes(status) ? 'Gemini did not accept the API key. Check the key under Calendar → Gemini key.'
+      : 'Gemini could not process this request (HTTP '+status+'). Try again.';
+    throw Object.assign(Error(message),{status,retryAfter,retryable:[429,500,502,503,504].includes(status)});
+  }
   return response.json();
 }
 

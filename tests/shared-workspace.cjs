@@ -8,6 +8,10 @@ module.exports = async function checkSharedWorkspace(browser,origin) {
   const clients = [];
   const failures = [];
   let planningScans = 0;
+  let failedPublisherRequests = 0;
+  let workingPublisherRequests = 0;
+  const unavailableJournal='https://unavailable.example/journal';
+  const workingJournal='https://working.example/journal';
   const journalDirectory={schemaVersion:1,sheet:'Journal List',journals:[
     {name:'Example Research Journal',publisher:'Test Press',indexing:'Scopus, SSCI',quartile:'Q1',impactFactor:'3.2',citeScore:'5.1',decisionTime:'14 days',reviewTime:'8 weeks',acceptanceRate:'5.40%',apc:'$3,800',topics:'Urban accessibility',note:'Special issue reference',url:'https://example.com/journal'},
     {name:'Example Methods Journal',publisher:'Lab Press',indexing:'AHCI, ESCI',quartile:'Q2',topics:'Research methods'},
@@ -15,7 +19,8 @@ module.exports = async function checkSharedWorkspace(browser,origin) {
   const enc = stringValue => ({stringValue});
   const sharedJournals = ['Akhil','Apoorva'].map(label=>({
     name:'documents/sharedJournalLists/'+label.toLowerCase(),fields:{kind:enc('workbook'),label:enc(label),
-      contents:enc(JSON.stringify({schemaVersion:1,journals:[{name:label+' journal',indexing:'SSCI',review:'Conflicting workbook indexing.'}]}))},
+      contents:enc(JSON.stringify({schemaVersion:1,journals:[{name:label+' journal',indexing:'SSCI',review:'Conflicting workbook indexing.',
+        url:label==='Akhil'?unavailableJournal:workingJournal}]}))},
   }));
   const lookup = (collection,id) => id ? records[collection][id] || null : Object.entries(records[collection]);
   const app = 'export const initializeApp=()=>({});';
@@ -76,18 +81,25 @@ module.exports = async function checkSharedWorkspace(browser,origin) {
           const forCalls=input.includes('Return one result per input id');
           const targets=forCalls?JSON.parse(input.split('\n')[1]):[];
           const source='https://example.com/journal';
+          if (targets.some(journal=>journal.url===unavailableJournal)) {
+            failedPublisherRequests++;
+            return route.fulfill({headers:cors,status:503,json:{error:{message:'Service unavailable'}}});
+          }
+          if (targets.some(journal=>journal.url===workingJournal) && ++workingPublisherRequests===1) {
+            return route.fulfill({headers:cors,status:503,json:{error:{message:'Temporarily unavailable'}}});
+          }
           if (targets.some(journal=>journal.url===source)) planningScans++;
-          const verified={retrieved_url:source,status:'success'};
+          const verified=[source,workingJournal].map(url=>({retrieved_url:url,status:'success'}));
           const draft={name:{source,value:'Website Evidence Journal'},publisher:{source,value:'Evidence Press'},
             impactFactor:{source,value:'3.2',year:'2025'},indexing:{source,value:'AHCI, SCIE'},
             citeScore:{source:'https://unread.example/metrics',value:'8.4'}};
-          const results=targets.filter(journal=>journal.url===source).map(({id})=>({id,readUrl:source,calls:[
-            {title:'Planning Futures',url:'https://example.com/journal/cfp',evidenceUrl:source,deadline:'2199-12-31',openWithoutDate:false},
+          const results=targets.filter(journal=>[source,workingJournal].includes(journal.url)).map(({id,url})=>({id,readUrl:url,calls:url===workingJournal?[]:[
+            {title:'Planning Futures',url:planningScans>1?'https://example.com/short/cfp':'https://example.com/journal/cfp',evidenceUrl:source,deadline:'2199-12-31',openWithoutDate:false},
             ...(planningScans>1 ? [{title:'Design Futures',url:'https://example.com/journal/design',evidenceUrl:source,deadline:'2199-12-30',openWithoutDate:false}] : []),
             {title:'Expired',url:'https://example.com/journal/old',evidenceUrl:source,deadline:'2000-01-01',openWithoutDate:false},
             {title:'Wrong publisher',url:'https://foreign.example/cfp',evidenceUrl:source,deadline:'2199-12-31',openWithoutDate:false},
           ]}));
-          return route.fulfill({headers:cors,json:{steps:[{type:'url_context_result',result:[verified]},
+          return route.fulfill({headers:cors,json:{steps:[{type:'url_context_result',result:verified},
             {type:'model_output',content:[{type:'text',text:JSON.stringify(forCalls?{results}:draft)}]}]}});
         }
         if(url.hostname==='firestore.googleapis.com' && url.pathname.endsWith('/documents/sharedJournalLists')){
@@ -177,6 +189,9 @@ module.exports = async function checkSharedWorkspace(browser,origin) {
     await owner.getByRole('button',{name:'Check for calls',exact:true}).click();
     const cfp=owner.getByRole('dialog',{name:'New journal calls for papers'});
     await cfp.getByRole('link',{name:'Planning Futures'}).waitFor();
+    assert.match(await owner.locator('#cfpStatus').textContent(),/^2 of 3 sites checked\. 1 new call\. 1 could not be confirmed\./);
+    assert.ok(failedPublisherRequests>=3);
+    assert.equal(workingPublisherRequests,2);
     assert.equal(await cfp.getByText(/Expired|Wrong publisher/).count(),0);
     await owner.keyboard.press('Escape');
     await owner.getByRole('button',{name:'Check for calls',exact:true}).press('Enter');
@@ -187,6 +202,9 @@ module.exports = async function checkSharedWorkspace(browser,origin) {
     await owner.getByRole('button',{name:'Example Research Journal',exact:true}).click();
     await owner.getByRole('dialog',{name:'Example Research Journal'}).getByRole('button',{name:'Check this journal'}).click();
     await owner.locator('#cfpStatus').getByText('1 of 1 sites checked. 0 new calls.',{exact:true}).waitFor();
+    assert.equal(await cfp.count(),0);
+    await owner.getByRole('button',{name:'Retry unchecked sites (1)',exact:true}).press('Enter');
+    await owner.locator('#cfpStatus').getByText('0 of 1 sites checked. 0 new calls. 1 could not be confirmed.',{exact:true}).waitFor();
     assert.equal(await cfp.count(),0);
     await owner.getByRole('button',{name:'Add from website',exact:true}).click();
     const journalEditor=owner.getByRole('dialog',{name:'Add journal from website'});

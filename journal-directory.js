@@ -1,5 +1,5 @@
 import {labFirebaseConfig} from './lab-config.js';
-import {requestGeminiJournalDraft, requestGeminiJournalCalls} from './image-event-scan.js?v=26.12.18-1';
+import {requestGeminiJournalDraft, requestGeminiJournalCalls} from './image-event-scan.js?v=26.12.18-2';
 
 const fields = [
   ['name','Journal name'], ['publisher','Publisher'], ['indexing','Indexing'],
@@ -33,6 +33,14 @@ function noticeId(call) {
   url.searchParams.sort();
   return JSON.stringify([canonical(call.journal), url.hostname.replace(/^www\./,''), url.pathname.replace(/\/$/,''), url.search, canonical(call.title)]);
 }
+function noticeAliases(call) {
+  const [,host,path,query] = JSON.parse(noticeId(call));
+  const title = canonical(call.title.replace(/&/g,' and '));
+  const aliases = [JSON.stringify([host,path,query,title])];
+  // Publishers can link the same issue through both a short URL and its full page.
+  if (call.deadline) aliases.push(JSON.stringify([canonical(call.journal),title,call.deadline]));
+  return aliases;
+}
 
 export function createJournalDirectory({view,isOpen,identity,getKey,esc,webLink}) {
   let session;
@@ -44,6 +52,13 @@ export function createJournalDirectory({view,isOpen,identity,getKey,esc,webLink}
     if (!current(state)) return;
     if ($('cfpStatus')) $('cfpStatus').textContent = state.status || '';
     if ($('cfpCheck')) $('cfpCheck').disabled = state.checking || !navigator.onLine || state.loading;
+    const retry = $('cfpRetry');
+    if (retry) {
+      const count = state.retryTargets?.length || 0;
+      retry.hidden = count===0;
+      retry.disabled = state.checking || !navigator.onLine || state.loading;
+      if (count) retry.textContent = `Retry unchecked sites (${count})`;
+    }
     if ($('cfpRead')) {
       const unread = activeCalls(state).filter(call => !call.read).length;
       $('cfpRead').textContent = unread ? `Journal calls (${unread} new)` : 'Journal calls';
@@ -323,15 +338,45 @@ export function createJournalDirectory({view,isOpen,identity,getKey,esc,webLink}
   async function check(state,manual,selection,exactPage=false) {
     if (!current(state) || state.loading || state.checking || !navigator.onLine) return;
     const all = selection || targets(state);
+    const bulk = !selection || selection===state.retryTargets;
     const pending = all.filter(target=>target.url && (manual || Date.now()-(state.watch.attempted[target.id] || 0)>=interval));
     if (!pending.length && !manual) return;
     state.checking = true;
     notifyStatus(state);
     let checked = 0, processed = 0;
+    const confirmedTargets = new Set();
     const newIds = new Set();
+    const seen = new Map();
+    for (const [id,call] of Object.entries(state.watch.calls)) {
+      for (const alias of noticeAliases(call)) seen.set(alias,id);
+    }
     const missing = all.filter(target=>!target.url).length;
     const summary = () => `${checked} of ${pending.length} sites checked. ${newIds.size} new ${newIds.size===1?'call':'calls'}.` +
-      (processed > checked ? ` ${processed-checked} could not be confirmed.` : '') + (missing ? ` ${missing} need an official link.` : '');
+      (processed > checked ? ` ${processed-checked} could not be confirmed.` : '') +
+      (processed < pending.length ? ` ${pending.length-processed} still to check.` : '') +
+      (missing ? ` ${missing} need an official link.` : '');
+    function record(batch,results,complete) {
+      for (const [index,result] of results.entries()) {
+        const target = batch[index];
+        if (result.checked) {
+          checked++;
+          confirmedTargets.add(target.id);
+        }
+        if (complete || result.checked) {
+          processed++;
+          if (bulk) state.watch.attempted[target.id] = Date.now();
+        }
+        for (const call of result.calls) {
+          const aliases = noticeAliases(call);
+          const id = aliases.map(alias=>seen.get(alias)).find(Boolean) || noticeId(call);
+          const previous = state.watch.calls[id];
+          if (!previous) newIds.add(id);
+          state.watch.calls[id] = {...call,read:Boolean(previous?.read)};
+          for (const alias of aliases) seen.set(alias,id);
+        }
+      }
+      saveWatch(state);
+    }
     try {
       if (!pending.length) {state.status = summary();return;}
       const key = await getKey(manual);
@@ -341,21 +386,14 @@ export function createJournalDirectory({view,isOpen,identity,getKey,esc,webLink}
         state.status = `Checking journal websites · ${processed} of ${pending.length} processed…`;
         notifyStatus(state);
         const batch = pending.slice(start,start+4);
-        const results = await requestGeminiJournalCalls(batch,key,today(),state.controller.signal,exactPage);
-        if (!current(state)) return;
-        for (const [index,result] of results.entries()) {
-          const target = batch[index];
-          if (!selection) state.watch.attempted[target.id] = Date.now();
-          if (result.checked) checked++;
-          processed++;
-          for (const call of result.calls) {
-            const id = noticeId(call);
-            const previous = state.watch.calls[id];
-            if (!previous) newIds.add(id);
-            state.watch.calls[id] = {...call,read:Boolean(previous?.read)};
-          }
+        try {
+          const results = await requestGeminiJournalCalls(batch,key,today(),state.controller.signal,exactPage);
+          if (!current(state)) return;
+          record(batch,results,true);
+        } catch(error) {
+          if (current(state) && error.partialCalls) record(batch,error.partialCalls,false);
+          throw error;
         }
-        saveWatch(state);
         notifyStatus(state);
       }
       state.status = summary();
@@ -366,6 +404,7 @@ export function createJournalDirectory({view,isOpen,identity,getKey,esc,webLink}
       state.status = `${summary()} ${error.message}`;
     } finally {
       state.checking = false;
+      if (bulk && current(state)) state.retryTargets = pending.filter(target=>!confirmedTargets.has(target.id));
       notifyStatus(state);
       if (current(state) && activeCalls(state,newIds).length && !document.querySelector('dialog[open]')) {
         callsDialog(state,$('cfpRead'),newIds);
@@ -383,6 +422,7 @@ export function createJournalDirectory({view,isOpen,identity,getKey,esc,webLink}
       <p class="muted">Journal shortlists and calls for papers</p></div>
       <button type="button" class="primary" id="journalAdd" ${!navigator.onLine||!state.loaded?'disabled':''}>Add from website</button></header>
       <div class="journal-watch"><div class="row-actions"><button class="secondary" type="button" id="cfpCheck">Check for calls</button>
+      <button class="secondary" type="button" id="cfpRetry" hidden>Retry unchecked sites</button>
       <button class="secondary" type="button" id="cfpRead">Journal calls</button></div>
       <label><input type="checkbox" id="cfpAuto" ${state.watch.auto?'checked':''}> Check daily while the app is open and online</label>
       <p class="muted">Checks use your Gemini API key and quota. Alerts appear here on this device.</p>
@@ -400,6 +440,7 @@ export function createJournalDirectory({view,isOpen,identity,getKey,esc,webLink}
     $('journalRetry')?.addEventListener('click',()=>load(state,true));
     $('journalAdd').onclick = () => importer(state,$('journalAdd'));
     $('cfpCheck').onclick = () => check(state,true);
+    $('cfpRetry').onclick = () => check(state,true,state.retryTargets);
     $('cfpRead').onclick = () => callsDialog(state,$('cfpRead'));
     $('cfpAuto').onchange = event => {
       state.watch.auto = event.target.checked;
