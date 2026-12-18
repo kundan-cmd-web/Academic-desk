@@ -10,6 +10,8 @@ module.exports = async function checkSharedWorkspace(browser,origin) {
   let planningScans = 0;
   let failedPublisherRequests = 0;
   let workingPublisherRequests = 0;
+  let rateLimited = false;
+  let holdCfp = false;
   const unavailableJournal='https://unavailable.example/journal';
   const workingJournal='https://working.example/journal';
   const journalDirectory={schemaVersion:1,sheet:'Journal List',journals:[
@@ -79,7 +81,7 @@ module.exports = async function checkSharedWorkspace(browser,origin) {
         await Promise.all(clients.map(p=>p.evaluate(path=>dispatchEvent(new Event(path)),collection)));
         return {id};
       });
-      await ctx.route(/^https:\/\//,route=>{
+      await ctx.route(/^https:\/\//,async route=>{
         const request=route.request(), url=new URL(request.url());
         const cors={'access-control-allow-origin':'*','access-control-allow-methods':'GET, POST, PATCH, OPTIONS',
           'access-control-allow-headers':'authorization, content-type, x-goog-api-key'};
@@ -87,6 +89,12 @@ module.exports = async function checkSharedWorkspace(browser,origin) {
           const {input}=request.postDataJSON();
           const forCalls=input.includes('Return one result per input id');
           const targets=forCalls?JSON.parse(input.split('\n')[1]):[];
+          if (forCalls && holdCfp) await new Promise(resolve=>setTimeout(resolve,700));
+          if (forCalls && rateLimited) {
+            return route.fulfill({headers:cors,status:429,json:{error:{
+              details:[{'@type':'type.googleapis.com/google.rpc.RetryInfo',retryDelay:'1s'}],
+            }}});
+          }
           const source='https://example.com/journal';
           if (targets.some(journal=>journal.url===unavailableJournal)) {
             failedPublisherRequests++;
@@ -117,7 +125,7 @@ module.exports = async function checkSharedWorkspace(browser,origin) {
               deadline:url===wrongYearUrl?'2000-12-31':candidate.deadline,
             })),
           }));
-          return route.fulfill({headers:cors,json:{steps:[{type:'url_context_result',result:verified},
+          return route.fulfill({headers:cors,json:{usage:{total_tokens:250},steps:[{type:'url_context_result',result:verified},
             {type:'model_output',content:[{type:'text',text:JSON.stringify(forCalls?{results}:draft)}]}]}});
         }
         if(url.hostname==='firestore.googleapis.com' && url.pathname.endsWith('/documents/sharedJournalLists')){
@@ -175,6 +183,18 @@ module.exports = async function checkSharedWorkspace(browser,origin) {
     }
     const [owner,member]=clients;
     await owner.locator('#nav a[href="#journal-list"]').click();
+    await owner.getByRole('button',{name:'All shortlisted journals (4)',exact:true}).waitFor();
+    await owner.getByRole('checkbox',{name:'Automatically check for calls for papers'}).waitFor();
+    assert.match(await owner.locator('#cfpAutoHelp').innerText(),/once a day.*Journal metrics refresh separately/);
+    for (const sort of ['quartile','impactFactor','citeScore','scopus','onos']) {
+      await owner.locator('#journalSort').selectOption(sort);
+      assert.equal(await owner.locator('#journalResults button').first().textContent(),'Example Research Journal');
+    }
+    await owner.locator('#journalSort').selectOption('ESCI');
+    assert.equal(await owner.locator('#journalResults button').first().textContent(),'Example Methods Journal');
+    await owner.locator('#journalOnos').selectOption('listed');
+    assert.equal(await owner.locator('#journalCount').textContent(),'1 of 4 journals');
+    await owner.getByRole('button',{name:'My private list (2)',exact:true}).click();
     await owner.locator('#journalCount').getByText('2 of 2 journals',{exact:true}).waitFor();
     assert.equal(await owner.getByText('AHCI',{exact:true}).count(),0);
     assert.equal(await owner.getByText('Web of Science · SSCI',{exact:true}).count(),1);
@@ -222,7 +242,8 @@ module.exports = async function checkSharedWorkspace(browser,origin) {
     await owner.getByRole('button',{name:'My private list (2)',exact:true}).click();
     await member.evaluate(()=>location.hash='journal-list');
     await member.getByRole('button',{name:'Akhil (1)',exact:true}).waitFor();
-    await member.getByText('Indexing needs review',{exact:true}).waitFor();
+    await member.getByRole('button',{name:'All shortlisted journals (2)',exact:true}).waitFor();
+    assert.equal(await member.getByText('Indexing needs review',{exact:true}).count(),2);
     await member.getByRole('button',{name:'Apoorva (1)',exact:true}).click();
     await member.getByRole('button',{name:'Apoorva journal',exact:true}).waitFor();
     assert.equal(await member.getByRole('button',{name:/My private list|Example Research Journal/}).count(),0);
@@ -232,7 +253,9 @@ module.exports = async function checkSharedWorkspace(browser,origin) {
     await owner.getByRole('button',{name:'Check for calls',exact:true}).click();
     const cfp=owner.getByRole('dialog',{name:'New journal calls for papers'});
     await cfp.getByRole('link',{name:'Planning Futures'}).waitFor();
-    assert.match(await owner.locator('#cfpStatus').textContent(),/^2 of 3 sites checked\. 1 new call\. 1 could not be confirmed\./);
+    assert.match(await owner.locator('#cfpCounts').textContent(),/^3 of 3 sites attempted · 2 confirmed · 1 unconfirmed · 0 pending/);
+    assert.match(await owner.locator('#cfpStatus').textContent(),/^1 new call\./);
+    assert.match(await owner.locator('#cfpUsage').textContent(),/Gemini API requests sent.*tokens reported/);
     assert.ok(failedPublisherRequests>=3);
     assert.equal(workingPublisherRequests,2);
     assert.equal(await cfp.getByText(/Expired|Wrong publisher|Wrong year|Homepage only/).count(),0);
@@ -244,11 +267,24 @@ module.exports = async function checkSharedWorkspace(browser,origin) {
     assert.equal(await cfp.count(),0);
     await owner.getByRole('button',{name:'Example Research Journal',exact:true}).click();
     await owner.getByRole('dialog',{name:'Example Research Journal'}).getByRole('button',{name:'Check this journal'}).click();
-    await owner.locator('#cfpStatus').getByText('1 of 1 sites checked. 0 new calls.',{exact:true}).waitFor();
+    await owner.locator('#cfpCounts').getByText('1 of 1 sites attempted · 1 confirmed · 0 unconfirmed · 0 pending.',{exact:true}).waitFor();
     assert.equal(await cfp.count(),0);
-    await owner.getByRole('button',{name:'Retry unchecked sites (1)',exact:true}).press('Enter');
-    await owner.locator('#cfpStatus').getByText('0 of 1 sites checked. 0 new calls. 1 could not be confirmed.',{exact:true}).waitFor();
+    await owner.getByRole('button',{name:'Resume pending checks (1)',exact:true}).press('Enter');
+    await owner.locator('#cfpCounts').getByText('1 of 1 sites attempted · 0 confirmed · 1 unconfirmed · 0 pending.',{exact:true}).waitFor();
     assert.equal(await cfp.count(),0);
+    rateLimited = true;
+    await owner.getByRole('button',{name:'Resume pending checks (1)',exact:true}).click();
+    await owner.locator('#cfpStatus').getByText(/quota limit/).waitFor();
+    assert.match(await owner.locator('#cfpCounts').textContent(),/0 of 1 sites attempted.*1 pending/);
+    assert.match(await owner.locator('#cfpUsage').textContent(),/^2 Gemini API requests sent/);
+    assert.equal(await owner.locator('#cfpMeter').getAttribute('value'),'0');
+    rateLimited = false;
+    holdCfp = true;
+    await owner.getByRole('button',{name:'Resume pending checks (1)',exact:true}).click();
+    await owner.getByRole('button',{name:'Pause CFP check',exact:true}).click();
+    await owner.locator('#cfpStatus').getByText(/Check paused/).waitFor();
+    await owner.getByRole('button',{name:'Resume pending checks (1)',exact:true}).waitFor();
+    holdCfp = false;
     await owner.getByRole('button',{name:'Add from website',exact:true}).click();
     const journalEditor=owner.getByRole('dialog',{name:'Add journal from website'});
     await journalEditor.getByLabel('Official journal website').fill('https://example.com/journal');

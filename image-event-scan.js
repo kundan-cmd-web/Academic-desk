@@ -1,4 +1,4 @@
-import {cleanMetricValue,metricTitle,refreshFields} from './journal-metrics.js?v=26.12.18-8';
+import {cleanMetricValue,metricTitle,refreshFields} from './journal-metrics.js?v=26.12.18-9';
 
 const model = 'gemini-3.5-flash-lite';
 const textFields = ['title', 'organizer', 'publication', 'country', 'city', 'fee', 'tags', 'notes'];
@@ -331,7 +331,7 @@ export function isJournalCfpNoticeUrl(value) {
     !/(?:^|\/)(?:calls?-for-papers|special[-_]issues|collections|futureissues)$/i.test(path);
 }
 
-export async function requestGeminiJournalCalls(journals,key,today,signal,exactPage=false) {
+export async function requestGeminiJournalCalls(journals,key,today,signal,exactPage=false,onUsage) {
   const targets = journals.map(({name,url},id)=>({id,name,url:safeSourceUrl(url)}));
   const inspect = async (pages,direct=false) => {
     const urls = pages.map(page=>page.url);
@@ -345,7 +345,7 @@ ${exactPage||direct
   : 'When the journal page links to a relevant official calls or special-issues page, put that exact link in callsPage so it can be checked. Do not invent paths.'}
 ${direct?'Return only the call whose individual notice is the supplied URL. Verify whether new submissions are still invited, including any required abstract or proposal deadline. Ignore later dates for invited authors. Use the supplied notice URL as the link.':''}
 Use readUrl only if the page was read and its journal identity was matched; otherwise omit the result.`,
-    },signal,30_000);
+    },signal,30_000,onUsage);
     const parts=modelTextParts(payload);
     const parsed=JSON.parse(parts.filter(part=>part.type==='text').map(part=>part.text).join('')||'{}');
     const confirmed=confirmedSourceUrls(payload,parts,urls);
@@ -478,7 +478,7 @@ function waitForJournalRetry(ms,signal) {
   });
 }
 
-async function requestGeminiInteraction(key, input, signal, timeout=60_000) {
+async function requestGeminiInteraction(key, input, signal, timeout=60_000,onUsage) {
   const request = {
     method: 'POST',
     // Gemini's browser preflight does not allow the optional Api-Revision header.
@@ -488,6 +488,8 @@ async function requestGeminiInteraction(key, input, signal, timeout=60_000) {
   };
   let response;
   try {
+    signal?.throwIfAborted();
+    onUsage?.({requests:1});
     response = await fetch('https://generativelanguage.googleapis.com/v1beta/interactions', request);
   } catch (error) {
     if (error.name === 'TimeoutError') throw Object.assign(Error('Gemini took too long to respond. Try again.'),{retryable:true});
@@ -508,7 +510,10 @@ async function requestGeminiInteraction(key, input, signal, timeout=60_000) {
       : 'Gemini could not process this request (HTTP '+status+'). Try again.';
     throw Object.assign(Error(message),{status,retryAfter,retryable:[429,500,502,503,504].includes(status)});
   }
-  return response.json();
+  const payload = await response.json();
+  const tokens = payload.usage?.total_tokens;
+  if (Number.isFinite(tokens) && tokens>0) onUsage?.({tokens});
+  return payload;
 }
 
 function modelTextParts(payload) {
