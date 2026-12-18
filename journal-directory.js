@@ -1,7 +1,7 @@
 import {labFirebaseConfig} from './lab-config.js';
-import {isJournalCfpNoticeUrl, requestGeminiJournalDraft, requestGeminiJournalCalls, requestGeminiJournalMetrics} from './image-event-scan.js?v=26.12.18-11';
-import {metricChanges, metricIdentity, metricTitle, refreshFields, speedEvidence, speedFields, speedText, speedValue, storedMetricEvidence, updateJournalMetrics} from './journal-metrics.js?v=26.12.18-11';
-import {exportCsv} from './csv-export.js?v=26.12.18-11';
+import {isJournalCfpNoticeUrl, requestGeminiJournalDraft, requestGeminiJournalCalls, requestGeminiJournalMetrics} from './image-event-scan.js?v=26.12.18-12';
+import {metricChanges, metricIdentity, metricTitle, refreshFields, speedAvailability, speedEvidence, speedFields, speedText, speedValue, storedMetricEvidence, updateJournalMetrics} from './journal-metrics.js?v=26.12.18-12';
+import {exportCsv} from './csv-export.js?v=26.12.18-12';
 
 const fields = [
   ['name','Journal name'], ['publisher','Publisher'], ['indexing','Indexing'],
@@ -95,6 +95,9 @@ function combinedShortlist(tabs) {
     const record = !entry || richness(journal)>richness(entry.journal) ? journal : entry.journal;
     const fallback = record===journal ? entry?.journal : journal;
     const merged = {...record,sources:{...record.sources}};
+    if (fallback?.speedReview && (!merged.speedReview || fallback.speedReview.checkedAt>merged.speedReview.checkedAt)) {
+      merged.speedReview = fallback.speedReview;
+    }
     for (const [field] of speedFields) {
       const candidate = fallback?.sources?.[field];
       const saved = merged.sources[field];
@@ -368,9 +371,13 @@ export function createJournalDirectory({view,isOpen,identity,getKey,esc,webLink}
       <dl class="journal-detail-grid">${speedFields.map(([field,label])=>{
         const evidence = speedEvidence(journal,field);
         const context = [evidence?.statistic,evidence?.period || evidence?.year,evidence?.checkedAt && 'Checked '+evidence.checkedAt].filter(Boolean).join(' · ');
-        return `<div><dt>${label}</dt><dd>${speedText(field,evidence?.value) || 'Unavailable'}
+        const availability = speedAvailability(journal,field);
+        const review = journal.speedReview;
+        return `<div><dt>${label}</dt><dd>${speedText(field,evidence?.value) || availability}
+          ${!evidence && review?.url ? `<small>${review.checkedAt?'Checked '+esc(review.checkedAt)+' · ':''}${external(review.url,availability==='Not reported'?'Publisher source':'Page checked')}</small>` : ''}
           ${context?`<small>${esc(context)}</small>`:''} ${external(evidence?.url,'Publisher source') || (evidence?.value?' <small>Source not recorded</small>':'')}</dd></div>`;
-      }).join('')}</dl><button class="secondary" type="button" data-check-journal-metrics ${!navigator.onLine||state.failed?'disabled':''}>Refresh this journal’s metrics</button>
+      }).join('')}</dl><p class="muted">Not reported means the publisher did not give a figure on the metrics page reviewed. Could not verify means there was insufficient publisher evidence.</p>
+      <button class="secondary" type="button" data-check-journal-metrics ${!navigator.onLine||state.failed?'disabled':''}>Refresh this journal’s metrics</button>
       ${legacySpeed.some(([field])=>journal[field])?`<details><summary>Previously recorded figures</summary><ul>
         ${legacySpeed.filter(([field])=>journal[field]).map(([field,label])=>`<li>${label} · ${esc(journal[field])}</li>`).join('')}</ul></details>`:''}</section>
       ${journal.review ? `<p class="journal-review">${esc(journal.review)}</p>` : ''}
@@ -1048,13 +1055,15 @@ export function createJournalDirectory({view,isOpen,identity,getKey,esc,webLink}
       $('journalExport').onclick = ()=>exportCsv('journal-shortlist',[
         ...journalColumns.filter(([key])=>key!=='speed').map(([, label])=>label),
         ...metrics.flatMap(([,label])=>[label+' source',label+' reporting year']),
-        ...speedFields.flatMap(([,label])=>[label,label+' source',label+' reporting year',label+' reporting period',label+' checked',label+' statistic']),
+        ...speedFields.flatMap(([,label])=>[label,label+' source',label+' reporting year',label+' reporting period',label+' checked',label+' statistic',label+' availability']),
         'Website','Indexing note',
       ],matches.map(journal=>[
         ...journalColumns.filter(([key])=>key!=='speed').map(([key])=>indexColumns.includes(key) ? (hasIndex(journal,key)?'Listed':'') :
           key==='onos' ? (onOnos(journal)?'Listed':'') : fieldValue(journal[key],key)),
         ...metrics.flatMap(([field])=>[link(journal.sources?.[field]?.url),journal.sources?.[field]?.year]),
-        ...speedFields.flatMap(([field])=>{const info=speedEvidence(journal,field);return [speedText(field,info?.value),info?.url,info?.year,info?.period,info?.checkedAt,info?.statistic];}),
+        ...speedFields.flatMap(([field])=>{const info=speedEvidence(journal,field);return [speedText(field,info?.value),
+          info?.url || (!info ? journal.speedReview?.url : ''),info?.year,info?.period,info?.checkedAt || (!info ? journal.speedReview?.checkedAt : ''),
+          info?.statistic,info?.url?'Publisher figure':info?'Source not recorded':speedAvailability(journal,field)];}),
         link(journal.url || journal.homepage),journal.review,
       ]));
     };
@@ -1063,7 +1072,10 @@ export function createJournalDirectory({view,isOpen,identity,getKey,esc,webLink}
         const info = speedEvidence(journal,field);
         return {label,value:speedText(field,info?.value)};
       }).filter(item=>item.value);
-      if (!data.length) return '<span class="muted">Unavailable</span>';
+      if (!data.length) {
+        const label = speedFields.every(([field])=>speedAvailability(journal,field)==='Not reported') ? 'Not reported' : 'Could not verify';
+        return '<span class="muted">'+label+'</span>';
+      }
       const items = values=>values.map(({label,value})=>`<div><dt>${label}</dt><dd>${value}</dd></div>`).join('');
       return `<dl class="speed-readout">${items(data.slice(0,2))}</dl>${data.length>2?`<details class="speed-more">
         <summary>${data.length-2} more metrics</summary><dl class="speed-readout">${items(data.slice(2))}</dl></details>`:''}`;

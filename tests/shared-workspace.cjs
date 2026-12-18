@@ -225,6 +225,8 @@ module.exports = async function checkSharedWorkspace(browser,origin) {
     assert.equal(shortlistFile.suggestedFilename(),'journal-shortlist.csv');
     const shortlistCsv = await require('node:fs/promises').readFile(await shortlistFile.path(),'utf8');
     assert.match(shortlistCsv.split('\r\n')[0],/"First decision source"/);
+    assert.match(shortlistCsv.split('\r\n')[0],/"First decision availability"/);
+    assert.match(shortlistCsv,/"Could not verify"/);
     assert.match(shortlistCsv,/"14 days","https:\/\/example.com\/journal"/);
     await owner.locator('#journalIndex').selectOption('@wos');
     assert.equal(await owner.locator('#journalCount').textContent(),'2 of 2 journals');

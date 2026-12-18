@@ -13,6 +13,7 @@ const year = String(new Date().getFullYear()-1);
 const previousYear = String(Number(year)-1);
 const evidence = (value,url=source,category) => ({value,source:url,year,...(category?{category}:{})});
 const record = (name,old='6.5') => ({name,publisher:'Example Press',url:publisher,indexing:'ESCI, DOAJ',
+  speedReview:{url:publisher,checkedAt:'2026-12-18',notReported:['acceptancePercent']},
   citeScore:old,impactFactor:'4.0',note:'Keep this note',review:'Keep index review',
   sources:{citeScore:{url:source,year:previousYear},
     impactFactor:{url:publisher,year,note:'JCR record (ISSN 1234-5678).'}}});
@@ -162,7 +163,9 @@ async function setup(browser,{admin,width,dark=false,conflict=false}) {
     await page.getByRole('button',{name:'Journal A',exact:true}).click();
     const details = page.getByRole('dialog',{name:'Journal A'});
     await details.getByText('8.8 · '+year,{exact:false}).waitFor();
-    await details.getByRole('link',{name:'Publisher source'}).waitFor();
+    await details.locator('.journal-speed-detail dd').filter({hasText:/^7 days/}).getByRole('link',{name:'Publisher source'}).waitFor();
+    await details.locator('.journal-speed-detail dd').filter({hasText:/^Not reported/}).waitFor();
+    assert.ok(await details.locator('.journal-speed-detail dd').filter({hasText:/^Could not verify/}).count());
     assert.match(await details.innerText(),/Scopus indexing|Web of Science indexing/);
     assert.deepEqual(writes[0].find(entry=>entry.update.name===personal.name).currentDocument,{updateTime:privateRevision});
   }

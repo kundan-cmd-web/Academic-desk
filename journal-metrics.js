@@ -58,6 +58,10 @@ export function speedEvidence(journal,field) {
   }
   return value!=='' ? {value} : null;
 }
+
+export function speedAvailability(journal,field) {
+  return journal.speedReview?.notReported?.includes(field) ? 'Not reported' : 'Could not verify';
+}
 const wosCode = /^(?:SCI|SCIE|SSCI|ESCI)$/i;
 const wosGroup = /^(?:SCI|SCIE|SSCI|ESCI|AHCI|WoS|Web of Science(?: Core Collection)?)$/i;
 const splitIndexes = value => String(value || '').split(/[,;|/]/).map(value=>value.trim()).filter(Boolean);
