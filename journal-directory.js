@@ -1,5 +1,6 @@
 import {labFirebaseConfig} from './lab-config.js';
-import {isJournalCfpNoticeUrl, requestGeminiJournalDraft, requestGeminiJournalCalls} from './image-event-scan.js?v=26.12.18-5';
+import {isJournalCfpNoticeUrl, requestGeminiJournalDraft, requestGeminiJournalCalls, requestGeminiJournalMetrics} from './image-event-scan.js?v=26.12.18-6';
+import {metricChanges, metricTitle, refreshFields, updateJournalMetrics} from './journal-metrics.js?v=26.12.18-6';
 
 const fields = [
   ['name','Journal name'], ['publisher','Publisher'], ['indexing','Indexing'],
@@ -38,8 +39,9 @@ function fieldValue(value,field) {
   if (['impactFactor','citeScore'].includes(field) && /^\d+(?:\.\d+)?$/.test(value||'')) return decimalMetric.format(Number(value));
   return value;
 }
+const storedDirectory = snapshot => JSON.parse(snapshot.fields?.contents?.stringValue || 'null');
 const documentContents = snapshot => {
-  const directory = JSON.parse(snapshot.fields?.contents?.stringValue || 'null');
+  const directory = storedDirectory(snapshot);
   return directory?.schemaVersion === 1 && Array.isArray(directory.journals)
     ? directory.journals.filter(journal => typeof journal?.name === 'string').map(journal => ({
       ...journal, indexing:cleanIndexes(journal.indexing),
@@ -96,6 +98,7 @@ export function createJournalDirectory({view,isOpen,identity,getKey,esc,webLink}
   }
   function clear() {
     session?.controller.abort();
+    session?.metricsController?.abort();
     clearInterval(session?.timer);
     session = undefined;
     for (const dialog of document.querySelectorAll('dialog[data-journal]')) dialog.remove();
@@ -146,6 +149,7 @@ export function createJournalDirectory({view,isOpen,identity,getKey,esc,webLink}
       const [personal,shared] = await Promise.allSettled([privateRequest,sharedRequest]);
       if (!current(state)) return;
       const tabs = [];
+      const metricDocuments = [];
       let apc;
       if (shared.status === 'fulfilled') {
         const additions = [];
@@ -154,7 +158,11 @@ export function createJournalDirectory({view,isOpen,identity,getKey,esc,webLink}
           const journals = documentContents(snapshot);
           if (snapshot.fields?.kind?.stringValue === 'workbook') {
             tabs.push({id,label:snapshot.fields.label?.stringValue || 'Lab list',journals});
-          } else if(snapshot.fields?.kind?.stringValue === 'addition') additions.push(...journals);
+            metricDocuments.push({snapshot,label:snapshot.fields.label?.stringValue || 'Lab list'});
+          } else if(snapshot.fields?.kind?.stringValue === 'addition') {
+            additions.push(...journals);
+            metricDocuments.push({snapshot,label:'Lab additions'});
+          }
           else if (id===apcTab && snapshot.fields?.kind?.stringValue==='apc-support') {
             const listed = journals.filter(row=>typeof row.publisher==='string'&&row.publisher);
             apc={id,label:'IIT (BHU) APC support',journals:listed,byTitle:new Map(listed.map(row=>[titleKey(row.name),row]))};
@@ -167,10 +175,12 @@ export function createJournalDirectory({view,isOpen,identity,getKey,esc,webLink}
         const snapshot = await personal.value.json();
         if (snapshot.fields?.ownerUid?.stringValue === state.user.uid) {
           tabs.push({id:'private',label:'My private list',journals:documentContents(snapshot),snapshot});
+          metricDocuments.push({snapshot,label:'My private list',personal:true});
         }
       }
       if (!current(state)) return;
       state.tabs = tabs;
+      state.metricDocuments = metricDocuments;
       state.apc = apc;
       state.loaded = true;
       state.failed = shared.status === 'rejected' || personal.status === 'rejected' ||
@@ -205,10 +215,15 @@ export function createJournalDirectory({view,isOpen,identity,getKey,esc,webLink}
     const eligible = state.apc?.byTitle.get(titleKey(journal.name));
     const element = dialog(journal.name,`${eligible?`<p>${external(apcCatalog,'Listed for IIT (BHU) APC support')} · October 2026</p>`:''}
       <dl class="journal-detail-grid">${fields.slice(1).map(([field,label]) => {
-      const source = journal.sources?.[field];
+      const refreshedIndexing = field==='indexing' && (journal.sources?.scopusIndexing || journal.sources?.wosIndexing);
+      const source = refreshedIndexing ? undefined : journal.sources?.[field];
       const provenance = [source?.year,source?.category].filter(Boolean).join(' · ');
       const value = field==='indexing' ? indexBadges(journal[field]).join(' / ') : fieldValue(journal[field],field);
       return `<div><dt>${label}</dt><dd>${esc(value || 'Not recorded')}${provenance ? ' · '+esc(provenance) : ''} ${external(source?.url,'Source')}
+      ${field==='indexing'?refreshFields.filter(([key])=>key.endsWith('Indexing') && journal.sources?.[key]).map(([key,indexLabel])=>{
+        const info=journal.sources[key];
+        return `<small>${esc(indexLabel)}${info.status?' · '+esc(info.status):''} · ${esc(info.year)} · ${external(info.url,'Source')}</small>`;
+      }).join(''):''}
       ${source?.note?`<small>${esc(source.note)} ${external(source.publisherUrl,'Journal information')}</small>`:''}</dd></div>`;
     }).join('')}</dl>${journal.review ? `<p class="journal-review">${esc(journal.review)}</p>` : ''}
       ${site ? `<p>${external(site,'Open journal website')}</p>` : ''}
@@ -272,6 +287,193 @@ export function createJournalDirectory({view,isOpen,identity,getKey,esc,webLink}
     state.filters = {};
     state.status = destination === 'private' ? 'Saved to your private list.' : 'Saved to Lab additions.';
     refresh(state);
+  }
+  function metricTargets(state) {
+    const targets = new Map();
+    for (const document of state.metricDocuments || []) {
+      const {journals} = storedDirectory(document.snapshot) || {};
+      for (const [index,journal] of (journals || []).entries()) {
+        if (typeof journal?.name!=='string' || !metricTitle(journal.name)) continue;
+        const key = metricTitle(journal.name)+'\n'+metricTitle(journal.publisher);
+        const target = targets.get(key) || {name:journal.name,website:'',sources:[],records:[]};
+        target.website ||= link(journal.url) || link(journal.homepage);
+        const evidence = ['impactFactor','quartile','citeScore','wosQuartile','scopusIndexing','wosIndexing','indexing'];
+        for (const field of evidence) {
+          const source = journal.sources?.[field];
+          if (source?.url) target.sources.push(source);
+        }
+        target.records.push({document,index,journal});
+        targets.set(key,target);
+      }
+    }
+    return [...targets.values()].sort((a,b)=>a.name.localeCompare(b.name));
+  }
+  async function saveMetricChanges(state,selected) {
+    const documents = new Map();
+    for (const {record,change} of selected) {
+      const {document,index} = record;
+      if (!document.personal && !identity()?.admin) continue;
+      const contents = documents.get(document) || storedDirectory(document.snapshot);
+      contents.journals[index] = updateJournalMetrics(contents.journals[index],{[change.field]:change.proposed});
+      documents.set(document,contents);
+    }
+    if (!current(state) || !navigator.onLine) throw Error('Connect to the internet to save your reviewed updates.');
+    if (!documents.size) return false;
+    const writes = Array.from(documents,([document,contents])=>({
+      update:{name:document.snapshot.name,fields:{contents:wrap(JSON.stringify(contents))}},
+      updateMask:{fieldPaths:['contents']},
+      currentDocument:{updateTime:document.snapshot.updateTime},
+    }));
+    const response = await request(state,':commit',{method:'POST',body:JSON.stringify({writes})});
+    if ([409,412].includes(response.status)) {
+      await load(state,true);
+      throw Error('A journal list changed while you were reviewing it. Close this window and start a new check.');
+    }
+    if (!response.ok) throw Error('Your updates could not be saved. Check your connection and permissions, then try again.');
+    return true;
+  }
+  function metricsDialog(state,trigger) {
+    const targets = metricTargets(state);
+    const admin = Boolean(identity()?.admin);
+    const element = dialog('Refresh journal metrics',`<div class="journal-refresh">
+      <p class="muted">Check ${targets.length} shortlisted journals for Impact Factor, CiteScore, both quartiles and indexing. Journal titles and public source links are sent to Gemini using your key. Open each result to review its source and reporting year.</p>
+      ${admin?'':'<p class="muted">You can review shared results. An administrator can save changes to shared lists.</p>'}
+      <p role="status" class="muted" data-metrics-status></p>
+      <progress hidden max="${Math.max(1,targets.length)}" value="0" aria-label="Journals checked"></progress>
+      <div data-metrics-results></div>
+      <div class="modal-footer">
+        <button class="secondary" type="button" data-metrics-close>Close</button>
+        <button class="secondary" type="button" data-metrics-stop hidden>Stop check</button>
+        <button class="primary" type="button" data-metrics-run ${!targets.length?'disabled':''}>Check ${targets.length} journals</button>
+        <button class="primary" type="button" data-metrics-save hidden disabled>Save selected updates</button>
+      </div></div>`,trigger);
+    const control = name=>element.querySelector('[data-metrics-'+name+']');
+    const progress = element.querySelector('progress');
+    const findings = new Map();
+    const dialogEvents = new AbortController();
+    let proposed = [];
+    let activeCheck;
+    let saving = false;
+    function syncButtons() {
+      const unavailable = !navigator.onLine || Boolean(activeCheck) || saving;
+      control('run').disabled = unavailable || !targets.length;
+      control('save').disabled = unavailable || !control('results').querySelector('[data-metric-update]:checked');
+    }
+    const signal = AbortSignal.any([dialogEvents.signal,state.controller.signal]);
+    window.addEventListener('online',syncButtons,{signal});
+    window.addEventListener('offline',syncButtons,{signal});
+    const stop = ()=>activeCheck?.abort();
+    control('close').onclick = ()=>element.close();
+    control('stop').onclick = stop;
+    element.addEventListener('close',()=>{
+      dialogEvents.abort();
+      stop();
+      $('journalMetrics')?.focus();
+    },{once:true});
+    function drawResults(message='') {
+      if (!current(state) || !element.open) return;
+      const covered = targets.filter(target=>Object.keys(findings.get(target) || {}).length===refreshFields.length);
+      const incomplete = targets.filter(target=>!covered.includes(target));
+      const unchecked = targets.filter(target=>!findings.has(target) || !Object.keys(findings.get(target)).length);
+      proposed = [];
+      const rows = targets.map(target=>{
+        const entries = target.records.flatMap(record=>metricChanges(record.journal,findings.get(target))
+          .map(change=>({record,change})));
+        if (!entries.length) return '';
+        return `<details class="journal-refresh-entry"><summary>${esc(target.name)} · ${entries.length} proposed ${entries.length===1?'update':'updates'}</summary>
+          <ul>${entries.map(entry=>{
+            const {record,change} = entry;
+            const allowed = record.document.personal || admin;
+            const id = proposed.push(entry)-1;
+            return `<li><label><input type="checkbox" data-metric-update="${id}" ${!allowed?'disabled':change.recommended?'checked':''}>
+              <span>${esc(record.document.label)} · ${esc(change.label)}<br><strong>${esc(change.proposed.value)}</strong>
+              ${change.current && change.current!==change.proposed.value?`<small>Current: ${esc(change.current)}${change.previousYear?' ('+esc(change.previousYear)+')':''}</small>`:''}</span></label>
+              <small>${esc(change.proposed.year)}${change.proposed.category?' · '+esc(change.proposed.category):''} · ${external(change.proposed.url,'Source')}</small></li>`;
+          }).join('')}</ul></details>`;
+      }).join('');
+      control('status').textContent = `${findings.size} of ${targets.length} journals checked. ${proposed.length} proposed ${proposed.length===1?'update':'updates'}.${message?' '+message:''}`;
+      control('results').innerHTML = rows + (incomplete.length ? `<details class="journal-refresh-entry">
+        <summary>${incomplete.length} journals with missing evidence or checks</summary>
+        <ul>${incomplete.map(target=>`<li><strong>${esc(target.name)}</strong>
+          <small>${esc(findings.has(target)?refreshFields.filter(([field])=>!findings.get(target)[field]).map(([,label])=>label).join(', '):'Not checked')}</small></li>`).join('')}</ul></details>` : '');
+      const save = control('save');
+      save.hidden = !proposed.some(({record})=>record.document.personal || admin);
+      control('results').onchange = syncButtons;
+      const run = control('run');
+      run.hidden = !unchecked.length;
+      run.textContent = 'Retry unconfirmed journals ('+unchecked.length+')';
+      syncButtons();
+    }
+    control('run').onclick = async ()=>{
+      if (!current(state) || !navigator.onLine || state.metricsController || saving) return;
+      const controller = new AbortController();
+      activeCheck = controller;
+      state.metricsController = controller;
+      syncButtons();
+      control('save').hidden = true;
+      control('stop').hidden = false;
+      let message = '';
+      const pending = targets.filter(target=>!Object.keys(findings.get(target) || {}).length);
+      let processed = targets.length-pending.length;
+      const checkBatch = async batch=>{
+        controller.signal.throwIfAborted();
+        try {
+          const results = await requestGeminiJournalMetrics(batch,key,controller.signal);
+          for (const [i,target] of batch.entries()) findings.set(target,results[i]);
+        } catch(error) {
+          if (controller.signal.aborted || !navigator.onLine || [400,401,403,429].includes(error.status)) throw error;
+          if (batch.length>1) {
+            for (const target of batch) await checkBatch([target]);
+            return;
+          }
+          findings.set(batch[0],{});
+        }
+        processed += batch.length;
+        progress.value = processed;
+        control('status').textContent = `Checking journals · ${processed} of ${targets.length} processed…`;
+      };
+      let key;
+      try {
+        key = await getKey(true);
+        if (!key) {
+          message = 'Add your Gemini key from Calendar to check journal metrics.';
+          return;
+        }
+        progress.hidden = false;
+        progress.value = processed;
+        control('status').textContent = `Checking journals · ${processed} of ${targets.length} processed…`;
+        for (let start=0;start<pending.length;start+=3) await checkBatch(pending.slice(start,start+3));
+      } catch(error) {
+        message = controller.signal.aborted ? 'Check stopped. You can review the results already found.' :
+          !navigator.onLine ? 'Connection lost. Reconnect to retry unfinished checks.' : error.message;
+      } finally {
+        if (state.metricsController===controller) state.metricsController = null;
+        activeCheck = null;
+        progress.hidden = true;
+        control('stop').hidden = true;
+        drawResults(message);
+      }
+    };
+    control('save').onclick = async ()=>{
+      const selected = [...control('results').querySelectorAll('[data-metric-update]:checked')]
+        .map(input=>proposed[Number(input.dataset.metricUpdate)]);
+      saving = true;
+      syncButtons();
+      control('status').textContent = 'Saving selected updates…';
+      try {
+        if (await saveMetricChanges(state,selected)) {
+          state.metricsStatus = 'Selected journal metrics saved.';
+          element.close();
+          await load(state,true);
+          $('journalMetrics')?.focus();
+        }
+      } catch(error) {
+        control('status').textContent = error.message;
+      } finally {
+        saving = false;
+        syncButtons();
+      }
+    };
   }
   function importer(state,trigger) {
     const privateOption = state.tabs.some(tab=>tab.id==='private');
@@ -497,7 +699,9 @@ export function createJournalDirectory({view,isOpen,identity,getKey,esc,webLink}
     view.innerHTML = `<section class="panel journal-directory" aria-labelledby="journalListTitle">
       <header class="section-head"><div><h2 id="journalListTitle">Journal List</h2>
       <p class="muted">Journal shortlists and calls for papers</p></div>
-      ${isApc?'':`<button type="button" class="primary" id="journalAdd" ${!navigator.onLine||!state.loaded?'disabled':''}>Add from website</button>`}</header>
+      ${isApc?'':`<div class="row-actions"><button type="button" class="secondary" id="journalMetrics" aria-haspopup="dialog" ${!navigator.onLine||!state.loaded||state.failed?'disabled':''}>Refresh journal metrics</button>
+      <button type="button" class="primary" id="journalAdd" ${!navigator.onLine||!state.loaded?'disabled':''}>Add from website</button></div>`}</header>
+      <p class="muted journal-metrics-status" role="status">${esc(state.metricsStatus || '')}</p>
       ${isApc?'':`<div class="journal-watch"><div class="row-actions"><button class="secondary" type="button" id="cfpCheck">Check for calls</button>
       <button class="secondary" type="button" id="cfpRetry" hidden>Retry unchecked sites</button>
       <button class="secondary" type="button" id="cfpRead">Journal calls</button></div>
@@ -528,6 +732,7 @@ export function createJournalDirectory({view,isOpen,identity,getKey,esc,webLink}
     };
     if (isApc) {renderApc(state);return;}
     $('journalAdd').onclick = () => importer(state,$('journalAdd'));
+    $('journalMetrics').onclick = () => metricsDialog(state,$('journalMetrics'));
     $('cfpCheck').onclick = () => check(state,true);
     $('cfpRetry').onclick = () => check(state,true,state.retryTargets);
     $('cfpRead').onclick = () => callsDialog(state,$('cfpRead'));

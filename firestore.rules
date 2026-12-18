@@ -43,6 +43,11 @@ service cloud.firestore {
         && request.resource.data.keys().hasOnly(['kind','authorId','contents'])
         && request.resource.data.kind == 'addition' && request.resource.data.authorId == profileId()
         && request.resource.data.contents is string && request.resource.data.contents.size() <= 20000;
+      allow update: if admin()
+        && resource.data.kind in ['workbook', 'addition']
+        && request.resource.data.diff(resource.data).affectedKeys().hasOnly(['contents'])
+        && request.resource.data.contents is string
+        && request.resource.data.contents.size() <= (resource.data.kind == 'addition' ? 20000 : 500000);
     }
     match /labMembers/{uid} {
       allow get: if member();

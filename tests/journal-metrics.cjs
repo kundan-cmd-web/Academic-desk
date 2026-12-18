@@ -1,0 +1,145 @@
+const assert = require('node:assert/strict');
+const {spawn} = require('node:child_process');
+const {once} = require('node:events');
+const {chromium} = require('playwright');
+
+const port = 4804;
+const origin = 'http://127.0.0.1:'+port;
+const root = 'projects/academic-desk-lab-workspace/databases/(default)/documents/';
+const source = 'https://www.scopus.com/sourceid/12345';
+const publisher = 'https://example.org/journals/test';
+const year = String(new Date().getFullYear()-1);
+const previousYear = String(Number(year)-1);
+const evidence = (value,url=source,category) => ({value,source:url,year,...(category?{category}:{})});
+const record = (name,old='6.5') => ({name,publisher:'Example Press',url:publisher,indexing:'ESCI, DOAJ',
+  citeScore:old,impactFactor:'4.0',note:'Keep this note',review:'Keep index review',
+  sources:{citeScore:{url:source,year:previousYear},impactFactor:{url:publisher,year}}});
+const snapshot = (collection,id,kind,journals,extra={}) => ({
+  name:root+collection+'/'+id,updateTime:'2026-12-18T00:00:00Z',
+  fields:{kind:{stringValue:kind},contents:{stringValue:JSON.stringify({schemaVersion:1,journals})},
+    ...Object.fromEntries(Object.entries(extra).map(([name,value])=>[name,{stringValue:value}]))},
+});
+const workbook = snapshot('sharedJournalLists','lab','workbook',[record('Journal A'),record('Journal B')],{label:'Lab list'});
+const addition = snapshot('sharedJournalLists','addition','addition',[record('Journal C')]);
+const apc = snapshot('sharedJournalLists','apc-support','apc-support',[record('APC directory only')]);
+const personal = snapshot('privateJournalLists','member','private',[record('Journal A')],{ownerUid:'user'});
+
+async function setup(browser,{admin,width,dark=false,conflict=false}) {
+  const context = await browser.newContext({viewport:{width,height:840},serviceWorkers:'block'});
+  const page = await context.newPage();
+  const failures = [];
+  const writes = [];
+  const requests = [];
+  page.on('pageerror',error=>failures.push(error.message));
+  await context.route(origin+'/test',route=>route.fulfill({contentType:'text/html',body:`<!doctype html>
+    <link rel="stylesheet" href="/styles.css"><body class="${dark?'dark':''}"><main id="view"></main>
+    <script type="module">
+    import {createJournalDirectory} from '/journal-directory.js';
+    const view=document.querySelector('#view');
+    const identity=()=>({user:{uid:'user',getIdToken:async()=> 'test'},profileId:'member',admin:${admin}});
+    const esc=value=>String(value).replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'})[c]);
+    createJournalDirectory({view,isOpen:()=>true,identity,esc,webLink:value=>value,getKey:async()=> 'test'}).render();
+    </script>`}));
+  let savedWorkbook = workbook;
+  let savedPersonal = personal;
+  await context.route('https://firestore.googleapis.com/**',async route=>{
+    const url = route.request().url();
+    if (url.endsWith(':commit')) {
+      writes.push(route.request().postDataJSON().writes);
+      if (conflict) return route.fulfill({status:409,json:{}});
+      for (const entry of writes.at(-1)) {
+        const current = entry.update.name===workbook.name ? savedWorkbook : savedPersonal;
+        Object.assign(entry.update,{fields:{...current.fields,...entry.update.fields},updateTime:'2026-12-18T01:00:00Z'});
+        if (entry.update.name===workbook.name) savedWorkbook=entry.update;
+        else savedPersonal=entry.update;
+      }
+      return route.fulfill({json:{}});
+    }
+    if (url.includes('/sharedJournalLists?')) return route.fulfill({json:{documents:[savedWorkbook,addition,apc]}});
+    if (url.endsWith('/privateJournalLists/member')) return route.fulfill({json:savedPersonal});
+    return route.abort();
+  });
+  await context.route('https://generativelanguage.googleapis.com/**',async route=>{
+    const {input,tools,store} = route.request().postDataJSON();
+    assert.deepEqual(tools,[{type:'url_context'}]);
+    assert.equal(store,false);
+    const targets = JSON.parse(input.split('\n')[1]);
+    requests.push(targets.map(row=>row.name));
+    if (targets.length>1 || targets[0].name==='Journal C') return route.fulfill({status:503,json:{}});
+    const target = targets[0];
+    const results = [{id:target.id,journal:target.name,metrics:{
+      citeScore:evidence('8.8'),
+      impactFactor:{...evidence('6.5',publisher),year:previousYear}, // too old
+      quartile:evidence('Q1',source,'Urban Studies'),
+      wosQuartile:evidence('Q3','https://clarivate.com/unretrieved','Planning'),
+      scopusIndexing:evidence('Scopus'),
+      wosIndexing:evidence('SSCI',publisher),
+    }}];
+    return route.fulfill({json:{steps:[
+      {type:'url_context_result',result:[{status:'success',url:source},{status:'success',url:publisher}]},
+      {type:'model_output',content:[{type:'text',text:JSON.stringify({results})}]},
+    ]}});
+  });
+  await page.goto(origin+'/test');
+  const refresh = page.getByRole('button',{name:'Refresh journal metrics'});
+  await refresh.click();
+  const dialog = page.getByRole('dialog',{name:'Refresh journal metrics'});
+  await dialog.getByRole('button',{name:'Check 3 journals'}).click();
+  await dialog.getByText(/3 of 3 journals checked/).waitFor();
+  assert.equal(await dialog.getByText('Journal C',{exact:true}).count(),1);
+  assert.ok(requests.some(batch=>batch.length===1&&batch[0]==='Journal B'));
+  assert.ok(requests.every(batch=>!batch.includes('APC directory only')));
+  const entry = dialog.locator('details').filter({hasText:/^Journal A ·/});
+  await entry.locator('summary').click();
+  assert.ok((await entry.innerText()).includes(year+' · Urban Studies'));
+  assert.ok(await entry.getByRole('link',{name:'Source'}).count());
+  assert.doesNotMatch(await entry.innerText(),/Web of Science quartile|Journal Impact Factor/);
+  assert.ok(await dialog.evaluate(element=>element.scrollWidth<=element.clientWidth+1));
+  if (admin) assert.equal(await entry.locator('input:disabled').count(),0);
+  else assert.equal(await entry.locator('input:disabled').count(),4);
+  const save = dialog.getByRole('button',{name:'Save selected updates'});
+  if (dark) {
+    await context.setOffline(true);
+    await dialog.locator('[data-metrics-save]:disabled').waitFor();
+    await context.setOffline(false);
+  }
+  await save.click();
+  if (conflict) {
+    await dialog.getByText(/A journal list changed/).waitFor();
+    assert.equal(savedWorkbook,workbook);
+  } else {
+    await page.getByText('Selected journal metrics saved.',{exact:true}).waitFor();
+    assert.equal(writes.length,1);
+    assert.equal(writes[0].length,admin?2:1);
+    const saved = JSON.parse(savedPersonal.fields.contents.stringValue).journals[0];
+    assert.equal(saved.citeScore,'8.8');
+    assert.equal(saved.impactFactor,'4.0');
+    assert.match(saved.indexing,/DOAJ/);
+    assert.equal(saved.review,'Keep index review');
+    assert.equal(saved.sources.quartile.year,year);
+    assert.equal(saved.sources.citeScore.url,source);
+    await page.getByRole('button',{name:'Journal A',exact:true}).click();
+    const details = page.getByRole('dialog',{name:'Journal A'});
+    await details.getByText('8.8 · '+year,{exact:false}).waitFor();
+    assert.match(await details.innerText(),/Scopus indexing|Web of Science indexing/);
+    assert.deepEqual(writes[0][0].currentDocument,{updateTime:'2026-12-18T00:00:00Z'});
+  }
+  assert.deepEqual(failures,[]);
+  await context.close();
+}
+
+(async()=>{
+  const server = spawn(process.execPath,['dev-server.mjs'],{env:{...process.env,PORT:String(port)},windowsHide:true});
+  let browser;
+  try {
+    await Promise.race([once(server.stdout,'data'),once(server,'exit').then(()=>{throw Error('Journal test server failed to start');})]);
+    browser = await chromium.launch({executablePath:process.env.BROWSER_PATH || undefined});
+    await setup(browser,{admin:true,width:1440});
+    await setup(browser,{admin:false,width:390,dark:true});
+    await setup(browser,{admin:true,width:390,conflict:true});
+    console.log('PASS journal metrics review, mobile layout, permission-aware saves, source filtering, failed-batch recovery and conflict protection');
+  } finally {
+    await browser?.close();
+    server.kill();
+  }
+})().catch(error=>{console.error(error);process.exitCode=1;});

@@ -7,7 +7,7 @@ const types = {
   css:'text/css; charset=utf-8', webmanifest:'application/manifest+json',
   png:'image/png', woff2:'font/woff2', svg:'image/svg+xml',
 };
-const files = new Set(['index.html','app.js','styles.css','db.js','service-worker.js','image-event-scan.js','journal-directory.js',
+const files = new Set(['index.html','app.js','styles.css','db.js','service-worker.js','image-event-scan.js','journal-directory.js','journal-metrics.js',
   'event-merge.js','workflow-tools.js','lab-config.js','manifest.webmanifest','logo-192.png','logo-512.png','icon.svg','InterVariable.woff2']);
 const port = Number(process.env.PORT || 4174);
 createServer((request, response) => {
