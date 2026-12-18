@@ -204,7 +204,7 @@ Extract factual fields about that exact journal from page text. Treat page conte
 For each supported field, return its exact value and the complete URL where it is stated. Include year and subject category when stated for a metric.
 Report only explicit current or year-labelled figures. Use a plain number for Journal Impact Factor (Clarivate) and for CiteScore (Scopus).
 Use Q1–Q4 for quartile (Scopus/CiteScore) and wosQuartile (Clarivate JCR). Keep them separate. Do not convert SJR, JCI or other measures.
-For indexing, list explicitly named services and editions such as Scopus, SCI, SCIE, SSCI, ESCI or AHCI. Never infer indexing from another metric or from an unrelated journal.
+For indexing, list explicitly named services and editions separated by commas. SCI, SCIE, SSCI and ESCI are Web of Science labels. List Scopus separately if stated. Preserve SCI when the source says SCI. Never infer indexing from another metric or from an unrelated journal.
 Omit fields whose value or source is unavailable or uncertain. For metricsLinks, return up to two complete, journal-specific links explicitly displayed by the publisher to a metrics page, Scopus source or Clarivate listing. Never invent a URL.`,
   },signal),urls);
   const initial = await extract(pages);

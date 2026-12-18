@@ -170,6 +170,13 @@ module.exports = async function checkSharedWorkspace(browser,origin) {
     await owner.locator('#nav a[href="#journal-list"]').click();
     await owner.locator('#journalCount').getByText('2 of 2 journals',{exact:true}).waitFor();
     assert.equal(await owner.getByText('AHCI',{exact:true}).count(),0);
+    assert.equal(await owner.getByText('Web of Science · SSCI',{exact:true}).count(),1);
+    assert.equal(await owner.getByText('Web of Science · ESCI',{exact:true}).count(),1);
+    await owner.locator('#journalIndex').selectOption('@wos');
+    assert.equal(await owner.locator('#journalCount').textContent(),'2 of 2 journals');
+    await owner.locator('#journalIndex').selectOption('SSCI');
+    assert.equal(await owner.locator('#journalCount').textContent(),'1 of 2 journals');
+    await owner.locator('#journalIndex').selectOption('');
     await owner.getByRole('button',{name:'Example Methods Journal',exact:true}).waitFor();
     for(const width of [320,1440]) for(const theme of ['light','dark']){
       await owner.setViewportSize({width,height:900});

@@ -1,5 +1,5 @@
 import {labFirebaseConfig} from './lab-config.js';
-import {isJournalCfpNoticeUrl, requestGeminiJournalDraft, requestGeminiJournalCalls} from './image-event-scan.js?v=26.12.18-3';
+import {isJournalCfpNoticeUrl, requestGeminiJournalDraft, requestGeminiJournalCalls} from './image-event-scan.js?v=26.12.18-4';
 
 const fields = [
   ['name','Journal name'], ['publisher','Publisher'], ['indexing','Indexing'],
@@ -17,6 +17,16 @@ const canonical = value => value.normalize('NFKC').toLowerCase().match(/[\p{L}\p
 const ahci = /\bA\s*&?\s*HCI\b|Arts\s*(?:&|and)\s*Humanities\s*Citation\s*Index/gi;
 const indexes = value => String(value || '').split(/[,;|/]/).map(field => field.trim()).filter(Boolean);
 const cleanIndexes = value => indexes(String(value||'').replace(ahci,'').replace(/\(\s*\)/g,'')).join(', ');
+const wosEdition = /\b(SCI|SCIE|SSCI|ESCI)\b/gi;
+const wosName = /^(?:WoS|Web of Science)(?: Core Collection)?$/i;
+const isWosIndex = value => wosName.test(value) || /\b(?:SCI|SCIE|SSCI|ESCI)\b/i.test(value);
+function indexBadges(value) {
+  const declared = indexes(value);
+  const editions = [...new Set(declared.flatMap(name=>(name.match(wosEdition) || []).map(code=>code.toUpperCase())))];
+  const badges = declared.filter(name=>!isWosIndex(name));
+  if (declared.some(isWosIndex)) badges.unshift(editions.length ? 'Web of Science · '+editions.join(', ') : 'Web of Science');
+  return badges;
+}
 const fieldValue = (value,field) => field === 'indexing' ? cleanIndexes(value) : value;
 const documentContents = snapshot => {
   const directory = JSON.parse(snapshot.fields?.contents?.stringValue || 'null');
@@ -176,7 +186,8 @@ export function createJournalDirectory({view,isOpen,identity,getKey,esc,webLink}
     const element = dialog(journal.name,`<dl class="journal-detail-grid">${fields.slice(1).map(([field,label]) => {
       const source = journal.sources?.[field];
       const provenance = [source?.year,source?.category].filter(Boolean).join(' · ');
-      return `<div><dt>${label}</dt><dd>${esc(journal[field] || 'Not recorded')}${provenance ? ' · '+esc(provenance) : ''} ${external(source?.url,'Source')}</dd></div>`;
+      const value = field==='indexing' ? indexBadges(journal[field]).join(' / ') : journal[field];
+      return `<div><dt>${label}</dt><dd>${esc(value || 'Not recorded')}${provenance ? ' · '+esc(provenance) : ''} ${external(source?.url,'Source')}</dd></div>`;
     }).join('')}</dl>${journal.review ? `<p class="journal-review">${esc(journal.review)}</p>` : ''}
       ${site ? `<p>${external(site,'Open journal website')}</p>` : ''}
       <form class="journal-site-form"><label>Official website for CFP checks<input name="website" type="url" value="${esc(site)}"></label>
@@ -417,6 +428,8 @@ export function createJournalDirectory({view,isOpen,identity,getKey,esc,webLink}
     const journals = [...(tab?.journals || [])].sort((a,b)=>a.name.localeCompare(b.name));
     const options = (values,selected) => values.map(value=>`<option ${value===selected?'selected':''}>${esc(value)}</option>`).join('');
     const names = [...new Set(journals.flatMap(journal=>indexes(journal.indexing)))].sort();
+    const wosNames = names.filter(isWosIndex);
+    const otherNames = names.filter(name=>!isWosIndex(name));
     view.innerHTML = `<section class="panel journal-directory" aria-labelledby="journalListTitle">
       <header class="section-head"><div><h2 id="journalListTitle">Journal List</h2>
       <p class="muted">Journal shortlists and calls for papers</p></div>
@@ -433,7 +446,10 @@ export function createJournalDirectory({view,isOpen,identity,getKey,esc,webLink}
       <div class="row-actions journal-tabs" role="group" aria-label="Journal shortlists">${state.tabs.map(tab=>
         `<button type="button" class="secondary" data-journal-tab="${esc(tab.id)}" aria-pressed="${tab.id===state.selected}">${esc(tab.label)} (${tab.journals.length})</button>`).join('')}</div>
       ${tab?`<div class="journal-filters"><label>Search journals<input id="journalSearch" type="search" value="${esc(state.filters.query||'')}" placeholder="Name, publisher or research area"></label>
-      <label>Indexing<select id="journalIndex"><option value="">All indexes</option>${options(names,state.filters.index)}</select></label>
+      <label>Indexing<select id="journalIndex"><option value="">All indexes</option>
+      ${wosNames.length?`<optgroup label="Web of Science (WoS)"><option value="@wos" ${state.filters.index==='@wos'?'selected':''}>All Web of Science entries</option>
+      ${options(wosNames.filter(name=>!wosName.test(name)),state.filters.index)}</optgroup>`:''}
+      ${options(otherNames,state.filters.index)}</select></label>
       <label>Quartile<select id="journalQuartile"><option value="">All quartiles</option>${options(['Q1','Q2','Q3','Q4'],state.filters.quartile)}</select></label></div>
       <p class="muted" id="journalCount" role="status"></p><ul class="journal-results" id="journalResults"></ul>`:''}</section>`;
     notifyStatus(state);
@@ -458,14 +474,14 @@ export function createJournalDirectory({view,isOpen,identity,getKey,esc,webLink}
     const draw = () => {
       const query = $('journalSearch').value.trim().toLowerCase(), index = $('journalIndex').value, quartile = $('journalQuartile').value;
       state.filters = {query,index,quartile};
-      const matches = journals.filter(journal => (!index||indexes(journal.indexing).includes(index)) &&
+      const matches = journals.filter(journal => (!index||indexes(journal.indexing).some(name=>index==='@wos'?isWosIndex(name):name===index)) &&
         (!quartile||[journal.quartile,journal.wosQuartile].includes(quartile)) &&
         [journal.name,journal.publisher,journal.topics].some(value=>String(value||'').toLowerCase().includes(query)));
       $('journalCount').textContent = `${matches.length} of ${journals.length} journals`;
       $('journalResults').innerHTML = matches.map((journal,i)=>`<li class="journal-result"><div>
         <button type="button" class="research-title-button" data-journal-row="${i}">${esc(journal.name)}</button>
         ${journal.publisher?`<p class="muted">${esc(journal.publisher)}</p>`:''}
-        <div class="journal-tags">${indexes(journal.indexing).map(value=>`<span class="event-type-label">${esc(value)}</span>`).join('')}
+        <div class="journal-tags">${indexBadges(journal.indexing).map(value=>`<span class="event-type-label">${esc(value)}</span>`).join('')}
         ${journal.review?'<span class="journal-review">Indexing needs review</span>':''}</div></div>
         <dl class="journal-metrics">${metrics.map(([field,label])=>`<div><dt>${label}</dt><dd>${esc(journal[field] || '–')}</dd></div>`).join('')}</dl></li>`).join('') ||
         '<li class="empty">No journals match this view.</li>';
