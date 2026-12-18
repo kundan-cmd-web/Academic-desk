@@ -1,4 +1,4 @@
-import {cleanMetricValue,metricTitle,refreshFields} from './journal-metrics.js?v=26.12.18-6';
+import {cleanMetricValue,metricTitle,refreshFields} from './journal-metrics.js?v=26.12.18-7';
 
 const model = 'gemini-3.5-flash-lite';
 const textFields = ['title', 'organizer', 'publication', 'country', 'city', 'fee', 'tags', 'notes'];

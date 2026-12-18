@@ -42,6 +42,7 @@ async function setup(browser,{admin,width,dark=false,conflict=false}) {
     </script>`}));
   let savedWorkbook = workbook;
   let savedPersonal = personal;
+  const privateRevision = dark ? '2026-12-18T00:30:00Z' : personal.updateTime;
   await context.route('https://firestore.googleapis.com/**',async route=>{
     const url = route.request().url();
     if (url.endsWith(':commit')) {
@@ -56,6 +57,10 @@ async function setup(browser,{admin,width,dark=false,conflict=false}) {
       return route.fulfill({json:{}});
     }
     if (url.includes('/sharedJournalLists?')) return route.fulfill({json:{documents:[savedWorkbook,addition,apc]}});
+    if (url.includes('/privateJournalLists/member?') && route.request().method()==='PATCH') {
+      savedPersonal = {...savedPersonal,updateTime:privateRevision,fields:{...savedPersonal.fields,...route.request().postDataJSON().fields}};
+      return route.fulfill({json:savedPersonal});
+    }
     if (url.endsWith('/privateJournalLists/member')) return route.fulfill({json:savedPersonal});
     return route.abort();
   });
@@ -81,14 +86,23 @@ async function setup(browser,{admin,width,dark=false,conflict=false}) {
     ]}});
   });
   await page.goto(origin+'/test');
+  if (dark) {
+    await page.getByRole('button',{name:'Add from website'}).click();
+    const add = page.getByRole('dialog',{name:'Add journal from website'});
+    await add.getByLabel('Journal name').fill('Journal D');
+    await add.getByRole('button',{name:'Save journal'}).click();
+    await page.getByRole('button',{name:'Journal D',exact:true}).waitFor();
+  }
   const refresh = page.getByRole('button',{name:'Refresh journal metrics'});
   await refresh.click();
   const dialog = page.getByRole('dialog',{name:'Refresh journal metrics'});
-  await dialog.getByRole('button',{name:'Check 3 journals'}).click();
-  await dialog.getByText(/3 of 3 journals checked/).waitFor();
+  const count = dark ? 4 : 3;
+  await dialog.getByRole('button',{name:`Check ${count} journals`}).click();
+  await dialog.getByText(`${count} of ${count} journals checked.`,{exact:false}).waitFor();
   assert.equal(await dialog.getByText('Journal C',{exact:true}).count(),1);
   assert.ok(requests.some(batch=>batch.length===1&&batch[0]==='Journal B'));
   assert.ok(requests.every(batch=>!batch.includes('APC directory only')));
+  if (dark) assert.ok(requests.some(batch=>batch.includes('Journal D')));
   const entry = dialog.locator('details').filter({hasText:/^Journal A ·/});
   await entry.locator('summary').click();
   assert.ok((await entry.innerText()).includes(year+' · Urban Studies'));
@@ -122,7 +136,7 @@ async function setup(browser,{admin,width,dark=false,conflict=false}) {
     const details = page.getByRole('dialog',{name:'Journal A'});
     await details.getByText('8.8 · '+year,{exact:false}).waitFor();
     assert.match(await details.innerText(),/Scopus indexing|Web of Science indexing/);
-    assert.deepEqual(writes[0][0].currentDocument,{updateTime:'2026-12-18T00:00:00Z'});
+    assert.deepEqual(writes[0].find(entry=>entry.update.name===personal.name).currentDocument,{updateTime:privateRevision});
   }
   assert.deepEqual(failures,[]);
   await context.close();

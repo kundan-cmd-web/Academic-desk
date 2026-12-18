@@ -1,6 +1,6 @@
 import {labFirebaseConfig} from './lab-config.js';
-import {isJournalCfpNoticeUrl, requestGeminiJournalDraft, requestGeminiJournalCalls, requestGeminiJournalMetrics} from './image-event-scan.js?v=26.12.18-6';
-import {metricChanges, metricTitle, refreshFields, updateJournalMetrics} from './journal-metrics.js?v=26.12.18-6';
+import {isJournalCfpNoticeUrl, requestGeminiJournalDraft, requestGeminiJournalCalls, requestGeminiJournalMetrics} from './image-event-scan.js?v=26.12.18-7';
+import {metricChanges, metricTitle, refreshFields, updateJournalMetrics} from './journal-metrics.js?v=26.12.18-7';
 
 const fields = [
   ['name','Journal name'], ['publisher','Publisher'], ['indexing','Indexing'],
@@ -270,6 +270,8 @@ export function createJournalDirectory({view,isOpen,identity,getKey,esc,webLink}
       }
       personal.snapshot = await response.json();
       personal.journals.push(journal);
+      const metricsDocument = state.metricDocuments?.find(document=>document.personal);
+      if (metricsDocument) metricsDocument.snapshot = personal.snapshot;
     } else {
       if (state.tabs.some(tab => tab.id !== 'private' && tab.journals.some(same))) throw Error('This journal is already on a shared list.');
       const sha = await crypto.subtle.digest('SHA-256',new TextEncoder().encode(canonical(journal.name)));
