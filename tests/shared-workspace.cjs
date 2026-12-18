@@ -17,7 +17,7 @@ module.exports = async function checkSharedWorkspace(browser,origin) {
   const unavailableJournal='https://unavailable.example/journal';
   const workingJournal='https://working.example/journal';
   const journalDirectory={schemaVersion:1,sheet:'Journal List',journals:[
-    {name:'Example Research Journal',publisher:'Test Press',indexing:'Scopus, SSCI',quartile:'Q1',impactFactor:'3.246',citeScore:'5',decisionTime:'14 days',reviewTime:'8 weeks',acceptanceRate:'5.40%',apc:'$3,800',topics:'Urban accessibility',note:'Special issue reference',url:'https://example.com/journal'},
+    {name:'Example Research Journal',publisher:'Test Press',indexing:'Scopus, SSCI',quartile:'Q1',impactFactor:'3.246',citeScore:'5',firstDecisionDays:'14',acceptancePercent:'5.4',sources:{firstDecisionDays:{url:'https://example.com/journal',statistic:'Median'}},decisionTime:'14 days',reviewTime:'8 weeks',acceptanceRate:'5.40%',apc:'$3,800',topics:'Urban accessibility',note:'Special issue reference',url:'https://example.com/journal'},
     {name:'Example Methods Journal',publisher:'Lab Press',indexing:'AHCI, ESCI',quartile:'Q2',wosQuartile:'N/A',topics:'Research methods'},
   ]};
   const enc = stringValue => ({stringValue});
@@ -203,6 +203,11 @@ module.exports = async function checkSharedWorkspace(browser,origin) {
     assert.equal(await citationHeader.getAttribute('aria-sort'),'descending');
     await owner.locator('[data-journal-sort="citeScore"]').press('Enter');
     assert.equal(await citationHeader.getAttribute('aria-sort'),'ascending');
+    await owner.locator('#journalCombineSort').check();
+    await owner.locator('[data-journal-sort="publisher"]').click();
+    assert.match(await owner.locator('#journalOrderContext').innerText(),/1\. CiteScore.*2\. Publisher/);
+    assert.equal(await citationHeader.getAttribute('aria-sort'),'ascending');
+    await owner.locator('#journalResetSort').click();
     await owner.locator('#journalOnos').selectOption('listed');
     assert.equal(await owner.locator('#journalCount').textContent(),'1 of 4 journals');
     await owner.getByRole('button',{name:'My private list (2)',exact:true}).click();
@@ -214,6 +219,13 @@ module.exports = async function checkSharedWorkspace(browser,origin) {
     assert.equal(await owner.getByText('3.2',{exact:true}).count(),1);
     assert.equal(await owner.getByText('5.0',{exact:true}).count(),1);
     assert.equal(await owner.getByText('NA',{exact:true}).count(),1);
+    const shortlistDownload = owner.waitForEvent('download');
+    await owner.locator('#journalExport').click();
+    const shortlistFile = await shortlistDownload;
+    assert.equal(shortlistFile.suggestedFilename(),'journal-shortlist.csv');
+    const shortlistCsv = await require('node:fs/promises').readFile(await shortlistFile.path(),'utf8');
+    assert.match(shortlistCsv.split('\r\n')[0],/"First decision source"/);
+    assert.match(shortlistCsv,/"14 days","https:\/\/example.com\/journal"/);
     await owner.locator('#journalIndex').selectOption('@wos');
     assert.equal(await owner.locator('#journalCount').textContent(),'2 of 2 journals');
     await owner.locator('#journalIndex').selectOption('SSCI');
@@ -239,7 +251,10 @@ module.exports = async function checkSharedWorkspace(browser,origin) {
       await owner.getByRole('button',{name:'Example Research Journal',exact:true}).click();
       const detail=owner.getByRole('dialog',{name:'Example Research Journal'});
       await detail.getByText('$3,800',{exact:true}).waitFor();
-      await detail.getByText('5.40%',{exact:true}).waitFor();
+      await detail.locator('.journal-speed-detail dd').filter({hasText:/^5\.4%/}).waitFor();
+      await detail.getByRole('link',{name:'Publisher source'}).waitFor();
+      await detail.getByText('Previously recorded figures',{exact:true}).click();
+      await detail.getByText('Acceptance rate · 5.40%',{exact:true}).waitFor();
       assert.equal(await detail.getByRole('link',{name:'Open journal website'}).getAttribute('href'),'https://example.com/journal');
       const overflow = await owner.evaluate(()=>({
         width:innerWidth,scroll:document.documentElement.scrollWidth,
@@ -724,6 +739,14 @@ module.exports = async function checkSharedWorkspace(browser,origin) {
     assert.match(owner.url(), /#members\/member$/);
     assert.equal(await owner.getByRole('button',{name:'Add entry'}).count(),0);
     const profile = owner.getByRole('region',{name:'Test member',exact:true});
+    await profile.getByRole('button',{name:'Export CV (PDF / print)',exact:true}).waitFor();
+    await owner.evaluate(()=>dispatchEvent(new Event('beforeprint')));
+    await owner.emulateMedia({media:'print'});
+    await profile.locator('.member-cv-print').getByRole('heading',{name:'Test member',exact:true}).waitFor();
+    await profile.locator('.member-cv-print').getByText('Comprehensive Exam',{exact:true}).waitFor();
+    assert.equal(await profile.locator('.member-cv-header').isHidden(),true);
+    await owner.emulateMedia({media:'screen'});
+    await owner.evaluate(()=>dispatchEvent(new Event('afterprint')));
     assert.equal(await profile.getByText(/Detailed research notes/).count(),0);
     await profile.getByRole('button',{name:'New Add academic activity',exact:true}).click();
     await owner.getByRole('dialog',{name:'New Add academic activity',exact:true}).getByText(/Detailed research notes/).waitFor();

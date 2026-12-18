@@ -1,6 +1,7 @@
-import {createJournalDirectory} from './journal-directory.js?v=26.12.18-10';
+import {createJournalDirectory} from './journal-directory.js?v=26.12.18-11';
+import {exportCsv} from './csv-export.js?v=26.12.18-11';
 import { all, put, remove, saveMergedEvent, isBinned, changePersonalBin, applyPersonalBackup, erasePersonalRecords, validDate } from './db.js?v=26.12.02-7';
-import { eventSourceUrl, requestGeminiEventDraft, requestGeminiLinkDraft, verifiedScanAdmin } from './image-event-scan.js?v=26.12.18-10';
+import { eventSourceUrl, requestGeminiEventDraft, requestGeminiLinkDraft, verifiedScanAdmin } from './image-event-scan.js?v=26.12.18-11';
 import { combineEventDetails, mergeDeadlineRows, deadlineKey, mergePersonalEvents, omitMergedCopies } from './event-merge.js?v=26.12.16-8';
 import { moveDate, openDeadline, submissionDeadline, hasUpcomingDeadline, matchesMemberStage, resolveReminder, syncSummary, sharedCopyFingerprint } from './workflow-tools.js?v=26.12.16-9';
 const $=s=>document.querySelector(s),view=$('#view'),today=new Date();today.setHours(0,0,0,0);let events=[],submissions=[],route='lab',month=new Date(today.getFullYear(),today.getMonth(),1),search='',googleClientId=localStorage.getItem('academic-desk-google-client-id')||'',googleTokenClient,deadlineTypeFilter='',deadlineQuickFilter='all',autoDriveSync=localStorage.getItem('academic-desk-auto-drive-sync')==='true',syncTimer;
@@ -321,7 +322,16 @@ let refreshEventList;
 const eventTableMobile = matchMedia('(max-width:1100px)');
 eventTableMobile.addEventListener('change',() => { if (eventListRoutes.has(route)) refreshEventList?.(); });
 const attendanceLabel = value => value === 'Offline' ? 'In person' : value;
-function eventList(fn=()=>true){view.innerHTML=`<div class="collection-overview"><p id="eventCount" class="workspace-count" role="status" aria-atomic="true"></p><p id="eventOrderContext" class="muted"></p></div><section class="panel table-wrap event-collection"><table class="table event-table" role="table" aria-label="Personal and shared lab events"><thead role="rowgroup"><tr role="row"><th role="columnheader" aria-sort="none"><button type="button" class="event-column-sort" data-sort-column="title">Event <span aria-hidden="true">↕</span></button></th><th role="columnheader" aria-sort="none"><button type="button" class="event-column-sort" data-sort-column="type">Type <span aria-hidden="true">↕</span></button></th><th role="columnheader" aria-sort="none"><button type="button" class="event-column-sort" data-sort-column="location">Location <span aria-hidden="true">↕</span></button></th><th role="columnheader" aria-sort="none"><button type="button" class="event-column-sort" data-sort-column="deadlineDate">Next deadline <span aria-hidden="true">↕</span></button></th><th role="columnheader" aria-sort="none"><button type="button" class="event-column-sort" data-sort-column="actions">Actions <span aria-hidden="true">↕</span></button></th></tr></thead><tbody id="eventRows" role="rowgroup"></tbody></table></section><div class="toolbar" id="eventPages" role="group" aria-label="Event list pages" hidden><button class="secondary" id="previousEvents">Previous page</button><button class="secondary" id="nextEvents">Next page</button></div>`;
+function exportEvents(rows) {
+  exportCsv('events',['Event','Type','Location','Start date','End date','Next deadline','Deadline type','Visibility','Organizer','Website'],
+    rows.map(({event,type,location,eventDate,deadline,shared})=>[event.title,type,location,eventDate,event.endDate,
+      deadline?.date,deadline?.type,shared?'Shared with lab':'Personal',event.organizer,webLink(event.website)]));
+}
+function exportDeadlines(rows) {
+  exportCsv('deadlines',['Event','Deadline type','Date','Status','Visibility'],
+    rows.map(row=>[row.event.title,row.type,row.date,row.status,row.shared?'Shared with lab':'Personal']));
+}
+function eventList(fn=()=>true){view.innerHTML=`<div class="collection-overview"><p id="eventCount" class="workspace-count" role="status" aria-atomic="true"></p><p id="eventOrderContext" class="muted"></p><button type="button" class="secondary" id="exportEvents">Export CSV</button></div><section class="panel table-wrap event-collection"><table class="table event-table" role="table" aria-label="Personal and shared lab events"><thead role="rowgroup"><tr role="row"><th role="columnheader" aria-sort="none"><button type="button" class="event-column-sort" data-sort-column="title">Event <span aria-hidden="true">↕</span></button></th><th role="columnheader" aria-sort="none"><button type="button" class="event-column-sort" data-sort-column="type">Type <span aria-hidden="true">↕</span></button></th><th role="columnheader" aria-sort="none"><button type="button" class="event-column-sort" data-sort-column="location">Location <span aria-hidden="true">↕</span></button></th><th role="columnheader" aria-sort="none"><button type="button" class="event-column-sort" data-sort-column="deadlineDate">Next deadline <span aria-hidden="true">↕</span></button></th><th role="columnheader" aria-sort="none"><button type="button" class="event-column-sort" data-sort-column="actions">Actions <span aria-hidden="true">↕</span></button></th></tr></thead><tbody id="eventRows" role="rowgroup"></tbody></table></section><div class="toolbar" id="eventPages" role="group" aria-label="Event list pages" hidden><button class="secondary" id="previousEvents">Previous page</button><button class="secondary" id="nextEvents">Next page</button></div>`;
   view.querySelectorAll('[data-sort-column]').forEach(button => button.onclick = () => {
     const field = button.dataset.sortColumn;
     eventListOrder = field + (eventListOrder === field + '-asc' ? '-desc' : '-asc');
@@ -342,6 +352,9 @@ function eventList(fn=()=>true){view.innerHTML=`<div class="collection-overview"
       button.title = button.dataset.sortColumn === 'actions' ? 'Sort personal and shared actions' : 'Sort by ' + button.textContent.replace(/[↕↑↓]/g,'').trim();
     });
     const list = eventListRows(fn);
+    const exporter = $('#exportEvents');
+    exporter.disabled = !list.length;
+    exporter.onclick = () => exportEvents(list);
     const pages = Math.ceil(list.length / pageSize);
     page = Math.min(page, Math.max(0, pages - 1));
     const start = page * pageSize;
@@ -1304,7 +1317,7 @@ function labMemberDirectory() {
     }
     view.innerHTML = '<section class="panel" id="labMemberProfile">' +
       memberNavigation(members, selected.id) +
-      '<div class="member-phd-reviews"></div><div class="member-work-columns"><div class="member-achievements"></div><div class="member-profile-manuscripts"></div></div><div class="member-profile-events"></div></section>';
+      '<div class="member-cv-header"></div><div class="member-phd-reviews"></div><div class="member-work-columns"><div class="member-achievements"></div><div class="member-profile-manuscripts"></div></div><div class="member-profile-events"></div><template class="member-cv-source"></template><article class="member-cv-print"></article></section>';
     view.firstElementChild.dataset.uid = selected.id;
     refreshMemberProfile();
     return;
@@ -1475,6 +1488,7 @@ function paintMemberProfile() {
   const items = sharedResearchItems(uid);
   const achievementEventIds = new Set(items.map(item => item.sourceEventId).filter(Boolean));
   const achievementManuscriptIds = new Set(items.map(item => item.sourceManuscriptId).filter(Boolean));
+  const sharedWork = [];
   let total = 0;
   for (const event of labState.events) {
     const posted = event.authorId === uid;
@@ -1484,6 +1498,7 @@ function paintMemberProfile() {
     total++;
     const date = event.startDate || (!event.sourcePersonalId && event.date);
     const labels = [posted ? 'Shared by this member' : '', validDate(date) ? fmt(date) : ''].filter(Boolean);
+    sharedWork.push({title:event.title,stage:progress?.status,date:validDate(date)?fmt(date):''});
     groups.get(submissionLabel(progress?.status || untracked)).push('<div class="lab-item"><button type="button" class="text-button" data-profile-event="' +
       esc(event.id) + '">' + esc(event.title || 'Untitled event') + '</button><span class="muted">' +
       esc(labels.join(' · ')) + '</span></div>');
@@ -1499,6 +1514,7 @@ function paintMemberProfile() {
     if (event) showSharedDetails(event);
   });
   const manuscripts = labState.manuscripts.filter(item => manuscriptMemberIds(item).includes(uid) && !achievementManuscriptIds.has(item.id)).sort((a,b)=>(b.updatedAt||0)-(a.updatedAt||0));
+  paintMemberCv(dialog,member,items,manuscripts,sharedWork);
   dialog.querySelector('.member-profile-manuscripts').innerHTML = '<div class="section-head"><h3>'+workspaceHeading('paper','Manuscripts (' + manuscripts.length +
     ')')+'</h3>' + (uid === currentMemberId() ? '<button class="secondary" data-add-manuscript>Add manuscript</button>' : '') +
     '</div><p class="muted">Shared with everyone in the lab.</p>' + portfolioPreview(manuscripts,'manuscripts:'+uid,rows=>manuscriptRows(rows),'No shared manuscripts yet.');
@@ -1514,6 +1530,41 @@ function paintMemberProfile() {
   if(focusedSummary)[...dialog.querySelectorAll('[data-portfolio-summary]')].find(summary=>summary.dataset.portfolioSummary===focusedSummary)?.focus({preventScroll:true});
 
 }
+
+function paintMemberCv(root,member,activity,manuscripts,sharedWork) {
+  const entries = (label,records)=>records.length ? `<section><h2>${label}</h2><ul>${records.map(record=>
+    `<li><strong>${esc(record.title || 'Untitled')}</strong>${record.meta?'<p>'+esc(record.meta)+'</p>':''}</li>`).join('')}</ul></section>` : '';
+  const cvRecord = record => {
+    const isManuscript = record.sourceManuscriptId || manuscripts.includes(record);
+    return {title:record.title,meta:[record.eventTitle,isManuscript ? manuscriptMilestoneLabel(record) : submissionLabel(record.stage || ''),
+      record.date,isManuscript ? manuscriptAuthors(record) : ''].filter(Boolean).join(' · ')};
+  };
+  const header = root.querySelector('.member-cv-header');
+  header.innerHTML = `<div><h2>${esc(member.displayName)}</h2><p>Academic CV</p></div>
+    <button type="button" class="secondary" data-export-cv>Export CV (PDF / print)</button>`;
+  header.querySelector('button').onclick = () => window.print();
+  const progress = member.phdProgress;
+  const phd = document.createElement('div');
+  phd.innerHTML = phdReviewMarkup(member);
+  const milestones = [...phd.querySelectorAll('tbody tr')].map(row=>({title:row.cells[0].textContent,meta:row.cells[1].textContent}));
+  if (progress?.cumulativeScore) milestones.push({title:'Reported '+(progress.cumulativeScore.label || 'CPI'),meta:progress.cumulativeScore.value});
+  const committee = (Array.isArray(progress?.rpecCommittee)?progress.rpecCommittee:[]).map(person=>({
+    title:person.name,meta:[person.role,committeeDepartmentLabel(person.department)].filter(Boolean).join(' · '),
+  }));
+  const sections = [
+    entries('Achievements & academic activity',activity.map(cvRecord)),
+    entries('Manuscripts',manuscripts.map(cvRecord)),
+    entries('Shared academic events',sharedWork.map(cvRecord)),
+    entries('PhD milestones & coursework',milestones),entries('RPEC committee',committee),
+  ].join('');
+  root.querySelector('.member-cv-source').innerHTML = `<header><h1>${esc(member.displayName)}</h1><p>Academic CV</p></header>`+
+    (sections || '<p>No academic records have been shared in this portfolio.</p>');
+}
+window.addEventListener('beforeprint',()=>{
+  const source = $('#labMemberProfile .member-cv-source');
+  if (source) $('.member-cv-print').replaceChildren(source.content.cloneNode(true));
+});
+window.addEventListener('afterprint',()=>$('.member-cv-print')?.replaceChildren());
 
 function dashboardMemberTags(event) {
   return sharedEventProgress(event).map(item =>
@@ -1571,6 +1622,7 @@ function openArchive() {
     '<p class="muted">Find shared events by passed deadlines, end dates, member updates, or completion status.</p>' +
     '<label class="archive-filter">Show<select id="labArchiveFilter"><option value="all">All archived events</option>' +
     Object.entries(archiveReasons).map(([key,label]) => `<option value="${key}">${label}</option>`).join('') + '</select></label>' +
+    '<button type="button" class="secondary" id="exportArchive">Export CSV</button>' +
     '<div id="labArchiveList" class="archive-list" role="region" aria-label="Archived events" aria-live="polite"></div></div>';
   dialog.querySelector('.icon').onclick = () => dialog.close();
   dialog.querySelector('select').onchange = refreshArchive;
@@ -1588,6 +1640,9 @@ function refreshArchive() {
   if (!list) return;
   const filter = $('#labArchiveFilter').value;
   const entries = archivedLabEvents().filter(entry => filter === 'all' || entry.reasons.has(filter));
+  $('#exportArchive').disabled = !entries.length;
+  $('#exportArchive').onclick = () => exportCsv('archived-events',['Event','Type','Archive date','Reason','Shared by'],
+    entries.map(({event,date,reasons})=>[event.title,event.type,date,[...reasons.values()].join(' / '),sharedMemberName(event.authorId)]));
   const progressText = entry => entry.progress.map(item => `${sharedMemberName(item.authorId)} · ${submissionLabel(item.status)}`).join(' · ');
   list.innerHTML = entries.map((entry, index) => `<div class="lab-item"><div class="lab-item-content"><button type="button" class="research-title-button" data-archive-index="${index}">${esc(entry.event.title || 'Untitled event')}</button>
     <p class="muted">${esc([...entry.reasons.values()].join(' · '))}</p>
@@ -1777,13 +1832,13 @@ function labDashboardOverview() {
       (labOverviewFilter === key) + '">' + text + '</button>').join('') + '</div>';
   const context=[calendarMemberFilter?sharedMemberName(calendarMemberFilter):'',calendarStageFilter].filter(Boolean).join(' · ');
   const results = '<div id="lab-overview-results" role="region" aria-labelledby="lab-overview-title">' +
-    '<div class="dashboard-results-head"><h3 id="lab-overview-title">' + label + '</h3><span class="dashboard-result-count" role="status" aria-atomic="true">'+rows.length+' '+(rows.length===1?'event':'events')+'</span></div>'+
+    '<div class="dashboard-results-head"><h3 id="lab-overview-title">' + label + '</h3><div class="row-actions"><span class="dashboard-result-count" role="status" aria-atomic="true">'+rows.length+' '+(rows.length===1?'event':'events')+'</span><button type="button" class="secondary" id="exportLabEvents"'+(rows.length?'':' disabled')+'>Export CSV</button></div></div>'+
     (context?'<p class="dashboard-filter-context muted">Filtered by '+esc(context)+'</p>':'')+
     (rows.some(row => row.date) ? dashboardDeadlineKey() : '') +
     '<div class="lab-overview-list">' + labPreview(rows, 'overview-' + labOverviewFilter,
       eventList ? row => labRecordRow(row.event,'event') : renderLabOverviewRow, (filtering?'No events match this member and stage. Adjust the calendar filters or choose another category.':'No events in this category. Choose another category, or view Achievements & academic activity for accepted, presented and published work.')) +
     '</div></div>';
-  return {cards,calendar:calendarWorkflowFilters()+submissionConflictNotice()+switcher+results,visibleEventIds:new Set(rows.map(row=>row.event.id))};
+  return {cards,calendar:calendarWorkflowFilters()+submissionConflictNotice()+switcher+results,rows,visibleEventIds:new Set(rows.map(row=>row.event.id))};
 }
 
 function effectiveLabReminders() {
@@ -1944,6 +1999,11 @@ function paintLab() {
     };
   }
   $('#openLabArchive').onclick = openArchive;
+  $('#exportLabEvents').onclick = () => exportEvents(overview.rows.map(row=>({
+    event:row.event,shared:true,type:row.event.type,location:[row.event.city,row.event.country].filter(Boolean).join(', '),
+    eventDate:row.event.startDate || (!row.event.sourcePersonalId ? row.event.date : ''),
+    deadline:row.deadlines?.[0] || (row.date ? {date:row.date,type:row.type} : undefined),
+  })));
   view.querySelectorAll('[data-lab-jump]').forEach(button => button.onclick = () => {
     const section = document.getElementById(button.dataset.labJump);
     if (section) section.querySelector('h2').focus();
@@ -2861,7 +2921,7 @@ deadlineList=()=>{
     </div>
     <section class="panel workflow-list-panel" aria-labelledby="personalDeadlineTitle"><div class="section-head workflow-section-head">
       <div><h2 id="personalDeadlineTitle">${workspaceHeading('events-upcoming','Personal deadline tracker')}</h2><p id="deadlineViewContext" class="muted workflow-context"></p></div>
-      <span id="deadlineCount" class="workspace-count" role="status" aria-atomic="true"></span></div>
+      <div class="row-actions"><span id="deadlineCount" class="workspace-count" role="status" aria-atomic="true"></span><button type="button" class="secondary" id="exportDeadlines">Export CSV</button></div></div>
       ${deadlineTypeFilter?'<button class="secondary" id="clearDeadlineType">Clear type filter</button>':''}<div id="deadlineResults"></div></section></div>`;
   const draw=()=>{
     const typed=byType(),invalidRange=deadlineQuickFilter==='custom'&&deadlineRangeValues.start&&deadlineRangeValues.end&&deadlineRangeValues.start>deadlineRangeValues.end;
@@ -2875,6 +2935,8 @@ deadlineList=()=>{
     const type=deadlineTypeFilter==='submission'?'Submission deadlines':deadlineTypeFilter==='paper'?'Paper and journal deadlines':deadlineTypeFilter;
     $('#deadlineViewContext').textContent=[deadlineViewLabels.get(deadlineQuickFilter),type,next?'Next: '+fmt(next.date):''].filter(Boolean).join(' · ');
     $('#deadlineCount').textContent=itemCount(rows.length,'deadline');
+    $('#exportDeadlines').disabled = !rows.length;
+    $('#exportDeadlines').onclick = () => exportDeadlines(rows);
     $('#deadlineResults').innerHTML=invalidRange?'<p class="empty" role="status">Choose a start date on or before the end date.</p>':deadlineItems(rows);
     $('#deadlineGuideContent').innerHTML=deadlineWeekAhead(typed,now)+deadlineColourList();
   };
@@ -3114,6 +3176,7 @@ function calendar(keepSortOpen = false) {
     '<details class="calendar-tools"><summary class="secondary">More actions</summary>' +
     '<div class="panel calendar-tools-menu"><button class="secondary" id="importIcs">Import calendar (.ics)</button>' +
     '<button class="secondary" id="exportIcs">Export calendar (.ics)</button>' +
+    '<button class="secondary" id="exportCalendarCsv">Export calendar view (CSV)</button>' +
     '<button class="secondary" id="scanCalendar">Scan image</button>' +
     '<button class="secondary" id="calendarGemini" hidden>Gemini key</button>' +
     '</div></details></div><p class="calendar-scope-context muted" id="calendarScopeContext" role="status" aria-atomic="true"></p></div>' + calendarLegend() + '<div id="calendarContent"></div><section class="panel calendar-day-details" id="calendarDayDetails" aria-live="polite"></section>';
@@ -3145,6 +3208,14 @@ function calendar(keepSortOpen = false) {
   $('#calendarAdd').onclick = () => openEvent({startDate: dateIso(cursor)});
   $('#importIcs').onclick = importIcs;
   $('#exportIcs').onclick = exportIcs;
+  $('#exportCalendarCsv').onclick = () => {
+    const start = dateIso(yearView ? new Date(year,0,1) : first);
+    const end = dateIso(yearView ? new Date(year+1,0,1) : calendarDateAt(first,count));
+    const rows = [...calendarEntriesByDate()].filter(([date])=>date>=start && date<end)
+      .sort(([left],[right])=>left.localeCompare(right)).flatMap(([,entries])=>entries);
+    exportCsv('calendar-view',['Title','Date','Kind','Deadline type','Status','Added by','Visibility'],
+      rows.map(entry=>[entry.title,entry.date,entry.kind,entry.deadline?.type,entry.deadline?.status,entry.author,entry.shared?'Shared with lab':'Personal']));
+  };
   setupCalendarScan();
   const menus = [...view.querySelectorAll('.calendar-tools')];
   for (const menu of menus) {
@@ -3793,6 +3864,10 @@ submissionList = () => {
     panel.classList.add('workflow-list-panel');
     panel.querySelector('h2').innerHTML=workspaceHeading('paper','Manuscript tracker');
     panel.querySelector('.section-head').insertAdjacentHTML('beforeend','<span class="workspace-count">'+itemCount(submissions.length,'submission')+'</span>');
+    panel.querySelector('.section-head').insertAdjacentHTML('beforeend','<button type="button" class="secondary" id="exportLocalSubmissions">Export CSV</button>');
+    $('#exportLocalSubmissions').disabled = !submissions.length;
+    $('#exportLocalSubmissions').onclick = () => exportCsv('personal-submissions',['Title','Venue or opportunity','Stage','Updated'],
+      submissions.map(record=>[record.title,record.eventTitle,submissionLabel(record.stage),record.updated]));
     view.insertAdjacentHTML('afterbegin','<p class="muted workflow-context">Sign in to the lab to share manuscripts in your portfolio.</p>');
     return;
   }
@@ -3806,7 +3881,7 @@ submissionList = () => {
   view.innerHTML=`<div class="workflow-screen submission-screen"><div class="workflow-metrics" role="group" aria-label="Submission stage views">${totals.map(metric=>workflowMetric(metric,'data-submission-view')).join('')}</div>
     <div class="submission-overview"><p id="submissionViewContext" class="muted" role="status" aria-atomic="true"></p><details id="submissionViewHelp" class="workflow-disclosure" ${helpOpen?'open':''}><summary>About these views</summary><div class="workflow-disclosure-content muted">The counts include your manuscripts and stages you recorded on shared lab events. Outcomes include accepted, presented, published, rejected and withdrawn work. Your stage view is saved on this device.</div></details>
       ${stages.length?`<div class="submission-mix" aria-hidden="true">${totals.slice(1).filter(metric=>metric.count).map(metric=>`<span data-group="${metric.key}" style="flex-grow:${metric.count}"></span>`).join('')}</div>`:''}</div>
-    <section class="panel workflow-list-panel" aria-labelledby="myManuscriptsTitle"><div class="section-head workflow-section-head"><div><h2 id="myManuscriptsTitle">${workspaceHeading('paper','My manuscripts')}</h2><p class="workflow-context muted">Visible to the lab in your academic portfolio.</p></div><button class="primary" id="addSharedManuscript">Add manuscript</button></div>
+    <section class="panel workflow-list-panel" aria-labelledby="myManuscriptsTitle"><div class="section-head workflow-section-head"><div><h2 id="myManuscriptsTitle">${workspaceHeading('paper','My manuscripts')}</h2><p class="workflow-context muted">Visible to the lab in your academic portfolio.</p></div><div class="row-actions"><button class="secondary" id="exportSubmissions">Export CSV</button><button class="primary" id="addSharedManuscript">Add manuscript</button></div></div>
     <p role="status" id="manuscriptSyncStatus">${esc(manuscriptMigrationMessage)}</p><button class="secondary" id="retryManuscriptSharing">Retry sharing local manuscripts</button>
     <div id="myManuscriptsResults"></div><a class="workflow-portfolio-link" href="#members">Browse everyone’s portfolios</a></section>
     <section class="panel workflow-list-panel" aria-labelledby="myLinkedTitle"><div class="section-head workflow-section-head"><h2 id="myLinkedTitle">${workspaceHeading('events-upcoming','My shared lab submissions')}</h2><span class="workspace-count" id="myLinkedCount"></span></div><div class="pipeline" id="myLinkedResults"></div></section></div>`;
@@ -3817,6 +3892,10 @@ submissionList = () => {
     $('#submissionViewContext').textContent=submissionMetrics.find(metric=>metric.key===selected).label+' · '+itemCount(manuscripts.length,'manuscript')+' · '+itemCount(linkedRows.length,'shared event');
     $('#myManuscriptsResults').innerHTML=manuscripts.length?manuscriptRows(manuscripts,false,true):'<p class="empty">'+(selected==='all'?'No shared manuscripts yet.':'No manuscripts match this stage view.')+'</p>';
     $('#myLinkedCount').textContent=itemCount(linkedRows.length,'event');
+    $('#exportSubmissions').disabled = !manuscripts.length && !linkedRows.length;
+    $('#exportSubmissions').onclick = () => exportCsv('submissions',['Title','Record type','Venue or opportunity','Stage','Authors'],
+      [...manuscripts.map(record=>[record.title,'Manuscript',record.venue || record.eventTitle,submissionLabel(record.stage),manuscriptAuthors(record)]),
+        ...linkedRows.map(({event,progress})=>[event.title,'Shared event',event.publication,submissionLabel(progress.status),sharedMemberName(progress.authorId)])]);
     $('#myLinkedResults').innerHTML=linkedRows.length?linkedRows.map(({event,progress})=>'<div class="pipeline-row"><div><button type="button" class="research-title-button" data-linked-event="'+esc(event.id)+'">'+esc(event.title)+'</button>'+submissionStageBadge(submissionLabel(progress.status))+'</div></div>').join(''):
       '<p class="empty">'+(selected==='all'?'Track a shared event to see your submission here.':'No shared events match this stage view.')+'</p>';
     bindManuscriptRows(view);

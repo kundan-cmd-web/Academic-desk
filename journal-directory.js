@@ -1,16 +1,18 @@
 import {labFirebaseConfig} from './lab-config.js';
-import {isJournalCfpNoticeUrl, requestGeminiJournalDraft, requestGeminiJournalCalls, requestGeminiJournalMetrics} from './image-event-scan.js?v=26.12.18-10';
-import {metricChanges, metricIdentity, metricTitle, refreshFields, storedMetricEvidence, updateJournalMetrics} from './journal-metrics.js?v=26.12.18-10';
+import {isJournalCfpNoticeUrl, requestGeminiJournalDraft, requestGeminiJournalCalls, requestGeminiJournalMetrics} from './image-event-scan.js?v=26.12.18-11';
+import {metricChanges, metricIdentity, metricTitle, refreshFields, speedEvidence, speedFields, speedText, speedValue, storedMetricEvidence, updateJournalMetrics} from './journal-metrics.js?v=26.12.18-11';
+import {exportCsv} from './csv-export.js?v=26.12.18-11';
 
 const fields = [
   ['name','Journal name'], ['publisher','Publisher'], ['indexing','Indexing'],
-  ['quartile','Scopus quartile'], ['wosQuartile','Web of Science quartile'],
-  ['impactFactor','Journal Impact Factor'], ['citeScore','CiteScore'],
-  ['decisionTime','First decision / acceptance time'], ['reviewTime','Review time'],
-  ['publicationTime','Publication time'], ['acceptanceRate','Acceptance rate'],
+  ['quartile','Scopus quartile'], ['wosQuartile','WoS quartile'],
+  ['impactFactor','IF'], ['citeScore','CiteScore'],
   ['apc','Article processing charge'], ['topics','Research areas'], ['note','Notes'],
 ];
 const metrics = fields.slice(3,7);
+const speedInputLabel = ([field,label])=>label+(field==='acceptancePercent'?' (%)':' (days)');
+const legacySpeed = [['decisionTime','Decision / acceptance time'],['reviewTime','Review time'],
+  ['publicationTime','Publication time'],['acceptanceRate','Acceptance rate']];
 const decimalMetric = new Intl.NumberFormat('en',{minimumFractionDigits:1,maximumFractionDigits:1,useGrouping:false});
 const apcTab = 'apc-support';
 const allTab = 'all-shortlisted';
@@ -29,12 +31,13 @@ const wosName = /^(?:WoS|Web of Science)(?: Core Collection)?$/i;
 const isWosIndex = value => wosName.test(value) || /\b(?:SCI|SCIE|SSCI|ESCI)\b/i.test(value);
 const wosEditions = ['SCI','SCIE','SSCI','ESCI'];
 const journalColumns = [
-  ['name','Journal name'], ['scopus','Scopus'], ...wosEditions.map(edition=>[edition,edition]),
-  ['quartile','Scopus quartile'], ['wosQuartile','Web of Science quartile'],
-  ['impactFactor','Journal Impact Factor'], ['citeScore','CiteScore'], ['onos','ONOS'],
+  ['name','Journal Name'], ['publisher','Publisher'], ['scopus','Scopus'], ['@wos','WoS'],
+  ...wosEditions.map(edition=>[edition,edition]),
+  ['impactFactor','IF'], ['citeScore','CiteScore'], ['onos','ONOS'],
+  ['quartile','Scopus Quartile'], ['wosQuartile','WoS Quartile'], ['speed','Speed / acceptance'],
 ];
 const quartiles = ['Q1','Q2','Q3','Q4'];
-const indexColumns = ['scopus',...wosEditions];
+const indexColumns = ['scopus','@wos',...wosEditions];
 const descFirst = new Set([...indexColumns,'impactFactor','citeScore','onos']);
 const hasIndex = (journal,index) => indexes(journal.indexing).some(label=>
   index==='@wos' ? isWosIndex(label) : label.toLowerCase()===index.toLowerCase());
@@ -90,27 +93,45 @@ function combinedShortlist(tabs) {
     const key = metricIdentity(journal);
     const entry = rows.get(key);
     const record = !entry || richness(journal)>richness(entry.journal) ? journal : entry.journal;
-    rows.set(key,{journal:record,labels:new Set([...(entry?.labels || []),tab.label]),review:entry?.review || journal.review});
+    const fallback = record===journal ? entry?.journal : journal;
+    const merged = {...record,sources:{...record.sources}};
+    for (const [field] of speedFields) {
+      const candidate = fallback?.sources?.[field];
+      const saved = merged.sources[field];
+      if (!merged[field] || (candidate?.url && (!saved?.url || (candidate.checkedAt || '')>(saved.checkedAt || '')))) {
+        if (fallback?.[field]!==undefined) {
+          merged[field] = fallback[field];
+          if (candidate) merged.sources[field] = candidate;
+          else delete merged.sources[field];
+        }
+      }
+    }
+    rows.set(key,{journal:merged,labels:new Set([...(entry?.labels || []),tab.label]),review:entry?.review || journal.review});
   }
   return [...rows.values()].map(({journal,labels,review})=>({...journal,review,listLabels:[...labels]}));
 }
 
-function shortlistComparator(field,direction,onOnos) {
+function shortlistComparator(order,onOnos) {
   const priority = {
+    name:journal=>journal.name,
+    publisher:journal=>journal.publisher || null,
     quartile:journal=>quartileOrder(journal.quartile),
     wosQuartile:journal=>quartileOrder(journal.wosQuartile),
     impactFactor:journal=>numericMetric(journal.impactFactor),
     citeScore:journal=>numericMetric(journal.citeScore),
     scopus:journal=>Number(hasIndex(journal,'Scopus')),
+    '@wos':journal=>Number(hasIndex(journal,'@wos')),
     onos:journal=>Number(onOnos(journal)),
     ...Object.fromEntries(wosEditions.map(edition=>[edition,journal=>Number(hasIndex(journal,edition))])),
-  }[field];
-  const sign = direction==='asc' ? 1 : -1;
+  };
   return (a,b)=>{
-    if (!priority) return sign*a.name.localeCompare(b.name);
-    const av = priority(a), bv = priority(b);
-    if (av===null || bv===null) return Number(av===null)-Number(bv===null) || a.name.localeCompare(b.name);
-    return sign*(av-bv) || a.name.localeCompare(b.name);
+    for (const [field,direction] of order) {
+      const av = priority[field](a), bv = priority[field](b);
+      const comparison = av===null || bv===null ? Number(av===null)-Number(bv===null) :
+        (direction==='asc' ? 1 : -1)*(typeof av==='string' ? av.localeCompare(bv,undefined,{sensitivity:'base'}) : av-bv);
+      if (comparison) return comparison;
+    }
+    return a.name.localeCompare(b.name);
   };
 }
 
@@ -158,7 +179,10 @@ export function createJournalDirectory({view,isOpen,identity,getKey,esc,webLink}
     if (Date.now() >= (state.watch.quotaUntil || 0)) return;
     state.quotaTimer = setInterval(()=>{
       notifyStatus(state);
-      if (Date.now()>=state.watch.quotaUntil) clearInterval(state.quotaTimer);
+      if (Date.now()>=state.watch.quotaUntil) {
+        clearInterval(state.quotaTimer);
+        automaticCheck(state);
+      }
     },1000);
   }
   function showQueuedChecks(state) {
@@ -340,12 +364,25 @@ export function createJournalDirectory({view,isOpen,identity,getKey,esc,webLink}
         return `<small>${esc(indexLabel)}${info.status?' · '+esc(info.status):''} · ${esc(info.year)} · ${external(info.url,'Source')}</small>`;
       }).join(''):''}
       ${source?.note?`<small>${esc(source.note)} ${external(source.publisherUrl,'Journal information')}</small>`:''}</dd></div>`;
-    }).join('')}</dl>${journal.review ? `<p class="journal-review">${esc(journal.review)}</p>` : ''}
+    }).join('')}</dl><section class="journal-speed-detail"><h3>Speed / acceptance</h3>
+      <dl class="journal-detail-grid">${speedFields.map(([field,label])=>{
+        const evidence = speedEvidence(journal,field);
+        const context = [evidence?.statistic,evidence?.period || evidence?.year,evidence?.checkedAt && 'Checked '+evidence.checkedAt].filter(Boolean).join(' · ');
+        return `<div><dt>${label}</dt><dd>${speedText(field,evidence?.value) || 'Unavailable'}
+          ${context?`<small>${esc(context)}</small>`:''} ${external(evidence?.url,'Publisher source') || (evidence?.value?' <small>Source not recorded</small>':'')}</dd></div>`;
+      }).join('')}</dl><button class="secondary" type="button" data-check-journal-metrics ${!navigator.onLine||state.failed?'disabled':''}>Refresh this journal’s metrics</button>
+      ${legacySpeed.some(([field])=>journal[field])?`<details><summary>Previously recorded figures</summary><ul>
+        ${legacySpeed.filter(([field])=>journal[field]).map(([field,label])=>`<li>${label} · ${esc(journal[field])}</li>`).join('')}</ul></details>`:''}</section>
+      ${journal.review ? `<p class="journal-review">${esc(journal.review)}</p>` : ''}
       ${site ? `<p>${external(site,'Open journal website')}</p>` : ''}
       <form class="journal-site-form"><label>Official website for CFP checks<input name="website" type="url" value="${esc(site)}"></label>
       <div class="row-actions"><button class="secondary" type="submit" value="save">Save checking link</button>
       <button class="primary" type="submit" value="check" ${state.checking || !navigator.onLine ? 'disabled' : ''}>Check this journal</button></div>
       <p role="status"></p></form>`,trigger);
+    element.querySelector('[data-check-journal-metrics]').onclick = () => {
+      element.close();
+      metricsDialog(state,trigger,journal);
+    };
     element.querySelector('form').onsubmit = event => {
       event.preventDefault();
       if (!current(state)) return;
@@ -417,8 +454,9 @@ export function createJournalDirectory({view,isOpen,identity,getKey,esc,webLink}
         if (typeof journal?.name!=='string' || !metricTitle(journal.name)) continue;
         const key = metricIdentity(journal);
         const target = targets.get(key) || {name:journal.name,website:'',sources:[],records:[]};
-        target.website ||= link(journal.url) || link(journal.homepage);
-        const evidence = ['impactFactor','quartile','citeScore','wosQuartile','scopusIndexing','wosIndexing','indexing'];
+        target.website ||= link(journal.url) || link(journal.homepage) ||
+          link(Object.values(journal.sources || {}).find(source=>source?.publisherUrl)?.publisherUrl);
+        const evidence = [...refreshFields.map(([field])=>field),'indexing'];
         for (const field of evidence) {
           const source = journal.sources?.[field];
           if (source?.url) target.sources.push(source);
@@ -453,11 +491,12 @@ export function createJournalDirectory({view,isOpen,identity,getKey,esc,webLink}
     if (!response.ok) throw Error('Your updates could not be saved. Check your connection and permissions, then try again.');
     return true;
   }
-  function metricsDialog(state,trigger) {
-    const targets = metricTargets(state);
+  function metricsDialog(state,trigger,journal) {
+    const targets = metricTargets(state).filter(target=>!journal || target.records.some(record=>
+      metricIdentity(record.journal)===metricIdentity(journal)));
     const admin = Boolean(identity()?.admin);
-    const element = dialog('Refresh journal metrics',`<div class="journal-refresh">
-      <p class="muted">Check ${targets.length} shortlisted journals for Impact Factor, CiteScore, both quartiles and indexing. Journal titles and public source links are sent to Gemini using your key. Open each result to review its source and reporting year.</p>
+    const element = dialog(journal ? 'Refresh metrics for '+journal.name : 'Refresh journal metrics',`<div class="journal-refresh">
+      <p class="muted">Check ${targets.length} shortlisted journals for IF, CiteScore, quartiles, indexing and publisher-reported speed and acceptance. Journal titles and public source links are sent to Gemini using your key.</p>
       ${admin?'':'<p class="muted">You can review shared results. An administrator can save changes to shared lists.</p>'}
       <p role="status" class="muted" data-metrics-status></p>
       <progress hidden max="${Math.max(1,targets.length)}" value="0" aria-label="Journals checked"></progress>
@@ -495,9 +534,9 @@ export function createJournalDirectory({view,isOpen,identity,getKey,esc,webLink}
       if (!current(state) || !element.open) return;
       const report = new Map(targets.map(target=>[target,refreshFields.map(([field,label])=>{
         const live = findings.get(target)?.[field];
-        const saved = target.records.map(({journal})=>storedMetricEvidence(journal,field)).filter(Boolean)
-          .sort((a,b)=>Number(b.year)-Number(a.year))[0];
-        const recent = live && (!saved || Number(live.year)>=Number(saved.year));
+        const saved = target.records.map(({journal})=>storedMetricEvidence(journal,field)).filter(entry=>entry?.url)
+          .sort((a,b)=>Number(b.year||0)-Number(a.year||0) || (b.checkedAt||'').localeCompare(a.checkedAt||''))[0];
+        const recent = live && (!saved || Number(live.year||0)>=Number(saved.year||0));
         return {label,live:recent?live:null,saved,older:live&&!recent?live:null};
       })]));
       const incomplete = targets.filter(target=>report.get(target).some(item=>!item.live));
@@ -525,7 +564,8 @@ export function createJournalDirectory({view,isOpen,identity,getKey,esc,webLink}
         const saved = targets.filter(target=>!report.get(target)[index].live && report.get(target)[index].saved).length;
         return `<li><strong>${esc(label)}</strong><small>${live} live · ${saved} saved source records · ${targets.length-live-saved} without evidence</small></li>`;
       }).join('');
-      const cite = (entry,kind) => `${esc(entry.value)} · ${esc(entry.year)}${entry.category?' · '+esc(entry.category):''} · ${esc(kind)} · ${external(entry.url,'Source')}`;
+      const cite = (entry,kind) => `${[entry.value,entry.year,entry.category,entry.statistic,entry.period,
+        entry.checkedAt && 'Checked '+entry.checkedAt,kind].filter(Boolean).map(esc).join(' · ')} · ${external(entry.url,'Source')}`;
       const reports = targets.map(target=>`<li><details><summary>${esc(target.name)}</summary>
         <ul>${report.get(target).map(({label,live,saved,older})=>`<li><strong>${esc(label)}</strong>
           <small>${live?cite(live,'Live'):saved?cite(saved,'Saved'):'No verified source'}</small>
@@ -624,6 +664,9 @@ export function createJournalDirectory({view,isOpen,identity,getKey,esc,webLink}
       <p class="muted" role="status">Review the suggested details before saving. You can also enter them yourself.</p>
       <form id="journalReview"><div class="journal-detail-grid">${fields.map(([key,label]) =>
         `<div><label>${label}<input name="${key}" maxlength="${key==='topics'?1200:300}" ${key==='name'?'required':''}></label><small data-source="${key}"></small></div>`).join('')}</div>
+      <details class="journal-speed-detail"><summary>Speed / acceptance</summary><div class="journal-detail-grid">
+        ${speedFields.map(([key,label])=>`<div><label>${speedInputLabel([key,label])}<input name="${key}" type="number" min="0" ${key==='acceptancePercent'?'max="100"':''} step="any"></label><small data-source="${key}"></small></div>`).join('')}
+      </div></details>
       <div class="modal-footer"><label>Save to <select name="destination">
       ${privateOption?`<option value="private" ${savePrivate?'selected':''}>My private list</option>`:''}
       <option value="additions" ${!savePrivate?'selected':''}>Lab additions (visible to lab members)</option></select></label>
@@ -645,7 +688,7 @@ export function createJournalDirectory({view,isOpen,identity,getKey,esc,webLink}
         const key = await getKey(true);
         if (!key) throw Error('A Gemini key is required to read websites. You can enter the fields below.');
         draft = await requestGeminiJournalDraft(read.url.value,key,read.extra.value,signal);
-        for (const [field] of fields) {
+        for (const [field] of [...fields,...speedFields]) {
           const value = fieldValue(draft[field],field);
           if (value) review.elements[field].value = value;
           const source = draft.sources?.[field];
@@ -666,6 +709,10 @@ export function createJournalDirectory({view,isOpen,identity,getKey,esc,webLink}
       submit.disabled = true;
       try {
         const journal = Object.fromEntries(fields.map(([key])=>[key,fieldValue(review.elements[key].value.trim(),key)]).filter(([,value])=>value));
+        for (const [field] of speedFields) {
+          const value = speedValue(field,review.elements[field].value);
+          if (value!=='') journal[field] = value;
+        }
         if (!canonical(journal.name || '')) throw Error('Enter a journal name.');
         const website = read.url.value.trim();
         if (website && !link(website)) throw Error('Use an HTTP or HTTPS journal website.');
@@ -693,9 +740,13 @@ export function createJournalDirectory({view,isOpen,identity,getKey,esc,webLink}
     const element = dialog(newIds?'New journal calls for papers':'Journal calls for papers',
       calls.length ? `<ul class="journal-calls">${calls.map(call=>`<li><strong>${external(call.url,call.title)}</strong>
       <p>${esc(call.journal)} · ${call.deadline ? 'Due '+esc(call.deadline) : 'Open · date unspecified'}</p></li>`).join('')}</ul>
-      <button class="secondary" type="button" data-cfp-read>Mark these as read</button>` :
+      <div class="row-actions"><button class="secondary" type="button" data-cfp-export>Export CSV</button>
+      <button class="secondary" type="button" data-cfp-read>Mark these as read</button></div>` :
       '<p class="muted">No active calls have been found. Check the journal websites to look for open calls.</p>',trigger);
     const mark = element.querySelector('[data-cfp-read]');
+    const exporter = element.querySelector('[data-cfp-export]');
+    if (exporter) exporter.onclick = ()=>exportCsv('journal-calls',['Journal','Call','Deadline','Official link'],
+      calls.map(call=>[call.journal,call.title,call.deadline,link(call.url)]));
     if (mark) mark.onclick = () => {
       if (!current(state)) return;
       calls.forEach(call=>{call.read=true;});
@@ -708,7 +759,8 @@ export function createJournalDirectory({view,isOpen,identity,getKey,esc,webLink}
     if (!current(state) || !state.watch.auto || !navigator.onLine || document.hidden) return;
     if (!state.loaded) {await load(state);return;}
     if (state.watch.paused || Date.now() < Math.max(state.watch.retryAfter || 0,state.watch.quotaUntil || 0)) return;
-    if (state.retryTargets?.some(target=>!state.watch.cfpQueue.attempted.includes(target.id))) {
+    if (state.retryTargets?.length && (state.watch.retryAfter ||
+        state.retryTargets.some(target=>!state.watch.cfpQueue.attempted.includes(target.id)))) {
       await check(state,false,state.retryTargets);
       return;
     }
@@ -720,7 +772,7 @@ export function createJournalDirectory({view,isOpen,identity,getKey,esc,webLink}
     const resuming = Boolean(selection && selection===state.retryTargets);
     const keepQueue = !selection || resuming || !state.retryTargets?.length;
     const all = selection || targets(state);
-    const pending = all.filter(target=>target.url && (manual || Date.now()-(state.watch.attempted[target.id] || 0)>=interval));
+    const pending = all.filter(target=>target.url && (resuming || manual || Date.now()-(state.watch.attempted[target.id] || 0)>=interval));
     if (!pending.length && !manual) return;
     const queue = resuming ? state.watch.cfpQueue : {
       ids:pending.map(target=>target.id),confirmed:[],attempted:[],requests:0,tokens:0,
@@ -806,6 +858,7 @@ export function createJournalDirectory({view,isOpen,identity,getKey,esc,webLink}
         notifyStatus(state);
       }
       state.status = summary();
+      state.watch.retryAfter = 0;
     } catch(error) {
       if (!current(state)) return;
       if (error.status===429 && error.retryAfter>0) state.watch.quotaUntil = Date.now()+error.retryAfter;
@@ -834,7 +887,7 @@ export function createJournalDirectory({view,isOpen,identity,getKey,esc,webLink}
       <div class="journal-filters apc-filters"><label>Search APC titles<input type="search" id="apcSearch" value="${esc(filter.query)}" placeholder="Title, subject, publisher or ISSN"></label>
       <label>Provider<select id="apcPublisher"><option value="">All providers</option>${publishers.map(name=>`<option ${name===filter.publisher?'selected':''}>${esc(name)}</option>`).join('')}</select></label></div>
       <p class="muted" id="apcCount" role="status"></p><ul class="journal-results apc-results" id="apcRows"></ul>
-      <div class="row-actions apc-pages"><button type="button" class="secondary" id="apcPrev">Previous</button>
+      <div class="row-actions apc-pages"><button type="button" class="secondary" id="apcExport">Export CSV</button><button type="button" class="secondary" id="apcPrev">Previous</button>
       <button type="button" class="secondary" id="apcNext">Next</button></div>`;
     const draw = () => {
       const terms = titleKey(filter.query).split(' ').filter(Boolean);
@@ -852,6 +905,9 @@ export function createJournalDirectory({view,isOpen,identity,getKey,esc,webLink}
         <dl>${[['issn','Print ISSN'],['eissn','Online ISSN']].filter(([key])=>row[key]).map(([key,label])=>`<div><dt>${label}</dt><dd>${esc(row[key])}</dd></div>`).join('')}</dl></li>`).join('');
       $('apcPrev').disabled = filter.page===0;
       $('apcNext').disabled = start+size>=rows.length;
+      $('apcExport').disabled = !rows.length;
+      $('apcExport').onclick = ()=>exportCsv('onos-apc-directory',['Journal Name','Publisher','Print ISSN','Online ISSN','Research areas'],
+        rows.map(row=>[row.name,row.publisher,row.issn,row.eissn,row.topics]));
     };
     const changeFilter = () => {
       filter.query = $('apcSearch').value;
@@ -882,6 +938,7 @@ export function createJournalDirectory({view,isOpen,identity,getKey,esc,webLink}
       ${isApc?'':`<div class="row-actions journal-header-actions">${tab?`<label class="shortlist-search">Search journals
       <input id="journalSearch" type="search" value="${esc(state.filters.query||'')}" placeholder="Name, publisher or research area"></label>`:''}
       <button type="button" class="secondary" id="journalMetrics" aria-haspopup="dialog" ${!navigator.onLine||!state.loaded||state.failed?'disabled':''}>Refresh journal metrics</button>
+      ${tab?'<button type="button" class="secondary" id="journalExport">Export CSV</button>':''}
       <button type="button" class="primary" id="journalAdd" ${!navigator.onLine||!state.loaded?'disabled':''}>Add from website</button></div>`}</header>
       <p class="muted journal-metrics-status" role="status">${esc(state.metricsStatus || '')}</p>
       ${isApc?'':`<div class="journal-watch"><div class="row-actions"><button class="secondary" type="button" id="cfpCheck">Check for calls</button>
@@ -908,13 +965,15 @@ export function createJournalDirectory({view,isOpen,identity,getKey,esc,webLink}
       ${options(wosEditions,state.filters.index)}</optgroup>
       ${options(otherNames,state.filters.index)}</select></label>
       ${state.apc?`<label>ONOS<select id="journalOnos"><option value="">All shortlist titles</option><option value="listed" ${state.filters.onos==='listed'?'selected':''}>ONOS-listed</option><option value="other" ${state.filters.onos==='other'?'selected':''}>Outside the ONOS list</option></select></label>`:''}
-      ${[['scopus','Scopus quartile'],['wos','Web of Science quartile']].map(([group,label])=>`<fieldset class="journal-quartiles">
+      ${[['scopus','Scopus'],['wos','WoS']].map(([group,label])=>`<fieldset class="journal-quartiles">
         <legend>${label}</legend><div>${quartiles.map(value=>`<label><input type="checkbox" data-journal-quartile="${group}" value="${value}" ${state.filters[group+'Quartiles']?.includes(value)?'checked':''}>${value}</label>`).join('')}</div>
       </fieldset>`).join('')}</div>
-      <div class="journal-list-overview"><p class="muted" id="journalOrderContext"></p><p class="muted" id="journalCount" role="status"></p></div>
+      <div class="journal-list-overview"><p class="muted" id="journalOrderContext" aria-live="polite"></p>
+      <div class="row-actions"><label class="journal-sort-mode"><input type="checkbox" id="journalCombineSort" ${state.filters.combine?'checked':''}> Combine sorts</label>
+      <button class="secondary" type="button" id="journalResetSort" hidden>Reset sort</button><p class="muted" id="journalCount" role="status"></p></div></div>
       <div class="journal-table-wrap"><table class="table journal-table" role="table" aria-label="Shortlisted journals"><thead role="rowgroup">
-      <tr role="row">${journalColumns.map(([field,label])=>`<th role="columnheader" scope="col" aria-sort="none">
-      <button type="button" class="event-column-sort" data-journal-sort="${field}">${label} <span aria-hidden="true">↕</span></button></th>`).join('')}</tr>
+      <tr role="row">${journalColumns.map(([field,label])=>`<th role="columnheader" scope="col" data-column="${field}">
+      ${field==='speed'?label:`<button type="button" class="event-column-sort" data-journal-sort="${field}">${label} <span aria-hidden="true">↕</span></button>`}</th>`).join('')}</tr>
       </thead><tbody id="journalResults" role="rowgroup"></tbody></table></div>`:''}</section>`;
     notifyStatus(state);
     $('journalRetry')?.addEventListener('click',()=>load(state,true));
@@ -944,46 +1003,93 @@ export function createJournalDirectory({view,isOpen,identity,getKey,esc,webLink}
       const index = $('journalIndex').value;
       const selected = group=>[...view.querySelectorAll(`[data-journal-quartile="${group}"]:checked`)].map(input=>input.value);
       const scopusQuartiles = selected('scopus'), wosQuartiles = selected('wos');
-      const order = state.filters.order || 'name-asc';
-      const [field,direction] = order.split('-');
+      const order = state.filters.order || [['name','asc']];
+      const combine = $('journalCombineSort').checked;
       const onos = $('journalOnos')?.value || '';
-      state.filters = {query,index,scopusQuartiles,wosQuartiles,order,onos};
-      const orderLabel = field==='name' ? (direction==='asc'?'A–Z':'Z–A') :
+      state.filters = {query,index,scopusQuartiles,wosQuartiles,order,combine,onos};
+      const orderLabel = ([field,direction])=> ['name','publisher'].includes(field) ? (direction==='asc'?'A–Z':'Z–A') :
         ['quartile','wosQuartile'].includes(field) ? (direction==='asc'?'Q1 first':'Q4 first') :
         ['impactFactor','citeScore'].includes(field) ? (direction==='asc'?'lowest first':'highest first') :
         direction==='asc'?'unlisted first':'listed first';
-      $('journalOrderContext').textContent = journalColumns.find(([key])=>key===field)[1]+' · '+orderLabel;
+      const sortLabel = field => field==='name' ? 'Journal name' : journalColumns.find(([key])=>key===field)[1];
+      $('journalOrderContext').textContent = order.map((criterion,i)=>(order.length>1 ? (i+1)+'. ' : '')+
+        sortLabel(criterion[0])+' · '+orderLabel(criterion)).join('  /  ') || 'Select column headers in priority order.';
+      $('journalResetSort').hidden = order.length===1 && order[0][0]==='name' && order[0][1]==='asc';
       for (const button of view.querySelectorAll('[data-journal-sort]')) {
-        const active = button.dataset.journalSort===field;
-        button.closest('th').setAttribute('aria-sort',active ? direction==='asc'?'ascending':'descending' : 'none');
-        button.querySelector('span').textContent = active ? direction==='asc'?'↑':'↓' : '↕';
+        const rank = order.findIndex(([field])=>field===button.dataset.journalSort);
+        const direction = order[rank]?.[1];
+        const header = button.closest('th');
+        const label = sortLabel(button.dataset.journalSort);
+        button.dataset.sorted = String(rank>=0);
+        header.setAttribute('aria-sort',rank===0 ? direction==='asc'?'ascending':'descending' : 'none');
+        button.setAttribute('aria-label',rank<0 ? 'Sort by '+label : label+', '+orderLabel(order[rank])+(order.length>1?', priority '+(rank+1):'')+'. Reverse sort');
+        button.querySelector('span').textContent = rank<0 ? '↕' : (order.length>1 ? (rank+1)+' ' : '')+(direction==='asc'?'↑':'↓');
       }
       const matches = journals.filter(journal => (!index||hasIndex(journal,index)) &&
         (!scopusQuartiles.length||scopusQuartiles.includes(journal.quartile)) &&
         (!wosQuartiles.length||wosQuartiles.includes(journal.wosQuartile)) &&
         (!onos||onOnos(journal)===(onos==='listed')) &&
         terms.every(term=>titleKey([journal.name,journal.publisher,journal.topics].filter(Boolean).join(' ')).includes(term)))
-        .sort(shortlistComparator(field,direction,onOnos));
+        .sort(shortlistComparator(order,onOnos));
       $('journalCount').textContent = `${matches.length} of ${journals.length} journals`;
       $('journalResults').innerHTML = matches.map((journal,i)=>`<tr role="row"><td role="cell" class="journal-name">
         <button type="button" class="research-title-button" data-journal-row="${i}">${esc(journal.name)}</button>
-        ${journal.publisher?`<p class="muted">${esc(journal.publisher)}</p>`:''}
+        ${onOnos(journal)?'<span class="journal-onos" title="Listed for IIT (BHU) APC support">ONOS</span>':''}
         ${journal.listLabels?`<p class="muted journal-list-labels">${esc(journal.listLabels.join(' · '))}</p>`:''}
         ${journal.review?'<p><span class="journal-review">Indexing needs review</span></p>':''}</td>
         ${journalColumns.slice(1).map(([column,label])=>`<td role="cell" data-label="${label}">${indexColumns.includes(column) ?
           (hasIndex(journal,column)?'<span class="journal-index-mark" aria-label="Listed" role="img">✓</span>':'<span aria-label="Unlisted" role="img">–</span>') :
-          column==='onos' ? (onOnos(journal)?'<span class="event-type-label">ONOS APC list</span>':'–') :
+          column==='onos' ? (onOnos(journal)?'<span class="journal-onos">ONOS APC list</span>':'–') :
+          column==='speed' ? speedSummary(journal) :
           esc(fieldValue(journal[column],column) || '–')}</td>`).join('')}</tr>`).join('') ||
         `<tr role="row"><td colspan="${journalColumns.length}" class="empty">No journals match this view.</td></tr>`;
       for (const button of view.querySelectorAll('[data-journal-row]')) button.onclick = ()=>detail(state,matches[Number(button.dataset.journalRow)],button);
+      $('journalExport').disabled = !matches.length;
+      $('journalExport').onclick = ()=>exportCsv('journal-shortlist',[
+        ...journalColumns.filter(([key])=>key!=='speed').map(([, label])=>label),
+        ...metrics.flatMap(([,label])=>[label+' source',label+' reporting year']),
+        ...speedFields.flatMap(([,label])=>[label,label+' source',label+' reporting year',label+' reporting period',label+' checked',label+' statistic']),
+        'Website','Indexing note',
+      ],matches.map(journal=>[
+        ...journalColumns.filter(([key])=>key!=='speed').map(([key])=>indexColumns.includes(key) ? (hasIndex(journal,key)?'Listed':'') :
+          key==='onos' ? (onOnos(journal)?'Listed':'') : fieldValue(journal[key],key)),
+        ...metrics.flatMap(([field])=>[link(journal.sources?.[field]?.url),journal.sources?.[field]?.year]),
+        ...speedFields.flatMap(([field])=>{const info=speedEvidence(journal,field);return [speedText(field,info?.value),info?.url,info?.year,info?.period,info?.checkedAt,info?.statistic];}),
+        link(journal.url || journal.homepage),journal.review,
+      ]));
     };
+    function speedSummary(journal) {
+      const data = [speedFields[0],speedFields.at(-1),...speedFields.slice(1,-1)].map(([field,label])=>{
+        const info = speedEvidence(journal,field);
+        return {label,value:speedText(field,info?.value)};
+      }).filter(item=>item.value);
+      if (!data.length) return '<span class="muted">Unavailable</span>';
+      const items = values=>values.map(({label,value})=>`<div><dt>${label}</dt><dd>${value}</dd></div>`).join('');
+      return `<dl class="speed-readout">${items(data.slice(0,2))}</dl>${data.length>2?`<details class="speed-more">
+        <summary>${data.length-2} more metrics</summary><dl class="speed-readout">${items(data.slice(2))}</dl></details>`:''}`;
+    }
     $('journalSearch').oninput = draw;
     for (const control of view.querySelectorAll('#journalIndex,#journalOnos,[data-journal-quartile]')) control.onchange = draw;
+    $('journalCombineSort').onchange = () => {
+      state.filters.order = $('journalCombineSort').checked && !$('journalResetSort').hidden ? state.filters.order :
+        $('journalCombineSort').checked ? [] : [state.filters.order[0] || ['name','asc']];
+      draw();
+    };
+    $('journalResetSort').onclick = () => {
+      state.filters.order = [['name','asc']];
+      $('journalCombineSort').checked = false;
+      draw();
+      view.querySelector('[data-journal-sort="name"]').focus();
+    };
     for (const button of view.querySelectorAll('[data-journal-sort]')) button.onclick = () => {
       const field = button.dataset.journalSort;
-      const [active,direction] = (state.filters.order || 'name-asc').split('-');
-      const next = active===field ? (direction==='asc'?'desc':'asc') : (descFirst.has(field)?'desc':'asc');
-      state.filters.order = field+'-'+next;
+      const order = state.filters.combine ? [...state.filters.order] : [];
+      const direction = state.filters.order.find(([key])=>key===field)?.[1];
+      const next = direction ? (direction==='asc'?'desc':'asc') : (descFirst.has(field)?'desc':'asc');
+      const rank = order.findIndex(([key])=>key===field);
+      if (rank<0) order.push([field,next]);
+      else order[rank] = [field,next];
+      state.filters.order = order;
       draw();
     };
     draw();

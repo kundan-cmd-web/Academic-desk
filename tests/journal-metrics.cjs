@@ -84,6 +84,9 @@ async function setup(browser,{admin,width,dark=false,conflict=false}) {
         target.name==='Journal B' ? jcrProfile : 'https://clarivate.com/unretrieved','Planning'),
       scopusIndexing:evidence('Scopus'),
       wosIndexing:evidence('SSCI',publisher),
+      firstDecisionDays:{value:'7',source:publisher,statistic:'Median'},
+      acceptancePercent:{value:'105',source:publisher},
+      acceptanceToPublicationDays:{value:'9',source:scopusMirror},
     }}];
     return route.fulfill({json:{steps:[
       {type:'url_context_result',result:[{status:'success',url:source},{status:'success',url:publisher},
@@ -125,7 +128,7 @@ async function setup(browser,{admin,width,dark=false,conflict=false}) {
   await journalReport.getByText('Journal A',{exact:true}).click();
   await journalReport.getByText(`4.0 · ${year} · Saved`,{exact:false}).waitFor();
   if (admin) assert.equal(await entry.locator('input:disabled').count(),0);
-  else assert.equal(await entry.locator('input:disabled').count(),4);
+  else assert.equal(await entry.locator('input:disabled').count(),5);
   const save = dialog.getByRole('button',{name:'Save selected updates'});
   if (dark) {
     await context.setOffline(true);
@@ -147,6 +150,10 @@ async function setup(browser,{admin,width,dark=false,conflict=false}) {
     assert.equal(saved.review,'Keep index review');
     assert.equal(saved.sources.quartile.year,year);
     assert.equal(saved.sources.citeScore.url,source);
+    assert.equal(saved.firstDecisionDays,'7');
+    assert.equal(saved.sources.firstDecisionDays.statistic,'Median');
+    assert.equal(saved.acceptancePercent,undefined);
+    assert.equal(saved.acceptanceToPublicationDays,undefined);
     if (admin) {
       const shared = JSON.parse(savedWorkbook.fields.contents.stringValue).journals.find(journal=>journal.name==='Journal B');
       assert.equal(shared.wosQuartile,'Q3');
@@ -155,6 +162,7 @@ async function setup(browser,{admin,width,dark=false,conflict=false}) {
     await page.getByRole('button',{name:'Journal A',exact:true}).click();
     const details = page.getByRole('dialog',{name:'Journal A'});
     await details.getByText('8.8 · '+year,{exact:false}).waitFor();
+    await details.getByRole('link',{name:'Publisher source'}).waitFor();
     assert.match(await details.innerText(),/Scopus indexing|Web of Science indexing/);
     assert.deepEqual(writes[0].find(entry=>entry.update.name===personal.name).currentDocument,{updateTime:privateRevision});
   }

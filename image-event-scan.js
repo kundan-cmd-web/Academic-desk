@@ -1,4 +1,4 @@
-import {cleanMetricValue,metricTitle,refreshFields} from './journal-metrics.js?v=26.12.18-10';
+import {cleanMetricValue,isSpeedField,metricTitle,refreshFields,speedFields} from './journal-metrics.js?v=26.12.18-11';
 
 const model = 'gemini-3.5-flash-lite';
 const textFields = ['title', 'organizer', 'publication', 'country', 'city', 'fee', 'tags', 'notes'];
@@ -148,9 +148,10 @@ function safeSourceUrl(value) {
 
 const journalEvidenceSchema = {type:'object', properties:{
   value:{type:'string'}, source:{type:'string'}, year:{type:'string'}, category:{type:'string'},
+  statistic:{type:'string'}, period:{type:'string'},
 }, required:['value','source']};
 const journalResponseFormat = {type:'text', mime_type:'application/json', schema:{type:'object', properties:{
-  ...Object.fromEntries(journalImportFields.map(field => [field,journalEvidenceSchema])),
+  ...Object.fromEntries([...journalImportFields,...speedFields.map(([field])=>field)].map(field => [field,journalEvidenceSchema])),
   metricsLinks:{type:'array',items:{type:'string'}},
 }}};
 
@@ -159,11 +160,21 @@ function readJournalEvidence(payload, urls) {
   const parsed = JSON.parse(parts.filter(part => part.type === 'text').map(part => part.text).join('') || '{}');
   const confirmed = confirmedSourceUrls(payload,parts,urls);
   const journal = {}, sources = {};
-  for (const field of journalImportFields) {
+  for (const field of [...journalImportFields,...speedFields.map(([key])=>key)]) {
     const evidence = parsed?.[field];
     const source = safeSourceUrl(evidence?.source);
     const value = typeof evidence?.value === 'string' ? evidence.value.trim().slice(0,field==='topics'?1200:300) : '';
     if (!value || !confirmed.has(source)) continue;
+    if (isSpeedField(field)) {
+      if (!belongsToPublisher(source,urls[0])) continue;
+      const item = readSpeedEvidence(field,evidence,source);
+      if (item) {
+        const {value,...details} = item;
+        journal[field] = value;
+        sources[field] = details;
+      }
+      continue;
+    }
     if (['quartile','wosQuartile'].includes(field) && !/^Q[1-4]$/.test(value)) continue;
     if (['impactFactor','citeScore'].includes(field) && !/^\d+(?:\.\d+)?$/.test(value)) continue;
     const year = /^\d{4}$/.test(evidence.year) ? evidence.year : '';
@@ -172,6 +183,32 @@ function readJournalEvidence(payload, urls) {
     sources[field] = {url:source, year, category};
   }
   return {journal, sources, metricsLinks:Array.isArray(parsed?.metricsLinks) ? parsed.metricsLinks : []};
+}
+
+const speedInstructions = `On official journal publisher pages, look for Journal Insights, Journal metrics, Publishing timeline or Speed/acceptance.
+Use firstDecisionDays (submission to first decision), peerReviewDays (time spent in peer review), postReviewDecisionDays (submission to first decision after peer review), submissionToAcceptanceDays, acceptanceToPublicationDays and acceptancePercent. Use numeric strings in days or percent, with no units. Include statistic (Mean, Median or blank) and period as stated. Include year only if the publisher explicitly ties that year to this figure. Omit missing values. A generic review estimate, a target turnaround or figures from an article do not establish actual journal metrics. Do not substitute one duration for another.`;
+
+function readSpeedEvidence(field,evidence,url) {
+  const value = cleanMetricValue(field,evidence?.value);
+  if (value==='') return null;
+  const year = /^20\d{2}$/.test(evidence.year) && Number(evidence.year)<=new Date().getFullYear() ? evidence.year : '';
+  const statistic = /^(mean|median|average)$/i.test(evidence.statistic || '') ? evidence.statistic : '';
+  const period = typeof evidence.period==='string' ? evidence.period.trim().slice(0,100) : '';
+  return {value,url,year,statistic,period,checkedAt:new Date().toISOString().slice(0,10)};
+}
+
+function publisherMetricsPage(site) {
+  if (!site) return '';
+  const url = new URL(site);
+  if (url.hostname.endsWith('sciencedirect.com') && /^\/journal\/[^/]+\/?$/.test(url.pathname)) {
+    url.pathname = url.pathname.replace(/\/$/,'')+'/about/insights';
+  } else if (url.hostname.endsWith('tandfonline.com') && /^\/journals\/[^/]+\/?$/.test(url.pathname)) {
+    url.pathname = url.pathname.replace(/\/$/,'')+'/about-this-journal';
+  } else if (url.hostname==='journals.sagepub.com' && /^\/home\/[^/]+\/?$/.test(url.pathname)) {
+    url.pathname = url.pathname.replace('/home/','/overview-metric/').replace(/\/$/,'');
+  } else return '';
+  url.search = '';
+  return url.href;
 }
 
 function confirmedSourceUrls(payload,parts,urls) {
@@ -198,7 +235,7 @@ function linkedJournalSources(links, website) {
 
 export async function requestGeminiJournalDraft(value, key, extraSource = '', signal) {
   const url = eventSourceUrl(value);
-  const pages = [...new Set([safeSourceUrl(url),safeSourceUrl(extraSource)].filter(Boolean))];
+  const pages = [...new Set([safeSourceUrl(url),safeSourceUrl(extraSource),publisherMetricsPage(safeSourceUrl(url))].filter(Boolean))];
   const extract = async urls => readJournalEvidence(await requestGeminiInteraction(key, {
     tools:[{type:'url_context'}], response_format:journalResponseFormat,
     input:`Read these public pages with URL Context. The first page identifies the target journal.\n${urls.join('\n')}
@@ -207,12 +244,13 @@ For each supported field, return its exact value and the complete URL where it i
 Report only explicit current or year-labelled figures. Use a plain number for Journal Impact Factor (Clarivate) and for CiteScore (Scopus).
 Use Q1–Q4 for quartile (Scopus/CiteScore) and wosQuartile (Clarivate JCR). Keep them separate. Do not convert SJR, JCI or other measures.
 For indexing, list explicitly named services and editions separated by commas. SCI, SCIE, SSCI and ESCI are Web of Science labels. List Scopus separately if stated. Preserve SCI when the source says SCI. Never infer indexing from another metric or from an unrelated journal.
+${speedInstructions}
 Omit fields whose value or source is unavailable or uncertain. For metricsLinks, return up to two complete, journal-specific links explicitly displayed by the publisher to a metrics page, Scopus source or Clarivate listing. Never invent a URL.`,
   },signal),urls);
   const initial = await extract(pages);
   if (!initial.journal.name) throw Error('The page did not provide a supported journal title. Try a public journal homepage or enter the details yourself.');
   const links = linkedJournalSources(initial.metricsLinks,pages[0]).filter(link => !pages.includes(link));
-  const metricFields = ['indexing','quartile','wosQuartile','impactFactor','citeScore'];
+  const metricFields = ['indexing','quartile','wosQuartile','impactFactor','citeScore',...speedFields.map(([field])=>field)];
   if (links.length && metricFields.some(field => !initial.journal[field])) {
     try {
       const supplemental = await extract([...pages,...links]);
@@ -243,7 +281,7 @@ export async function requestGeminiJournalMetrics(targets,key,signal) {
     const profile = issn ? `https://journalcompass.com/en/journals/${encodeURIComponent(slug)}-${issn.replace('-','').toLowerCase()}.html` : '';
     // The generic JCR search page needs JavaScript. Send an exact-title profile instead.
     const direct = known.filter(url=>url!=='https://absnexora.com/journal-rankings/jcr/');
-    const urls = [...new Set([site,profile,...direct,'https://researchjournalrank.com/journal/'+encodeURIComponent(slug)].filter(Boolean))].slice(0,6);
+    const urls = [...new Set([site,publisherMetricsPage(site),profile,...direct,'https://researchjournalrank.com/journal/'+encodeURIComponent(slug)].filter(Boolean))].slice(0,6);
     return {id,name,urls,site};
   });
   const urls = [...new Set(rows.flatMap(row=>row.urls))];
@@ -260,7 +298,8 @@ The annual JCR release year is one year after the data year. When the page expli
 If the source explicitly says the journal is active in a dated Scopus Source List, return Scopus indexing with the year of that list. A dated JCR Web of Science edition can establish WoS indexing.
 For an indexing field, use "Not indexed" only when its official database explicitly confirms current non-coverage or discontinuation. No search result or missing coverage never proves this.
 Only use a journal-specific publisher, Scopus, Clarivate, or supplied metrics source. Do not use SJR quartiles, JCI quartiles, CiteScore Tracker, guesses, or data without a reporting year.
-Leave a field out if it is unconfirmed. Use a separate result for each exact journal. Do not assume that a predecessor or a similarly named title has the same metrics.`,
+Leave a field out if it is unconfirmed. Use a separate result for each exact journal. Do not assume that a predecessor or a similarly named title has the same metrics.
+${speedInstructions}`,
   },signal);
   const parts = modelTextParts(payload);
   const output = parts.filter(part=>part.type==='text').map(part=>part.text).join('').trim()
@@ -278,6 +317,13 @@ Leave a field out if it is unconfirmed. Use a separate result for each exact jou
     for (const [field] of refreshFields) {
       const evidence = matches[0].metrics?.[field];
       const url = safeSourceUrl(evidence?.source || '');
+      if (isSpeedField(field)) {
+        if (!confirmed.has(url) || !belongsToPublisher(url,row.site) ||
+            (!row.urls.includes(url) && rows.some(other=>other!==row && other.urls.includes(url)))) continue;
+        const item = readSpeedEvidence(field,evidence,url);
+        if (item) found[field] = item;
+        continue;
+      }
       const reportingYear = String(evidence?.year || '');
       const value = cleanMetricValue(field,evidence?.value);
       const category = typeof evidence?.category==='string' ? evidence.category.trim().slice(0,160) : '';

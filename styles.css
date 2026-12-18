@@ -733,6 +733,39 @@ body:has(.journal-directory) #globalSearch{display:none}
 .journal-table td:not(:first-child){font-variant-numeric:tabular-nums}
 .journal-table tbody tr:focus-within,.journal-table tbody tr:hover{background:var(--soft)}
 .journal-list-labels{font-size:.8125rem;margin-top:3px}
+.journal-table th:first-child{width:21%}
+.journal-table th[data-column=publisher]{width:10%}
+.journal-table th[data-column=speed]{width:14%}
+.journal-table .event-column-sort[data-sorted=true]{background:var(--primary);color:var(--panel)}
+.journal-table th[data-column=speed],.journal-table td[data-label="Speed / acceptance"]{text-align:start}
+.journal-directory .journal-list-overview{align-items:center;gap:7px 12px}
+.journal-sort-mode{display:inline-flex;align-items:center;gap:7px;min-height:44px;padding-inline:8px}
+.journal-sort-mode input{width:1rem;height:1rem;accent-color:var(--primary)}
+.journal-onos{display:inline-block;padding:1px 6px;border-radius:6px;background:var(--soft);color:var(--green);border:1px solid currentColor;font-size:.75rem;font-weight:700}
+.journal-name .journal-onos{margin-inline-start:5px}
+.speed-readout{margin:0;padding:4px 6px;border-radius:6px;border-inline-start:2px solid var(--primary);background:var(--soft)}
+.speed-readout div{display:flex;justify-content:space-between;align-items:baseline;flex-wrap:wrap;gap:1px 6px}
+.speed-readout dt{color:var(--muted);font-size:.75rem}
+.speed-readout dd{margin:0;font-weight:700;font-size:.75rem;white-space:nowrap}
+.speed-more summary{color:var(--primary);cursor:pointer;min-height:34px;padding:7px 2px;font-size:.75rem}
+.journal-speed-detail{border:1px solid var(--line);border-radius:9px;padding:10px;margin-block:12px}
+.journal-speed-detail summary{color:var(--primary);cursor:pointer}
+.member-cv-header{display:flex;align-items:center;justify-content:space-between;flex-wrap:wrap;gap:10px;padding:12px 14px;margin:10px 0;border:1px solid var(--line);border-inline-start:4px solid var(--primary);border-radius:9px;background:var(--soft)}
+.member-cv-header h2{font-size:1.125rem;overflow-wrap:anywhere}
+.member-cv-header p{color:var(--muted);font-size:.8125rem}
+.member-cv-print{display:none}
+@media print {
+  body:has(#labMemberProfile),body:has(#labMemberProfile) .app-shell{background:white;color:#171717}
+  .view:has(#labMemberProfile){overflow:visible;width:auto;max-width:none;margin:0;padding:0}
+  #labMemberProfile{padding:0;border:0;background:white;box-shadow:none}
+  #labMemberProfile>:not(.member-cv-print){display:none}
+  .member-cv-print{display:block;color:#171717}
+  .member-cv-print header{border-bottom:2px solid #243b57;padding-bottom:8pt}
+  .member-cv-print section{margin-block:14pt}
+  .member-cv-print h1{font-size:22pt}
+  .member-cv-print h2{font-size:13pt;break-after:avoid}
+  .member-cv-print li{margin-block:5pt;break-inside:avoid}
+}
 .journal-results{list-style:none;margin:0;padding:0;border-top:1px solid var(--line)}
 .journal-result{display:grid;grid-template-columns:minmax(0,1.25fr) minmax(0,1fr);gap:10px 16px;align-items:center;padding:12px 6px;border-bottom:1px solid var(--line);overflow-wrap:anywhere}
 .journal-result .research-title-button{min-height:44px;color:var(--primary);text-align:left}
@@ -798,6 +831,9 @@ body:has(.journal-directory) #globalSearch{display:none}
   .journal-table tbody td{border:0}
   .journal-table td[data-label]::before{display:block;content:attr(data-label);font-size:.75rem;color:var(--muted)}
   .journal-table .journal-name,.journal-table .empty{grid-column:1/-1}
+  .journal-table td[data-label="Speed / acceptance"]{grid-column:1/-1}
+  .journal-table td[data-label="Publisher"]{grid-column:span 2}
+  .journal-table thead th[data-column=speed]{display:none}
 }
 @media(max-width:560px){
   .journal-filters{grid-template-columns:repeat(2,minmax(0,1fr))}
