@@ -708,9 +708,30 @@ body:has(.journal-directory) #globalSearch{display:none}
 .journal-directory .section-head .muted{margin-top:5px}
 .journal-filters{display:grid;grid-template-columns:minmax(0,2fr) minmax(0,1fr) minmax(0,1fr);gap:10px;margin-bottom:14px}
 .journal-filters input,.journal-filters select{min-height:44px;min-width:0}
-.shortlist-tools{display:grid;grid-template-columns:minmax(0,1fr) minmax(220px,290px);gap:12px;align-items:end;margin-bottom:14px}
-.shortlist-tools .shortlist-filters{grid-template-columns:repeat(auto-fit,minmax(140px,1fr));margin:0}
-.shortlist-search input{min-height:44px;width:100%}
+.journal-header-actions{align-items:end}
+.shortlist-search{width:clamp(180px,24vw,290px);max-width:100%}
+.shortlist-search input,.shortlist-filters select{min-height:44px;width:100%}
+.shortlist-filters{display:flex;flex-wrap:wrap;align-items:end;gap:8px 14px;margin-bottom:14px}
+.shortlist-filters>label{min-width:125px}
+.journal-quartiles{border:1px solid var(--line);border-radius:8px;margin:0;padding:0 8px;min-width:0}
+.journal-quartiles legend{color:var(--muted);padding-inline:3px;font-size:.75rem;font-weight:650}
+.journal-quartiles>div{display:flex;flex-wrap:wrap;column-gap:8px}
+.journal-quartiles label{display:flex;align-items:center;gap:3px;min-height:36px;color:var(--text)}
+.journal-quartiles input{width:16px;height:16px;margin:0}
+.journal-list-overview{display:flex;justify-content:space-between;flex-wrap:wrap;gap:4px 12px;margin-bottom:8px}
+.journal-table{table-layout:fixed;text-align:center}
+.journal-table thead{background:var(--soft)}
+.journal-table th:first-child,.journal-table .journal-name{text-align:left}
+.journal-table th:first-child{width:25%}
+.journal-table th,.journal-table td{padding:6px 3px;overflow-wrap:anywhere;vertical-align:middle}
+.journal-table th:not(:first-child){text-align:center}
+.journal-table .event-column-sort{min-height:44px;padding:4px;border-radius:6px;background:transparent;color:var(--muted);font-weight:650;line-height:1.35}
+.journal-table th[aria-sort]:not([aria-sort=none]) .event-column-sort{background:var(--primary);color:var(--panel)}
+.journal-table .journal-name{padding:7px}
+.journal-table .research-title-button{min-height:44px;text-align:left}
+.journal-table .journal-index-mark{color:var(--green);font-weight:750}
+.journal-table td:not(:first-child){font-variant-numeric:tabular-nums}
+.journal-table tbody tr:focus-within,.journal-table tbody tr:hover{background:var(--soft)}
 .journal-list-labels{font-size:.8125rem;margin-top:3px}
 .journal-results{list-style:none;margin:0;padding:0;border-top:1px solid var(--line)}
 .journal-result{display:grid;grid-template-columns:minmax(0,1.25fr) minmax(0,1fr);gap:10px 16px;align-items:center;padding:12px 6px;border-bottom:1px solid var(--line);overflow-wrap:anywhere}
@@ -766,13 +787,24 @@ body:has(.journal-directory) #globalSearch{display:none}
 .journal-refresh .modal-footer{display:flex;gap:8px;flex-wrap:wrap}
 @media(max-width:900px){
   .journal-result{grid-template-columns:minmax(0,1fr)}
-  .shortlist-tools{grid-template-columns:minmax(0,1fr)}
+}
+@media(max-width:1100px){
+  .journal-table,.journal-table thead,.journal-table tbody{display:block}
+  .table.journal-table{min-width:0;width:100%}
+  .journal-table thead tr{display:flex;flex-wrap:wrap;gap:2px;padding:5px}
+  .journal-table thead th:first-child{width:auto}
+  .journal-table th{border:0}
+  .journal-table tbody tr{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:5px;margin-block:8px;padding:8px;border:1px solid var(--line);border-radius:8px}
+  .journal-table tbody td{border:0}
+  .journal-table td[data-label]::before{display:block;content:attr(data-label);font-size:.75rem;color:var(--muted)}
+  .journal-table .journal-name,.journal-table .empty{grid-column:1/-1}
 }
 @media(max-width:560px){
   .journal-filters{grid-template-columns:repeat(2,minmax(0,1fr))}
   .journal-filters label:first-child{grid-column:1/-1}
-  .shortlist-tools .shortlist-filters{grid-template-columns:repeat(2,minmax(0,1fr))}
-  .shortlist-tools .shortlist-filters label:first-child{grid-column:auto}
+  .journal-header-actions{width:100%}
+  .shortlist-search{width:100%}
+  .shortlist-filters>label{flex:1 1 130px}
   .journal-result,.journal-detail-grid{grid-template-columns:minmax(0,1fr)}
   .journal-tags{justify-content:flex-start}
   .journal-metrics{grid-template-columns:repeat(2,minmax(0,1fr))}

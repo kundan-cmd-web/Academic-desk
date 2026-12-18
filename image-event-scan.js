@@ -1,4 +1,4 @@
-import {cleanMetricValue,metricTitle,refreshFields} from './journal-metrics.js?v=26.12.18-9';
+import {cleanMetricValue,metricTitle,refreshFields} from './journal-metrics.js?v=26.12.18-10';
 
 const model = 'gemini-3.5-flash-lite';
 const textFields = ['title', 'organizer', 'publication', 'country', 'city', 'fee', 'tags', 'notes'];
@@ -391,12 +391,27 @@ Use readUrl only if the page was read and its journal identity was matched; othe
       if (pages.length===1) return new Map();
       const recovered = new Map();
       for (const page of pages) {
-        for (const [id,result] of await inspectWithRecovery([page],direct)) recovered.set(id,result);
+        try {
+          for (const [id,result] of await inspectWithRecovery([page],direct)) recovered.set(id,result);
+        } catch (error) {
+          error.partialPages = recovered;
+          throw error;
+        }
       }
       return recovered;
     }
   }
-  const results=await inspectWithRecovery(targets.filter(target=>target.url));
+  let results;
+  try {
+    results=await inspectWithRecovery(targets.filter(target=>target.url));
+  } catch(error) {
+    error.partialCalls = targets.map(target=>{
+      const result = error.partialPages?.get(target.id);
+      const calls = result?.calls.filter(call=>call.confirmedNotice) || [];
+      return {journal:target.name,checked:Boolean(result && !result.callsPage && result.calls.length===calls.length),calls};
+    });
+    throw error;
+  }
   const confirmedChecks=new Set([...results].filter(([,result])=>!result.callsPage).map(([id])=>id));
   const follow=targets.flatMap(target=>{
     const link=results.get(target.id)?.callsPage;
@@ -411,6 +426,10 @@ Use readUrl only if the page was read and its journal identity was matched; othe
       }
     } catch(error) {
       if(stopJournalScan(error,signal) || error.status===429) {
+        for (const [id,extra] of error.partialPages || []) {
+          results.get(id).calls.push(...extra.calls);
+          confirmedChecks.add(id);
+        }
         // Return confirmed homepage findings and let the caller pause the queue.
         error.partialCalls=targets.map(target=>{
           const calls=results.get(target.id)?.calls||[];
@@ -444,7 +463,11 @@ Use readUrl only if the page was read and its journal identity was matched; othe
       }
     } catch(error) {
       if(stopJournalScan(error,signal) || error.status===429) {
-        for (const page of candidates.slice(offset)) resultRows[page.journalId].checked=false;
+        for (const page of candidates.slice(offset)) {
+          const verified = batch.includes(page) && error.partialPages?.get(page.id);
+          if (verified) resultRows[page.journalId].calls.push(...verified.calls);
+          else resultRows[page.journalId].checked=false;
+        }
         error.partialCalls=resultRows;
       }
       throw error;

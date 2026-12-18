@@ -12,6 +12,8 @@ module.exports = async function checkSharedWorkspace(browser,origin) {
   let workingPublisherRequests = 0;
   let rateLimited = false;
   let holdCfp = false;
+  let recoverUnavailable = false;
+  const sentCfp = [];
   const unavailableJournal='https://unavailable.example/journal';
   const workingJournal='https://working.example/journal';
   const journalDirectory={schemaVersion:1,sheet:'Journal List',journals:[
@@ -89,6 +91,7 @@ module.exports = async function checkSharedWorkspace(browser,origin) {
           const {input}=request.postDataJSON();
           const forCalls=input.includes('Return one result per input id');
           const targets=forCalls?JSON.parse(input.split('\n')[1]):[];
+          if (forCalls) sentCfp.push(targets.map(target=>target.name));
           if (forCalls && holdCfp) await new Promise(resolve=>setTimeout(resolve,700));
           if (forCalls && rateLimited) {
             return route.fulfill({headers:cors,status:429,json:{error:{
@@ -96,7 +99,7 @@ module.exports = async function checkSharedWorkspace(browser,origin) {
             }}});
           }
           const source='https://example.com/journal';
-          if (targets.some(journal=>journal.url===unavailableJournal)) {
+          if (!recoverUnavailable && targets.some(journal=>journal.url===unavailableJournal)) {
             failedPublisherRequests++;
             return route.fulfill({headers:cors,status:503,json:{error:{message:'Service unavailable'}}});
           }
@@ -107,7 +110,8 @@ module.exports = async function checkSharedWorkspace(browser,origin) {
           const planningUrl=planningScans>1?'https://example.com/short/cfp':'https://example.com/journal/sample/cfp';
           const designUrl='https://example.com/journal/sample/design';
           const wrongYearUrl='https://example.com/journal/sample/wrong-year';
-          const verified=[source,workingJournal,planningUrl,designUrl,wrongYearUrl].map(url=>({retrieved_url:url,status:'success'}));
+          const verified=[source,workingJournal,planningUrl,designUrl,wrongYearUrl,...(recoverUnavailable?[unavailableJournal]:[])]
+            .map(url=>({retrieved_url:url,status:'success'}));
           const draft={name:{source,value:'Website Evidence Journal'},publisher:{source,value:'Evidence Press'},
             impactFactor:{source,value:'3.2',year:'2025'},indexing:{source,value:'AHCI, SCIE'},
             citeScore:{source:'https://unread.example/metrics',value:'8.4'}};
@@ -186,19 +190,26 @@ module.exports = async function checkSharedWorkspace(browser,origin) {
     await owner.getByRole('button',{name:'All shortlisted journals (4)',exact:true}).waitFor();
     await owner.getByRole('checkbox',{name:'Automatically check for calls for papers'}).waitFor();
     assert.match(await owner.locator('#cfpAutoHelp').innerText(),/once a day.*Journal metrics refresh separately/);
+    await owner.locator('#journalOrderContext').getByText('Journal name · A–Z',{exact:true}).waitFor();
     for (const sort of ['quartile','impactFactor','citeScore','scopus','onos']) {
-      await owner.locator('#journalSort').selectOption(sort);
+      const header = owner.locator(`[data-journal-sort="${sort}"]`);
+      await header.press('Enter');
       assert.equal(await owner.locator('#journalResults button').first().textContent(),'Example Research Journal');
     }
-    await owner.locator('#journalSort').selectOption('ESCI');
+    await owner.locator('[data-journal-sort="ESCI"]').click();
     assert.equal(await owner.locator('#journalResults button').first().textContent(),'Example Methods Journal');
+    await owner.locator('[data-journal-sort="citeScore"]').click();
+    const citationHeader=owner.locator('th').filter({has:owner.locator('[data-journal-sort="citeScore"]')});
+    assert.equal(await citationHeader.getAttribute('aria-sort'),'descending');
+    await owner.locator('[data-journal-sort="citeScore"]').press('Enter');
+    assert.equal(await citationHeader.getAttribute('aria-sort'),'ascending');
     await owner.locator('#journalOnos').selectOption('listed');
     assert.equal(await owner.locator('#journalCount').textContent(),'1 of 4 journals');
     await owner.getByRole('button',{name:'My private list (2)',exact:true}).click();
     await owner.locator('#journalCount').getByText('2 of 2 journals',{exact:true}).waitFor();
     assert.equal(await owner.getByText('AHCI',{exact:true}).count(),0);
-    assert.equal(await owner.getByText('Web of Science · SSCI',{exact:true}).count(),1);
-    assert.equal(await owner.getByText('Web of Science · ESCI',{exact:true}).count(),1);
+    assert.equal(await owner.locator('#journalResults td[data-label="SSCI"] [aria-label="Listed"]').count(),1);
+    assert.equal(await owner.locator('#journalResults td[data-label="ESCI"] [aria-label="Listed"]').count(),1);
     assert.equal(await owner.getByText('ONOS APC list',{exact:true}).count(),1);
     assert.equal(await owner.getByText('3.2',{exact:true}).count(),1);
     assert.equal(await owner.getByText('5.0',{exact:true}).count(),1);
@@ -209,24 +220,38 @@ module.exports = async function checkSharedWorkspace(browser,origin) {
     assert.equal(await owner.locator('#journalCount').textContent(),'1 of 2 journals');
     await owner.locator('#journalIndex').selectOption('');
     await owner.getByRole('button',{name:'Example Methods Journal',exact:true}).waitFor();
+    const q1=owner.locator('[data-journal-quartile="scopus"][value="Q1"]');
+    const q2=owner.locator('[data-journal-quartile="scopus"][value="Q2"]');
+    await q1.check();
+    assert.equal(await owner.locator('#journalCount').textContent(),'1 of 2 journals');
+    await q2.check();
+    assert.equal(await owner.locator('#journalCount').textContent(),'2 of 2 journals');
+    await q1.uncheck();
+    assert.equal(await owner.locator('#journalCount').textContent(),'1 of 2 journals');
+    await q2.uncheck();
     for(const width of [320,1440]) for(const theme of ['light','dark']){
       await owner.setViewportSize({width,height:900});
       await owner.evaluate(theme=>{if(document.body.classList.contains('dark')!==(theme==='dark'))document.getElementById('themeToggle').click();},theme);
       await owner.locator('#journalSearch').fill('accessibility');
       await owner.locator('#journalCount').getByText('1 of 2 journals',{exact:true}).waitFor();
       await owner.locator('#journalIndex').selectOption('Scopus');
-      await owner.locator('#journalQuartile').selectOption('Q1');
+      await q1.check();
       await owner.getByRole('button',{name:'Example Research Journal',exact:true}).click();
       const detail=owner.getByRole('dialog',{name:'Example Research Journal'});
       await detail.getByText('$3,800',{exact:true}).waitFor();
       await detail.getByText('5.40%',{exact:true}).waitFor();
       assert.equal(await detail.getByRole('link',{name:'Open journal website'}).getAttribute('href'),'https://example.com/journal');
-      assert.ok(await owner.evaluate(()=>document.documentElement.scrollWidth<=innerWidth+1));
+      const overflow = await owner.evaluate(()=>({
+        width:innerWidth,scroll:document.documentElement.scrollWidth,
+        elements:[...document.querySelectorAll('#view *')].filter(el=>el.getBoundingClientRect().right>innerWidth+1)
+          .slice(0,8).map(el=>[el.tagName,el.id,String(el.className),Math.round(el.getBoundingClientRect().right)]),
+      }));
+      assert.ok(overflow.scroll<=overflow.width+1,JSON.stringify(overflow));
       assert.ok(await detail.evaluate(el=>el.scrollWidth<=el.clientWidth+1));
       await owner.keyboard.press('Escape');
       await owner.locator('#journalSearch').fill('');
       await owner.locator('#journalIndex').selectOption('');
-      await owner.locator('#journalQuartile').selectOption('');
+      await q1.uncheck();
     }
     await owner.getByRole('button',{name:'IIT (BHU) APC support (27)',exact:true}).click();
     assert.equal(await owner.locator('#apcRows > li').count(),25);
@@ -265,19 +290,23 @@ module.exports = async function checkSharedWorkspace(browser,origin) {
     assert.equal(await cfp.getByRole('link',{name:'Planning Futures'}).count(),0);
     await cfp.getByRole('button',{name:'Mark these as read'}).click();
     assert.equal(await cfp.count(),0);
+    const bulkRequests = Number((await owner.locator('#cfpUsage').innerText()).match(/^\d+/)[0]);
     await owner.getByRole('button',{name:'Example Research Journal',exact:true}).click();
     await owner.getByRole('dialog',{name:'Example Research Journal'}).getByRole('button',{name:'Check this journal'}).click();
     await owner.locator('#cfpCounts').getByText('1 of 1 sites attempted · 1 confirmed · 0 unconfirmed · 0 pending.',{exact:true}).waitFor();
     assert.equal(await cfp.count(),0);
+    const sentBeforeResume = sentCfp.length;
     await owner.getByRole('button',{name:'Resume pending checks (1)',exact:true}).press('Enter');
-    await owner.locator('#cfpCounts').getByText('1 of 1 sites attempted · 0 confirmed · 1 unconfirmed · 0 pending.',{exact:true}).waitFor();
+    await owner.locator('#cfpStatus').getByText('0 new calls.',{exact:true}).waitFor();
+    await owner.locator('#cfpCounts').getByText('3 of 3 sites attempted · 2 confirmed · 1 unconfirmed · 0 pending.',{exact:true}).waitFor();
+    assert.ok(sentCfp.slice(sentBeforeResume).every(names=>names.join()==='Akhil journal'));
     assert.equal(await cfp.count(),0);
     rateLimited = true;
     await owner.getByRole('button',{name:'Resume pending checks (1)',exact:true}).click();
     await owner.locator('#cfpStatus').getByText(/quota limit/).waitFor();
-    assert.match(await owner.locator('#cfpCounts').textContent(),/0 of 1 sites attempted.*1 pending/);
-    assert.match(await owner.locator('#cfpUsage').textContent(),/^2 Gemini API requests sent/);
-    assert.equal(await owner.locator('#cfpMeter').getAttribute('value'),'0');
+    assert.match(await owner.locator('#cfpCounts').textContent(),/3 of 3 sites attempted · 2 confirmed · 1 unconfirmed/);
+    assert.equal(Number((await owner.locator('#cfpUsage').innerText()).match(/^\d+/)[0]),bulkRequests+sentCfp.length-sentBeforeResume);
+    assert.equal(await owner.locator('#cfpMeter').getAttribute('value'),'3');
     rateLimited = false;
     holdCfp = true;
     await owner.getByRole('button',{name:'Resume pending checks (1)',exact:true}).click();
@@ -285,6 +314,22 @@ module.exports = async function checkSharedWorkspace(browser,origin) {
     await owner.locator('#cfpStatus').getByText(/Check paused/).waitFor();
     await owner.getByRole('button',{name:'Resume pending checks (1)',exact:true}).waitFor();
     holdCfp = false;
+    const savedUsage = await owner.locator('#cfpUsage').innerText();
+    await owner.evaluate(async()=>{
+      const {getAuth}=await import('https://www.gstatic.com/firebasejs/10.13.2/firebase-auth.js');
+      sessionStorage.setItem('test-google-session',JSON.stringify(getAuth().currentUser));
+    });
+    await owner.reload();
+    await owner.locator('#cfpStatus').getByText(/Check paused/).waitFor();
+    assert.equal(await owner.locator('#cfpUsage').innerText(),savedUsage);
+    const beforeRecovery = sentCfp.length;
+    recoverUnavailable = true;
+    await owner.getByRole('button',{name:'Resume pending checks (1)',exact:true}).click();
+    await owner.locator('#cfpCounts').getByText('3 of 3 sites attempted · 3 confirmed · 0 unconfirmed · 0 pending.',{exact:true}).waitFor();
+    assert.deepEqual(sentCfp.slice(beforeRecovery),[['Akhil journal']]);
+    assert.equal(Number((await owner.locator('#cfpUsage').innerText()).match(/^\d+/)[0]),Number(savedUsage.match(/^\d+/)[0])+1);
+    assert.ok(await owner.locator('#cfpRetry').isHidden());
+    await owner.evaluate(()=>sessionStorage.removeItem('test-google-session'));
     await owner.getByRole('button',{name:'Add from website',exact:true}).click();
     const journalEditor=owner.getByRole('dialog',{name:'Add journal from website'});
     await journalEditor.getByLabel('Official journal website').fill('https://example.com/journal');
