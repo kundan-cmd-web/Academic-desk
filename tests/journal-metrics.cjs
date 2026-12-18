@@ -199,6 +199,44 @@ async function checkGeminiPacing(browser) {
   }
 }
 
+async function checkCfpRecovery(browser) {
+  const context = await browser.newContext({serviceWorkers:'block'});
+  try {
+    await context.route(origin+'/cfp-recovery',route=>route.fulfill({contentType:'text/html',body:'<!doctype html><title>CFP test</title>'}));
+    const requests = [];
+    const official = 'https://www.sciencedirect.com/journal/cities/about/call-for-papers';
+    const springer = 'https://link.springer.com/journal/11252';
+    const call = 'https://www.sciencedirect.com/special-issue/123/example';
+    await context.route('https://generativelanguage.googleapis.com/**',route=>{
+      const pages=JSON.parse(route.request().postDataJSON().input.split('\n')[1]);
+      requests.push(pages.map(page=>page.url));
+      const results=pages.filter(page=>!page.url.endsWith('/collections')).map(({id,url})=>({
+        id,readUrl:url.startsWith(call)?call+'?utm_source=newsletter':url,callsPage:url===official?official+'?via=ihub':'',
+        calls:url===official || url.startsWith(call) ? [{title:'Example call',url:call+'?dgcid=campaign',evidenceUrl:url.split('?')[0]+'?via=ihub',
+          deadline:'2199-12-30',openWithoutDate:false}] : [],
+      }));
+      const retrieved=pages.filter(page=>!page.url.endsWith('/collections')).map(page=>({
+        retrieved_url:page.url.split('?')[0],status:'success',
+      }));
+      return route.fulfill({json:{steps:[{type:'url_context_result',result:retrieved},
+        {type:'model_output',content:[{type:'text',text:JSON.stringify({results})}]}]}});
+    });
+    const page=await context.newPage();
+    await page.goto(origin+'/cfp-recovery');
+    const result=await page.evaluate(async springer=>{
+      const {requestGeminiJournalCalls}=await import('/image-event-scan.js');
+      return requestGeminiJournalCalls([
+        {name:'Cities',url:'https://www.journals.elsevier.com/cities'},
+        {name:'Urban Ecosystems',url:springer},
+      ],'test','2026-12-18',undefined,false,undefined,true);
+    },springer);
+    assert.deepEqual(requests,[[official,springer+'/collections'],[springer],[call+'?dgcid=campaign']]);
+    assert.deepEqual(result.map(row=>[row.checked,row.calls.length]),[[true,1],[true,0]]);
+  } finally {
+    await context.close();
+  }
+}
+
 (async()=>{
   const server = spawn(process.execPath,['dev-server.mjs'],{env:{...process.env,PORT:String(port)},windowsHide:true});
   let browser;
@@ -209,7 +247,8 @@ async function checkGeminiPacing(browser) {
     await setup(browser,{admin:false,width:390,dark:true});
     await setup(browser,{admin:true,width:390,conflict:true});
     await checkGeminiPacing(browser);
-    console.log('PASS journal metrics review, mobile layout, permission-aware saves, source filtering, failed-batch recovery, conflict protection and Gemini pacing across tabs');
+    await checkCfpRecovery(browser);
+    console.log('PASS journal metrics review, permissions, evidence, conflict protection, Gemini pacing, and CFP publisher fallback');
   } finally {
     await browser?.close();
     server.kill();

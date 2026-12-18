@@ -1,7 +1,7 @@
 import {labFirebaseConfig} from './lab-config.js';
-import {isJournalCfpNoticeUrl, requestGeminiJournalDraft, requestGeminiJournalCalls, requestGeminiJournalMetrics} from './image-event-scan.js?v=26.12.18-13';
-import {metricChanges, metricIdentity, metricTitle, refreshFields, speedAvailability, speedEvidence, speedFields, speedText, speedValue, storedMetricEvidence, updateJournalMetrics} from './journal-metrics.js?v=26.12.18-13';
-import {exportCsv} from './csv-export.js?v=26.12.18-13';
+import {isJournalCfpNoticeUrl, requestGeminiJournalDraft, requestGeminiJournalCalls, requestGeminiJournalMetrics} from './image-event-scan.js?v=26.12.18-14';
+import {metricChanges, metricIdentity, metricTitle, refreshFields, speedAvailability, speedEvidence, speedFields, speedText, speedValue, storedMetricEvidence, updateJournalMetrics} from './journal-metrics.js?v=26.12.18-14';
+import {exportCsv} from './csv-export.js?v=26.12.18-14';
 
 const fields = [
   ['name','Journal name'], ['publisher','Publisher'], ['indexing','Indexing'],
@@ -73,7 +73,7 @@ const titleKey = value => canonical(value.replace(/&/g,' and '));
 const today = () => new Date(Date.now()-new Date().getTimezoneOffset()*60000).toISOString().slice(0,10);
 function noticeId(call) {
   const url = new URL(call.url);
-  for (const key of [...url.searchParams.keys()]) if (key.startsWith('utm_')) url.searchParams.delete(key);
+  for (const key of [...url.searchParams.keys()]) if (/^(?:utm_.*|dgcid|via|gclid|fbclid)$/i.test(key)) url.searchParams.delete(key);
   url.searchParams.sort();
   return JSON.stringify([canonical(call.journal), url.hostname.replace(/^www\./,''), url.pathname.replace(/\/$/,''), url.search, canonical(call.title)]);
 }
@@ -82,7 +82,7 @@ function noticeAliases(call) {
   const title = canonical(call.title.replace(/&/g,' and '));
   const aliases = [JSON.stringify([host,path,query,title])];
   // Publishers can link the same issue through both a short URL and its full page.
-  if (call.deadline) aliases.push(JSON.stringify([canonical(call.journal),title,call.deadline]));
+  aliases.push(JSON.stringify([canonical(call.journal),title,call.deadline || '']));
   return aliases;
 }
 
@@ -174,6 +174,15 @@ export function createJournalDirectory({view,isOpen,identity,getKey,esc,webLink}
     if ($('cfpRead')) {
       const unread = activeCalls(state).filter(call => !call.read).length;
       $('cfpRead').textContent = unread ? `Journal calls (${unread} new)` : 'Journal calls';
+    }
+    const remaining = state.retryTargets || [];
+    const details = $('cfpUnconfirmed');
+    if (details) {
+      details.hidden = !remaining.length || state.checking;
+      if (!details.hidden) $('cfpUnconfirmedRows').innerHTML = remaining.map(target=>{
+        const reason = state.watch.cfpQueue?.reasons?.[target.id] || 'No verification details recorded yet';
+        return `<li>${esc(target.name)} · ${esc(reason)}</li>`;
+      }).join('');
     }
   };
   const refresh = state => {if (current(state) && isOpen()) render(state);};
@@ -834,6 +843,9 @@ export function createJournalDirectory({view,isOpen,identity,getKey,esc,webLink}
         const target = batch[index];
         if (result.checked) {
           confirmedTargets.add(target.id);
+          if (queue.reasons) delete queue.reasons[target.id];
+        } else if (complete || result.reason) {
+          (queue.reasons ||= {})[target.id] = result.reason || 'Publisher evidence could not be verified';
         }
         if (complete || result.checked) {
           attemptedTargets.add(target.id);
@@ -865,11 +877,11 @@ export function createJournalDirectory({view,isOpen,identity,getKey,esc,webLink}
       for (let start=0; start<pending.length; start+=4) {
         if (!current(state)) return;
         signal.throwIfAborted();
-        state.status = 'Checking journal websites…';
+        state.status = resuming ? `Rechecking saved queue · ${Math.min(start+4,pending.length)} of ${pending.length} in progress…` : 'Checking journal websites…';
         notifyStatus(state);
         const batch = pending.slice(start,start+4);
         try {
-          const results = await requestGeminiJournalCalls(batch,key,today(),signal,exactPage,onUsage);
+          const results = await requestGeminiJournalCalls(batch,key,today(),signal,exactPage,onUsage,resuming);
           if (!current(state)) return;
           record(batch,results,true);
         } catch(error) {
@@ -972,6 +984,7 @@ export function createJournalDirectory({view,isOpen,identity,getKey,esc,webLink}
       <progress id="cfpMeter" max="1" value="0" aria-describedby="cfpCounts"></progress>
       <p class="muted" id="cfpCounts"></p><p class="muted" id="cfpUsage"></p></div>
       <p class="muted" id="cfpWait"></p><p class="muted" role="status" id="cfpStatus"></p>
+      <details id="cfpUnconfirmed" hidden><summary>Why journals are still pending</summary><ul id="cfpUnconfirmedRows"></ul></details>
       <p class="muted">See your project’s actual limits and usage in ${external(geminiLimits,'Google AI Studio')}.</p></div>`}
       ${state.loading&&!state.loaded?'<p role="status">Loading journal lists…</p>':''}
       ${!navigator.onLine&&!state.loaded?'<p>Connect to the internet to open Journal List.</p>':''}
