@@ -302,6 +302,8 @@ module.exports = async function checkSharedWorkspace(browser,origin) {
     assert.equal(workingPublisherRequests,2);
     assert.equal(await cfp.getByText(/Expired|Wrong publisher|Wrong year|Homepage only/).count(),0);
     await owner.keyboard.press('Escape');
+    // Start a new rate window for the next simulated scan.
+    await owner.evaluate(()=>localStorage.removeItem('trog-gemini-request-times'));
     await owner.getByRole('button',{name:'Check for calls',exact:true}).press('Enter');
     await cfp.getByRole('link',{name:'Design Futures'}).waitFor();
     assert.equal(await cfp.getByRole('link',{name:'Planning Futures'}).count(),0);
@@ -318,6 +320,7 @@ module.exports = async function checkSharedWorkspace(browser,origin) {
     await owner.locator('#cfpCounts').getByText('3 of 3 sites attempted · 2 confirmed · 1 unconfirmed · 0 pending.',{exact:true}).waitFor();
     assert.ok(sentCfp.slice(sentBeforeResume).every(names=>names.join()==='Akhil journal'));
     assert.equal(await cfp.count(),0);
+    await owner.evaluate(()=>localStorage.removeItem('trog-gemini-request-times'));
     rateLimited = true;
     await owner.getByRole('button',{name:'Resume pending checks (1)',exact:true}).click();
     await owner.locator('#cfpStatus').getByText(/quota limit/).waitFor();
@@ -340,6 +343,7 @@ module.exports = async function checkSharedWorkspace(browser,origin) {
     await owner.locator('#cfpStatus').getByText(/Check paused/).waitFor();
     assert.equal(await owner.locator('#cfpUsage').innerText(),savedUsage);
     const beforeRecovery = sentCfp.length;
+    await owner.evaluate(()=>localStorage.removeItem('trog-gemini-request-times'));
     recoverUnavailable = true;
     await owner.getByRole('button',{name:'Resume pending checks (1)',exact:true}).click();
     await owner.locator('#cfpCounts').getByText('3 of 3 sites attempted · 3 confirmed · 0 unconfirmed · 0 pending.',{exact:true}).waitFor();

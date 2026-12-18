@@ -13,7 +13,9 @@ const year = String(new Date().getFullYear()-1);
 const previousYear = String(Number(year)-1);
 const evidence = (value,url=source,category) => ({value,source:url,year,...(category?{category}:{})});
 const record = (name,old='6.5') => ({name,publisher:'Example Press',url:publisher,indexing:'ESCI, DOAJ',
-  speedReview:{url:publisher,checkedAt:'2026-12-18',notReported:['acceptancePercent']},
+  speedReview:{url:publisher,checkedAt:'2026-12-18',notReported:['acceptancePercent'],notes:[
+    {kind:'Reviewer target',text:'Reviewers have two weeks.',period:'Undated guidance',url:publisher},
+  ]},
   citeScore:old,impactFactor:'4.0',note:'Keep this note',review:'Keep index review',
   sources:{citeScore:{url:source,year:previousYear},
     impactFactor:{url:publisher,year,note:'JCR record (ISSN 1234-5678).'}}});
@@ -166,11 +168,35 @@ async function setup(browser,{admin,width,dark=false,conflict=false}) {
     await details.locator('.journal-speed-detail dd').filter({hasText:/^7 days/}).getByRole('link',{name:'Publisher source'}).waitFor();
     await details.locator('.journal-speed-detail dd').filter({hasText:/^Not reported/}).waitFor();
     assert.ok(await details.locator('.journal-speed-detail dd').filter({hasText:/^Could not verify/}).count());
+    await details.getByText('Reviewers have two weeks.',{exact:false}).waitFor();
     assert.match(await details.innerText(),/Scopus indexing|Web of Science indexing/);
     assert.deepEqual(writes[0].find(entry=>entry.update.name===personal.name).currentDocument,{updateTime:privateRevision});
   }
   assert.deepEqual(failures,[]);
   await context.close();
+}
+
+async function checkGeminiPacing(browser) {
+  const context = await browser.newContext({serviceWorkers:'block'});
+  try {
+    await context.route(origin+'/pacing',route=>route.fulfill({contentType:'text/html',body:'<!doctype html><title>Gemini pacing test</title>'}));
+    const arrivals=[];
+    await context.route('https://generativelanguage.googleapis.com/**',route=>{
+      arrivals.push(Date.now());
+      return route.fulfill({json:{outputs:[{type:'text',text:'{"results":[]}'}]}});
+    });
+    const tabs = await Promise.all([context.newPage(),context.newPage()]);
+    await Promise.all(tabs.map(tab=>tab.goto(origin+'/pacing')));
+    await tabs[0].evaluate(()=>localStorage.setItem('trog-gemini-request-times',JSON.stringify(Array(11).fill(Date.now()-58_500))));
+    await Promise.all(tabs.map(tab=>tab.evaluate(async()=>{
+      const {requestGeminiJournalMetrics}=await import('/image-event-scan.js');
+      await requestGeminiJournalMetrics([{name:'A',website:'https://example.org',sources:[]}],'test');
+    })));
+    assert.equal(arrivals.length,2);
+    assert.ok(arrivals[1]-arrivals[0]>=750,'The second tab must wait for the shared request window');
+  } finally {
+    await context.close();
+  }
 }
 
 (async()=>{
@@ -182,7 +208,8 @@ async function setup(browser,{admin,width,dark=false,conflict=false}) {
     await setup(browser,{admin:true,width:1440});
     await setup(browser,{admin:false,width:390,dark:true});
     await setup(browser,{admin:true,width:390,conflict:true});
-    console.log('PASS journal metrics review, mobile layout, permission-aware saves, source filtering, failed-batch recovery and conflict protection');
+    await checkGeminiPacing(browser);
+    console.log('PASS journal metrics review, mobile layout, permission-aware saves, source filtering, failed-batch recovery, conflict protection and Gemini pacing across tabs');
   } finally {
     await browser?.close();
     server.kill();

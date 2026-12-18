@@ -1,7 +1,7 @@
 import {labFirebaseConfig} from './lab-config.js';
-import {isJournalCfpNoticeUrl, requestGeminiJournalDraft, requestGeminiJournalCalls, requestGeminiJournalMetrics} from './image-event-scan.js?v=26.12.18-12';
-import {metricChanges, metricIdentity, metricTitle, refreshFields, speedAvailability, speedEvidence, speedFields, speedText, speedValue, storedMetricEvidence, updateJournalMetrics} from './journal-metrics.js?v=26.12.18-12';
-import {exportCsv} from './csv-export.js?v=26.12.18-12';
+import {isJournalCfpNoticeUrl, requestGeminiJournalDraft, requestGeminiJournalCalls, requestGeminiJournalMetrics} from './image-event-scan.js?v=26.12.18-13';
+import {metricChanges, metricIdentity, metricTitle, refreshFields, speedAvailability, speedEvidence, speedFields, speedText, speedValue, storedMetricEvidence, updateJournalMetrics} from './journal-metrics.js?v=26.12.18-13';
+import {exportCsv} from './csv-export.js?v=26.12.18-13';
 
 const fields = [
   ['name','Journal name'], ['publisher','Publisher'], ['indexing','Indexing'],
@@ -377,6 +377,8 @@ export function createJournalDirectory({view,isOpen,identity,getKey,esc,webLink}
           ${!evidence && review?.url ? `<small>${review.checkedAt?'Checked '+esc(review.checkedAt)+' · ':''}${external(review.url,availability==='Not reported'?'Publisher source':'Page checked')}</small>` : ''}
           ${context?`<small>${esc(context)}</small>`:''} ${external(evidence?.url,'Publisher source') || (evidence?.value?' <small>Source not recorded</small>':'')}</dd></div>`;
       }).join('')}</dl><p class="muted">Not reported means the publisher did not give a figure on the metrics page reviewed. Could not verify means there was insufficient publisher evidence.</p>
+      ${journal.speedReview?.notes?.length ? `<div class="journal-speed-notes"><h4>Additional timing evidence</h4><ul>${journal.speedReview.notes.map(note=>
+        `<li><strong>${esc(note.kind)}</strong> · ${esc(note.text)} <small>${esc(note.period)} · ${external(note.url, 'Source')}</small></li>`).join('')}</ul></div>` : ''}
       <button class="secondary" type="button" data-check-journal-metrics ${!navigator.onLine||state.failed?'disabled':''}>Refresh this journal’s metrics</button>
       ${legacySpeed.some(([field])=>journal[field])?`<details><summary>Previously recorded figures</summary><ul>
         ${legacySpeed.filter(([field])=>journal[field]).map(([field,label])=>`<li>${label} · ${esc(journal[field])}</li>`).join('')}</ul></details>`:''}</section>
@@ -504,6 +506,7 @@ export function createJournalDirectory({view,isOpen,identity,getKey,esc,webLink}
     const admin = Boolean(identity()?.admin);
     const element = dialog(journal ? 'Refresh metrics for '+journal.name : 'Refresh journal metrics',`<div class="journal-refresh">
       <p class="muted">Check ${targets.length} shortlisted journals for IF, CiteScore, quartiles, indexing and publisher-reported speed and acceptance. Journal titles and public source links are sent to Gemini using your key.</p>
+      <p class="muted">The app limits requests across tabs in this browser. Large checks can pause while the request window clears.</p>
       ${admin?'':'<p class="muted">You can review shared results. An administrator can save changes to shared lists.</p>'}
       <p role="status" class="muted" data-metrics-status></p>
       <progress hidden max="${Math.max(1,targets.length)}" value="0" aria-label="Journals checked"></progress>
@@ -592,6 +595,10 @@ export function createJournalDirectory({view,isOpen,identity,getKey,esc,webLink}
     }
     control('run').onclick = async ()=>{
       if (!current(state) || !navigator.onLine || state.metricsController || saving) return;
+      if (state.checking) {
+        control('status').textContent = 'A calls-for-papers check is running. Pause it or wait for it to finish before refreshing metrics.';
+        return;
+      }
       const controller = new AbortController();
       activeCheck = controller;
       state.metricsController = controller;
@@ -776,6 +783,13 @@ export function createJournalDirectory({view,isOpen,identity,getKey,esc,webLink}
   }
   async function check(state,manual,selection,exactPage=false) {
     if (!current(state) || state.loading || state.checking || !navigator.onLine || Date.now()<(state.watch.quotaUntil || 0)) return;
+    if (state.metricsController) {
+      if (manual) {
+        state.status = 'A journal metrics refresh is running. Stop it or wait for it to finish before checking for calls.';
+        notifyStatus(state);
+      }
+      return;
+    }
     const resuming = Boolean(selection && selection===state.retryTargets);
     const keepQueue = !selection || resuming || !state.retryTargets?.length;
     const all = selection || targets(state);
@@ -1056,7 +1070,7 @@ export function createJournalDirectory({view,isOpen,identity,getKey,esc,webLink}
         ...journalColumns.filter(([key])=>key!=='speed').map(([, label])=>label),
         ...metrics.flatMap(([,label])=>[label+' source',label+' reporting year']),
         ...speedFields.flatMap(([,label])=>[label,label+' source',label+' reporting year',label+' reporting period',label+' checked',label+' statistic',label+' availability']),
-        'Website','Indexing note',
+        'Additional timing evidence','Website','Indexing note',
       ],matches.map(journal=>[
         ...journalColumns.filter(([key])=>key!=='speed').map(([key])=>indexColumns.includes(key) ? (hasIndex(journal,key)?'Listed':'') :
           key==='onos' ? (onOnos(journal)?'Listed':'') : fieldValue(journal[key],key)),
@@ -1064,6 +1078,7 @@ export function createJournalDirectory({view,isOpen,identity,getKey,esc,webLink}
         ...speedFields.flatMap(([field])=>{const info=speedEvidence(journal,field);return [speedText(field,info?.value),
           info?.url || (!info ? journal.speedReview?.url : ''),info?.year,info?.period,info?.checkedAt || (!info ? journal.speedReview?.checkedAt : ''),
           info?.statistic,info?.url?'Publisher figure':info?'Source not recorded':speedAvailability(journal,field)];}),
+        (journal.speedReview?.notes || []).map(note=>[note.kind,note.text,note.period,link(note.url)].join(' · ')).join('\n'),
         link(journal.url || journal.homepage),journal.review,
       ]));
     };

@@ -1,4 +1,4 @@
-import {cleanMetricValue,isSpeedField,metricTitle,refreshFields,speedFields} from './journal-metrics.js?v=26.12.18-12';
+import {cleanMetricValue,isSpeedField,metricTitle,refreshFields,speedFields} from './journal-metrics.js?v=26.12.18-13';
 
 const model = 'gemini-3.5-flash-lite';
 const textFields = ['title', 'organizer', 'publication', 'country', 'city', 'fee', 'tags', 'notes'];
@@ -548,6 +548,7 @@ function waitForJournalRetry(ms,signal) {
 }
 
 async function requestGeminiInteraction(key, input, signal, timeout=60_000,onUsage) {
+  await reserveGeminiRequest(signal);
   const request = {
     method: 'POST',
     // Gemini's browser preflight does not allow the optional Api-Revision header.
@@ -583,6 +584,35 @@ async function requestGeminiInteraction(key, input, signal, timeout=60_000,onUsa
   const tokens = payload.usage?.total_tokens;
   if (Number.isFinite(tokens) && tokens>0) onUsage?.({tokens});
   return payload;
+}
+
+const geminiWindowMs = 60_000;
+const geminiWindowLimit = 12;
+const geminiRequestLog = 'trog-gemini-request-times';
+let recentGeminiRequests = [];
+
+async function reserveGeminiRequest(signal) {
+  const reserve = () => {
+    signal?.throwIfAborted();
+    const now = Date.now();
+    let times = recentGeminiRequests;
+    try {
+      const stored = JSON.parse(localStorage.getItem(geminiRequestLog) || '[]');
+      if (Array.isArray(stored)) times = stored;
+    } catch {}
+    const recent = times.filter(time=>Number.isFinite(time) && time<=now && now-time<geminiWindowMs).sort((a,b)=>a-b);
+    if (recent.length>=geminiWindowLimit) return Math.max(1,recent[0]+geminiWindowMs-now);
+    recent.push(now);
+    recentGeminiRequests = recent;
+    try {localStorage.setItem(geminiRequestLog,JSON.stringify(recent));} catch {}
+    return 0;
+  };
+  while (true) {
+    const locks = globalThis.navigator?.locks;
+    const delay = locks ? await locks.request(geminiRequestLog,{signal},reserve) : reserve();
+    if (!delay) return;
+    await waitForJournalRetry(delay,signal);
+  }
 }
 
 function modelTextParts(payload) {

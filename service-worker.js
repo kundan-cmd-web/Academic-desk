@@ -1,7 +1,7 @@
 const scope = self.registration.scope;
 const prefix = 'academic-desk:' + scope + ':';
-const CACHE = prefix + '26.12.18-12';
-const ASSETS = ['./index.html','./styles.css?v=26.12.18-12','./app.js?v=26.12.18-12','./db.js?v=26.12.02-7','./event-merge.js?v=26.12.16-8','./workflow-tools.js?v=26.12.16-9','./image-event-scan.js?v=26.12.18-12','./journal-directory.js?v=26.12.18-12','./journal-metrics.js?v=26.12.18-12','./csv-export.js?v=26.12.18-12','./lab-config.js','./manifest.webmanifest','./logo-192.png','./logo-512.png','./InterVariable.woff2'];
+const CACHE = prefix + '26.12.18-13';
+const ASSETS = ['./index.html','./styles.css?v=26.12.18-13','./app.js?v=26.12.18-13','./db.js?v=26.12.02-7','./event-merge.js?v=26.12.16-8','./workflow-tools.js?v=26.12.16-9','./image-event-scan.js?v=26.12.18-13','./journal-directory.js?v=26.12.18-13','./journal-metrics.js?v=26.12.18-13','./csv-export.js?v=26.12.18-13','./lab-config.js','./manifest.webmanifest','./logo-192.png','./logo-512.png','./InterVariable.woff2'];
 const shell = new URL('./index.html', scope).href;
 const assets = new Set(ASSETS.map(path => new URL(path, scope).href));
 self.addEventListener('install', event => event.waitUntil((async () => {
