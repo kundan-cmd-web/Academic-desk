@@ -3,12 +3,12 @@ import { createServer } from 'node:http';
 import { fileURLToPath } from 'node:url';
 
 const types = {
-  html:'text/html; charset=utf-8', js:'text/javascript; charset=utf-8',
+  html:'text/html; charset=utf-8', js:'text/javascript; charset=utf-8', mjs:'text/javascript; charset=utf-8',
   css:'text/css; charset=utf-8', webmanifest:'application/manifest+json',
   png:'image/png', woff2:'font/woff2', svg:'image/svg+xml',
 };
 const files = new Set(['index.html','app.js','styles.css','db.js','service-worker.js','image-event-scan.js','journal-directory.js','journal-metrics.js','csv-export.js',
-  'event-merge.js','workflow-tools.js','lab-config.js','manifest.webmanifest','logo-192.png','logo-512.png','icon.svg','InterVariable.woff2']);
+  'event-merge.js','workflow-tools.js','gmail-decisions.mjs','lab-config.js','manifest.webmanifest','logo-192.png','logo-512.png','icon.svg','InterVariable.woff2']);
 const port = Number(process.env.PORT || 4174);
 createServer((request, response) => {
   const path = request.url.split('?')[0];

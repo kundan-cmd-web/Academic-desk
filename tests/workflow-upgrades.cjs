@@ -136,6 +136,66 @@ module.exports=async function workflowUpgrades(owner,member,records){
   assert.equal(await details.getByRole('button',{name:'Edit manuscript',exact:true}).count(),0,'Co-author remains read-only');
   await member.keyboard.press('Escape');await member.locator('#nav a[href="#lab"]').click();
 
+  const gmailMessages={
+    abstract:['Abstract ABS-1234 accepted','publisher@example.test',true],
+    paper:['Full paper MS-5678 under review','publisher@example.test',true],
+    stale:['Full paper MS-5678 rejected','publisher@example.test',true],
+    spoof:['Full paper MS-5678 accepted','publisher@example.test',false],
+    other:['Full paper MS-56780 accepted','publisher@example.test',true],
+    conditional:['Full paper MS-5678 conditionally accepted','publisher@example.test',true],
+    invited:['Invitation: full paper MS-5678 accepted','publisher@example.test',true],
+  };
+  const storedManuscript=Object.values(records.labUpdates).find(record=>record.title==='Paper checklist test');
+  const now=Date.now();
+  storedManuscript.editorialTracking.abstract={status:'Submitted',checkedAt:now-60000};
+  storedManuscript.editorialTracking.fullPaper={status:'Submitted',checkedAt:now-60000};
+  await notify('labUpdates');
+  await owner.evaluate(()=>{
+    window.google={accounts:{oauth2:{initTokenClient:config=>({requestAccessToken:()=>config.callback({access_token:'mock-gmail-token',expires_in:3600})})}}};
+  });
+  await owner.context().route('https://gmail.googleapis.com/**',async route=>{
+    const url=new URL(route.request().url());
+    const headers={'access-control-allow-origin':'*','access-control-allow-headers':'authorization','access-control-allow-methods':'GET, OPTIONS'};
+    if(route.request().method()==='OPTIONS'){await route.fulfill({status:204,headers});return;}
+    assert.equal(route.request().headers().authorization,'Bearer mock-gmail-token');
+    const path=url.pathname.split('/').at(-1);
+    let json={emailAddress:'owner@example.test'};
+    if(path==='messages'){
+      assert.match(url.searchParams.get('q'),/label:TROG-Desk.*from:publisher@example\.test/);
+      json={messages:Object.keys(gmailMessages).map(id=>({id}))};
+    }else if(path!=='profile'){
+      assert.equal(url.searchParams.get('format'),'metadata');
+      const [subject,sender,authenticated]=gmailMessages[path];
+      json={internalDate:String(now-(path==='stale'?20000:10000)),payload:{headers:[
+        {name:'From',value:'Publisher <'+sender+'>'},{name:'Subject',value:subject},
+        {name:'Authentication-Results',value:'mx.google.com; dmarc='+(authenticated?'pass':'fail')+' header.from=example.test'},
+      ]}};
+    }
+    await route.fulfill({headers,json});
+  });
+  await owner.getByRole('button',{name:'Gmail decisions',exact:true}).click();
+  const gmail=owner.getByRole('dialog',{name:'Publisher decision emails',exact:true});
+  await gmail.getByLabel('Manuscript',{exact:true}).selectOption({label:'Paper checklist test'});
+  await gmail.getByLabel('Publisher sender email').fill('publisher@example.test');
+  await gmail.getByLabel('Abstract submission ID').fill('ABS-1234');
+  await gmail.getByLabel('Full paper submission ID').fill('MS-5678');
+  await gmail.getByRole('button',{name:'Save match',exact:true}).click();
+  await gmail.getByLabel('Google OAuth web client ID').fill('test.apps.googleusercontent.com');
+  await gmail.getByRole('button',{name:'Connect Gmail',exact:true}).click();
+  await gmail.getByRole('status').getByText(/2 publisher status updates saved/).waitFor();
+  await gmail.getByRole('button',{name:'Check now',exact:true}).click();
+  await gmail.getByRole('status').getByText(/No new matched decisions/).waitFor();
+  await gmail.getByRole('button',{name:'Disconnect',exact:true}).click();
+  await gmail.getByRole('button',{name:'Close Gmail settings'}).click();
+  await owner.locator('#myManuscriptsResults').getByText('Full paper · Under review',{exact:true}).waitFor();
+  await owner.locator('#labNotificationBell').click();
+  const publisherNotices=owner.getByRole('dialog',{name:'Lab notifications'});
+  assert.equal(await publisherNotices.locator('.notice-row').filter({hasText:'Paper checklist test'}).count(),2);
+  await publisherNotices.getByRole('button',{name:/Paper checklist test.*Abstract/}).click();
+  await owner.getByRole('dialog',{name:'Manuscript details'}).getByText('Abstract · Accepted',{exact:true}).waitFor();
+  await owner.keyboard.press('Escape');
+  console.log('PASS authenticated Gmail matching, exact submission IDs, oldest-decision protection, separate statuses, and no duplicate bell alerts');
+
   await owner.locator('#nav a[href="#lab"]').click();
   await owner.evaluate(()=>{window.testCached=true;window.testPending={labEvents:['workflow']};dispatchEvent(new Event('labEvents'));});
   await owner.locator('#syncText').getByText(/Waiting to sync.*1 pending/).waitFor();
