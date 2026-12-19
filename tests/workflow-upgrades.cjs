@@ -90,6 +90,10 @@ module.exports=async function workflowUpgrades(owner,member,records){
   await form.getByLabel('Manuscript title').fill('Paper checklist test');
   await form.getByLabel('Work type',{exact:true}).selectOption('Journal Paper');
   await form.getByLabel('Submission stage').selectOption('Journal Paper Draft Stage');
+  await form.getByText('Track publisher status (optional)',{exact:true}).click();
+  await form.getByLabel('Submission portal URL').fill('https://publisher.example/submit');
+  await form.getByLabel('Abstract status',{exact:true}).selectOption('Accepted');
+  await form.getByLabel('Full paper status',{exact:true}).selectOption('Under review');
   await form.getByLabel('Lab co-authors').selectOption(['member']);
   await form.locator('[data-paper-plan] summary').click();await form.getByLabel('Use a paper checklist').check();
   await form.getByLabel('Next action',{exact:true}).fill('Send abstract for supervisor review');
@@ -112,11 +116,23 @@ module.exports=async function workflowUpgrades(owner,member,records){
   await form.getByRole('button',{name:'Save manuscript',exact:true}).click();await form.waitFor({state:'detached'});
   const manuscript=Object.values(records.labUpdates).find(record=>record.title==='Paper checklist test');
   assert.equal(manuscript.paperPlan.responsibleId,'member');assert.equal(manuscript.paperPlan.tasks.length,4);assert.equal(manuscript.paperPlan.tasks[0].done,true);
+  assert.equal(manuscript.editorialTracking.abstract.status,'Accepted');
+  assert.equal(manuscript.editorialTracking.fullPaper.status,'Under review');
+  await owner.locator('#myManuscriptsResults').getByText('Abstract · Accepted',{exact:true}).waitFor();
+  await owner.getByRole('button',{name:'Paper checklist test',exact:true}).click();
+  await owner.getByRole('button',{name:'Edit manuscript',exact:true}).click();
+  const edit=owner.getByRole('dialog',{name:'Edit manuscript',exact:true});
+  await edit.getByLabel('Full paper status',{exact:true}).selectOption('Rejected');
+  await edit.getByRole('button',{name:'Save manuscript',exact:true}).click();
+  await edit.waitFor({state:'detached'});
   await member.locator('#nav a[href="#members"]').click();await member.locator('[data-profile-uid="owner"]').click();
   await member.getByRole('button',{name:'Paper checklist test',exact:true}).click();
   const details=member.getByRole('dialog',{name:'Manuscript details',exact:true});
   await details.getByText('Send abstract for supervisor review',{exact:true}).waitFor();
   await details.getByText('Responsible · Test member',{exact:true}).waitFor();
+  await details.getByText('Abstract · Accepted',{exact:true}).waitFor();
+  await details.getByText('Full paper · Rejected',{exact:true}).waitFor();
+  assert.equal(await details.getByRole('link',{name:/Open submission portal/}).getAttribute('href'),'https://publisher.example/submit');
   assert.equal(await details.getByRole('button',{name:'Edit manuscript',exact:true}).count(),0,'Co-author remains read-only');
   await member.keyboard.press('Escape');await member.locator('#nav a[href="#lab"]').click();
 

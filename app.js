@@ -3707,11 +3707,27 @@ function manuscriptMilestoneLabel(record) {
   if(record.stage==='Completed' && record.workflowType)return record.workflowType+' Completed';
   return record.stage==='Targeting' ? 'Targeted' : submissionLabel(record.stage);
 }
+const editorialStatuses=['Submitted','Under review','Revision required','Revision submitted','Accepted','Rejected','Withdrawn'];
+const editorialParts=[['abstract','Abstract'],['fullPaper','Full paper']];
+function editorialStatusMarkup(record, detailed = false) {
+  const tracking=record.editorialTracking;
+  const statuses=editorialParts.flatMap(([key,label])=>{
+    const entry=tracking?.[key];
+    if(!editorialStatuses.includes(entry?.status))return [];
+    return submissionStageBadge(label+' · '+entry.status)
+      +(detailed&&recordedTime(entry.checkedAt)?' <small class="muted">Recorded '+esc(recordedDate(entry.checkedAt))+'</small>':'');
+  });
+  if(!detailed)return statuses.length?'<div class="editorial-statuses">'+statuses.join('')+'</div>':'';
+  const portal=webLink(tracking?.portal);
+  return '<section class="paper-plan"><h3>Publisher status</h3>'+
+    (statuses.length?'<ul class="editorial-decisions"><li>'+statuses.join('</li><li>')+'</li></ul>':'<p class="muted">No publisher decisions recorded.</p>')+
+    (portal?'<a class="workflow-portfolio-link" href="'+esc(portal)+'" target="_blank" rel="noopener noreferrer">Open submission portal (new tab)</a>':'')+'</section>';
+}
 function manuscriptRows(records, showAuthor = false, showStageBadge = false) {
   return records.length ? '<div class="pipeline">' + [...records].sort((a,b)=>(b.updatedAt || 0)-(a.updatedAt || 0)).map(record =>
     '<div class="pipeline-row"><div>' + (showAuthor || record.coauthorIds?.length ? '<p class="muted research-attribution">By ' + esc(manuscriptAuthors(record)) + '</p>' : '') +
     '<button type="button" class="research-title-button" title="View details" data-manuscript-view="' + esc(record.id) + '">' + esc(record.title) + '</button><p class="muted">' + esc(record.eventTitle || 'Standalone manuscript') +
-    (showStageBadge?'</p>'+submissionStageBadge(manuscriptMilestoneLabel(record)):' · '+esc(manuscriptMilestoneLabel(record))+'</p>')+(record.paperPlan?'<p class="muted paper-plan-summary">'+esc((record.paperPlan.nextAction?'Next: '+record.paperPlan.nextAction+' · ':'')+sharedMemberName(record.paperPlan.responsibleId)+' · '+record.paperPlan.tasks.filter(task=>task.done).length+'/'+record.paperPlan.tasks.length+' tasks')+'</p>':'')+'</div>' + (canManageLabRecord(record) ? '<div class="actions"><button type="button" class="secondary record-action-icon" aria-label="Edit" title="Edit" data-manuscript-edit="' + esc(record.id) +
+    (showStageBadge?'</p>'+submissionStageBadge(manuscriptMilestoneLabel(record)):' · '+esc(manuscriptMilestoneLabel(record))+'</p>')+editorialStatusMarkup(record)+(record.paperPlan?'<p class="muted paper-plan-summary">'+esc((record.paperPlan.nextAction?'Next: '+record.paperPlan.nextAction+' · ':'')+sharedMemberName(record.paperPlan.responsibleId)+' · '+record.paperPlan.tasks.filter(task=>task.done).length+'/'+record.paperPlan.tasks.length+' tasks')+'</p>':'')+'</div>' + (canManageLabRecord(record) ? '<div class="actions"><button type="button" class="secondary record-action-icon" aria-label="Edit" title="Edit" data-manuscript-edit="' + esc(record.id) +
     '">' + recordActionIcon('edit') + '</button><button type="button" class="secondary danger record-action-icon" aria-label="Move to Bin" title="Move to Bin" data-manuscript-bin="' + esc(record.id) + '">' + recordActionIcon('bin') + '</button></div>' : '') + '</div>').join('') + '</div>' :
     '<p class="empty">No shared manuscripts yet.</p>';
 }
@@ -3783,7 +3799,7 @@ function openManuscriptForm(record, readOnly = false) {
     dialog.innerHTML = '<div class="modal"><div class="modal-head"><h2 id="manuscriptDetailsTitle">Manuscript details</h2>' +
       '<button type="button" class="icon" aria-label="Close manuscript">×</button></div><h3>' + esc(record.title) + '</h3>' +
       '<dl class="manuscript-detail-fields">' + fields.map(([label,value]) => '<dt>' + esc(label) + '</dt><dd>' + esc(value) + '</dd>').join('') +
-      '</dl>'+paperPlanDetails(record) + (canManageLabRecord(record) ? '<div class="modal-footer"><button type="button" class="primary" data-edit-manuscript>Edit manuscript</button></div>' : '') + '</div>';
+      '</dl>'+editorialStatusMarkup(record,true)+paperPlanDetails(record) + (canManageLabRecord(record) ? '<div class="modal-footer"><button type="button" class="primary" data-edit-manuscript>Edit manuscript</button></div>' : '') + '</div>';
     dialog.querySelector('.icon').onclick=()=>dialog.close();
     dialog.querySelector('[data-edit-manuscript]')?.addEventListener('click',()=>{
       dialog.close();
@@ -3802,6 +3818,10 @@ function openManuscriptForm(record, readOnly = false) {
     '<label>Manuscript title<input name="title" required maxlength="500"></label>' +
     '<label>Conference, journal or opportunity<input name="eventTitle" maxlength="500"></label>' +
     '<label>Submission stage<select name="stage" aria-label="Submission stage"></select></label>' +
+    '<details class="paper-plan" data-editorial-tracking><summary>Track publisher status (optional)</summary>'+
+    '<p class="muted">Check the submission portal or decision email, then record the latest status. Use a public portal address. The link and statuses are visible to lab members.</p>'+
+    '<label>Submission portal URL<input name="editorialPortal" type="url" maxlength="2048" placeholder="https://"></label>'+
+    editorialParts.map(([key,label])=>'<label>'+label+' status<select name="'+key+'Status" aria-label="'+label+' status"></select></label>').join('')+'</details>'+
     '<label>Lab co-authors<select name="coauthorIds" multiple size="3"></select></label>'+
     '<details class="paper-plan" data-paper-plan><summary>Next action & checklist (optional)</summary><label class="check-label"><input type="checkbox" name="useChecklist">Use a paper checklist</label><fieldset><legend>Paper preparation</legend><label>Next action<input name="nextAction" maxlength="200"></label><label>Responsible lab author<select name="responsibleId"></select></label><div data-plan-tasks></div><button type="button" class="secondary" data-add-plan-task>Add task</button><p class="muted">Keep 3–5 short tasks. The responsible person must be a lab author.</p></fieldset></details>'+
     '<label>Notes<textarea name="notes" rows="4"></textarea></label><p role="status"></p>' +
@@ -3809,6 +3829,15 @@ function openManuscriptForm(record, readOnly = false) {
   const form = dialog.querySelector('form');
   for (const key of ['title','eventTitle','notes']) form.elements[key].value = record?.[key] || '';
   configureWorkStages(form.elements.stage,record?.stage || '',record?.workflowType,'',false,false);
+  const tracking=record?.editorialTracking;
+  const editorialSection=form.querySelector('[data-editorial-tracking]');
+  editorialSection.open=Boolean(tracking);
+  form.elements.editorialPortal.value=tracking?.portal || '';
+  for(const [key] of editorialParts){
+    const select=form.elements[key+'Status'];
+    select.replaceChildren(new Option('Not recorded',''),...editorialStatuses.map(value=>new Option(value,value)));
+    if(editorialStatuses.includes(tracking?.[key]?.status))select.value=tracking[key].status;
+  }
   const readPlan=setupPaperPlan(form,record);
   form.elements.stage.required=true;
   if (readOnly) form.querySelectorAll('input,textarea,select').forEach(field=>field.disabled=true);
@@ -3819,6 +3848,21 @@ function openManuscriptForm(record, readOnly = false) {
     if (readOnly || !form.reportValidity()) return;
     const submit=form.querySelector('[type=submit]'), status=form.querySelector('[role=status]');
     const data={title:form.elements.title.value.trim(),eventTitle:form.elements.eventTitle.value.trim(),stage:form.elements.stage.value,workflowType:form.elements.workflowType.value,notes:form.elements.notes.value.trim(),updatedAt:Date.now()};
+    const portalInput=form.elements.editorialPortal.value.trim();
+    const portal=webLink(portalInput);
+    if(portalInput&&!portal){
+      editorialSection.open=true;
+      status.textContent='Enter a public submission portal URL starting with https:// or http://.';
+      form.elements.editorialPortal.focus();
+      return;
+    }
+    const editorial={};
+    if(portal)editorial.portal=portal;
+    for(const [key] of editorialParts){
+      const value=form.elements[key+'Status'].value;
+      if(value)editorial[key]={status:value,checkedAt:tracking?.[key]?.status===value&&recordedTime(tracking[key].checkedAt)||data.updatedAt};
+    }
+    if(tracking||Object.keys(editorial).length)data.editorialTracking=Object.keys(editorial).length?editorial:null;
     data.coauthorIds=[...form.elements.coauthorIds.selectedOptions].map(option=>option.value);
     data.paperPlan=readPlan();
     if(data.paperPlan&&data.paperPlan.tasks.some(task=>!task.label)){status.textContent='Give each checklist task a short description.';return;}
