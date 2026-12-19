@@ -58,11 +58,10 @@ module.exports = async function checkSharedWorkspace(browser,origin) {
     }
     export const runTransaction=async(_,callback)=>{
       const changes=[];
-      const result=await callback({get:getDoc,set:(ref,data)=>changes.push(()=>testCreate(ref.path,data,ref.id)),
+      await callback({get:getDoc,set:(ref,data)=>changes.push(()=>testCreate(ref.path,data,ref.id)),
         delete:ref=>changes.push(()=>testRemove(ref.path,ref.id)),
         update:(ref,data)=>changes.push(()=>testCreate(ref.path,data,ref.id))});
       for(const change of changes)await change();
-      return result;
     };
     export const addDoc=async(ref,data)=>testCreate(ref.path,data),
       setDoc=async(ref,data)=>testCreate(ref.path,data,ref.id),

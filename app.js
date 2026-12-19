@@ -1,5 +1,4 @@
 import {createJournalDirectory} from './journal-directory.js?v=26.12.19-1';
-import {decisionParts, gmailDecisionHeaders, gmailDecisionMessages, gmailDecisionRequest, gmailDecisionRule, gmailDecisionScope, matchGmailDecision} from './gmail-decisions.mjs?v=26.12.19-3';
 import {exportCsv} from './csv-export.js?v=26.12.19-1';
 import { all, put, remove, saveMergedEvent, isBinned, changePersonalBin, applyPersonalBackup, erasePersonalRecords, validDate } from './db.js?v=26.12.02-7';
 import { eventSourceUrl, requestGeminiEventDraft, requestGeminiLinkDraft, verifiedScanAdmin } from './image-event-scan.js?v=26.12.19-1';
@@ -1017,10 +1016,7 @@ async function connectLab() {
       return;
     }
     const activity = name === 'updates' ? records.filter(record => !['event-progress','manuscript'].includes(record.kind)) : records;
-    if (name === 'updates') {
-      labState.manuscripts = records.filter(record => record.kind === 'manuscript' && !record.bin);
-      updateLabNotices();
-    }
+    if (name === 'updates') labState.manuscripts = records.filter(record => record.kind === 'manuscript' && !record.bin);
     if (name === 'updates') labState.eventProgress = records.filter(record => record.kind === 'event-progress' && !record.bin);
     labState[name] = activity.filter(record => !record.bin);
     if (name === 'members') publishLocalManuscripts();
@@ -2585,14 +2581,7 @@ function noticeRecords() {
     detail:reminder.type + ' · ' + fmt(reminder.date),
     timestamp:todayStart.getTime(),
   }));
-  const decisions=labState.manuscripts.filter(record=>record.authorId===currentMemberId()).flatMap(record=>
-    editorialParts.flatMap(([part,label])=>{
-      const entry=record.editorialTracking?.[part];
-      if(entry?.source!=='gmail'||!recordedTime(entry.decisionAt))return [];
-      return [{key:'publisher:'+record.id+':'+part+':'+entry.checkedAt,kind:'publisher',record,title:record.title,
-        detail:label+' · '+entry.status,timestamp:entry.checkedAt}];
-    }));
-  return records.concat(reminders,decisions).sort((a, b) => b.timestamp - a.timestamp || a.key.localeCompare(b.key));
+  return records.concat(reminders).sort((a, b) => b.timestamp - a.timestamp || a.key.localeCompare(b.key));
 }
 
 function readNotices() {
@@ -2659,7 +2648,7 @@ function openLabNotices(kind) {
       <div class="notice-list">${records.length ? records.map((notice, index) => {
         const unread = !read.has(notice.key);
         const detail = [notice.author,notice.detail].filter(Boolean).join(' · ');
-        const source = section ? '' : labSections.find(item => item.records === notice.kind)?.title || 'Publisher decision';
+        const source = section ? '' : labSections.find(item => item.records === notice.kind).title;
         return `<button type="button" class="notice-row${unread ? ' unread' : ''}" data-notice-index="${index}"><span>
           <b>${esc(notice.title)}</b><small>${esc([source, detail].filter(Boolean).join(' · '))}</small></span>
           ${unread ? '<span class="notice-unread">New</span>' : ''}</button>`;
@@ -2676,7 +2665,6 @@ function openLabNotices(kind) {
       const notice = records[Number(button.dataset.noticeIndex)];
       markRead([notice.key]);
       dialog.close();
-      if(notice.kind==='publisher'){openManuscriptForm(notice.record,true);return;}
       const source=notice.kind==='reminders'&&labState.events.find(event=>event.id===notice.record.sourceEventId);
       showSharedDetails(source||notice.record, {showAuthor:Boolean(notice.author)});
     });
@@ -3525,7 +3513,6 @@ paintLab = () => {
   };
 };
 function clearLabSession() {
-  stopGmailDecisions();
   openPortfolioSections.clear();
   deadlineViewOwner=undefined;deadlineQuickFilter='all';deadlineTypeFilter='';deadlineMoreOpen=deadlineGuideOpen=false;
   if(typeof lockAppAccess==='function')lockAppAccess();
@@ -3568,7 +3555,6 @@ function privacyPage() {
     <h3>Shared lab</h3><p>Google sign-in identifies rostered members. Firebase stores your display name, account ID, and the activities you share. Lab members can read shared records. Previously viewed lab data can stay cached on this device after sign-out. Clear this site's browser storage to remove cached lab data. Export your personal records first.</p>
     <p>Use your profile to change your display name. Signed-in members with linked accounts can delete their lab profile and app sign-in below. The administrator can help with older guest profiles. The workspace owner must transfer ownership first. Move shared records to the Bin and permanently delete them there if you want them removed.</p>
     <h3>Optional services</h3><p>Google Drive sync sends your personal records, including notes and Bin entries, to the connected account’s private app-data folder. Basic image recognition runs on this device and downloads recognition software. Lab members’ AI imports send the chosen image or public link to Google Gemini. Your Gemini key is saved for your lab sign-in on this browser. Use a trusted browser profile. Use the Calendar key control to remove it.</p>
-    <p>Gmail decision tracking is optional. Google grants read-only Gmail access. TROG Desk searches the TROG-Desk label and reads matching message headers in browser memory. The sender and submission IDs you configure are saved on this device. The shared manuscript receives only its decision, source and dates. Use Disconnect under My submissions to stop checks, or remove the app’s access in your Google Account.</p>
     <p>Your browser contacts GitHub Pages for app files and Google services for lab sign-in and synchronization. Browser notifications require your permission and an open app. Your profile photo stays on this device.</p>
     <h3>Manage personal records</h3><p>Download your JSON backup before erasing personal data. Erasing clears this device’s personal database, including its Bin, and disconnects automatic Drive sync. Shared lab records and existing cloud backups are separate.</p>
     <div class="actions"><button class="secondary" id="privacyExport">Download personal backup</button><button class="secondary" id="privacyRestore">Restore personal backup</button><button class="secondary danger" id="erasePersonal">Erase personal data on this device</button></div><p role="status" id="privacyStatus"></p></section>`;
@@ -3616,8 +3602,6 @@ function privacyPage() {
       localStorage.removeItem('academic-desk-auto-drive-sync');
       await driveSyncQueue;
       driveSession = null;
-      stopGmailDecisions();
-      for(const key of Object.keys(localStorage))if(key.startsWith('trog-gmail-decisions:'))localStorage.removeItem(key);
       await erasePersonalRecords();
       eventDrafts.clear();
       for (const key of Object.keys(sessionStorage)) if (key.startsWith('trog-event-draft:')) sessionStorage.removeItem(key);
@@ -3725,220 +3709,30 @@ function manuscriptMilestoneLabel(record) {
 }
 const editorialStatuses=['Submitted','Under review','Revision required','Revision submitted','Accepted','Rejected','Withdrawn'];
 const editorialParts=[['abstract','Abstract'],['fullPaper','Full paper']];
+function publisherPortalLink(record) {
+  const url=webLink(record.editorialTracking?.portal);
+  return url?'<a class="workflow-portfolio-link publisher-portal-link" href="'+esc(url)+'" target="_blank" rel="noopener noreferrer">Check on publisher site<span class="sr-only"> (new tab)</span></a>':'';
+}
 function editorialStatusMarkup(record, detailed = false) {
   const tracking=record.editorialTracking;
   const statuses=editorialParts.flatMap(([key,label])=>{
     const entry=tracking?.[key];
     if(!editorialStatuses.includes(entry?.status))return [];
     return submissionStageBadge(label+' · '+entry.status)
-      +(detailed&&recordedTime(entry.checkedAt)?' <small class="muted">'+
-        (entry.source==='gmail'?'From Gmail · '+esc(recordedDate(entry.decisionAt)):'Recorded '+esc(recordedDate(entry.checkedAt)))+'</small>':'');
+      +(detailed&&recordedTime(entry.checkedAt)?' <small class="muted">Recorded '+esc(recordedDate(entry.checkedAt))+'</small>':'');
   });
-  if(!detailed)return statuses.length?'<div class="editorial-statuses">'+statuses.join('')+'</div>':'';
-  const portal=webLink(tracking?.portal);
-  return '<section class="paper-plan"><h3>Publisher status</h3>'+
-    (statuses.length?'<ul class="editorial-decisions"><li>'+statuses.join('</li><li>')+'</li></ul>':'<p class="muted">No publisher decisions recorded.</p>')+
-    (portal?'<a class="workflow-portfolio-link" href="'+esc(portal)+'" target="_blank" rel="noopener noreferrer">Open submission portal (new tab)</a>':'')+'</section>';
-}
-const gmailSettingsKey=uid=>'trog-gmail-decisions:'+uid;
-let gmailDecisionSession=null, gmailDecisionCheck=null, gmailDecisionMessage='', gmailDecisionEpoch=0;
-function gmailSettings(uid) {
-  try{return JSON.parse(localStorage.getItem(gmailSettingsKey(uid)))||{};}catch{return {};}
-}
-function gmailDecisionStatus(message) {
-  gmailDecisionMessage=message;
-  const status=$('#gmailDecisionStatus');
-  if(status)status.textContent=message;
-}
-function stopGmailDecisions() {
-  gmailDecisionEpoch++;
-  gmailDecisionSession=null;
-  gmailDecisionStatus('');
-}
-async function connectGmailDecisions(clientId) {
-  const uid=currentMemberId(),email=labUser?.email?.toLowerCase();
-  const epoch=++gmailDecisionEpoch;
-  if(!email||!uid)throw Error('Sign in with your approved lab Google account first.');
-  await loadGoogleScript();
-  const token=await new Promise((resolve,reject)=>{
-    const client=google.accounts.oauth2.initTokenClient({
-      client_id:clientId,scope:gmailDecisionScope,include_granted_scopes:false,login_hint:email,
-      error_callback:()=>reject(Error('Google authorization was closed or blocked.')),
-      callback:result=>result.access_token&&!result.error?resolve(result):reject(Error('Gmail permission was declined or blocked.')),
-    });
-    client.requestAccessToken({prompt:''});
-  });
-  const profile=await gmailDecisionRequest(token.access_token,'profile',{fields:'emailAddress'});
-  if(epoch!==gmailDecisionEpoch)return;
-  if(profile.emailAddress?.toLowerCase()!==email||uid!==currentMemberId()||email!==labUser?.email?.toLowerCase())
-    throw Error('Connect the same Gmail address that you use to sign in to the lab.');
-  gmailDecisionSession={uid,email,token:token.access_token,until:Date.now()+Number(token.expires_in||0)*1000,headers:new Map()};
-  return checkGmailDecisions();
-}
-function checkGmailDecisions() {
-  const session=gmailDecisionSession;
-  if(gmailDecisionCheck)return gmailDecisionCheck;
-  if(!session||session.uid!==currentMemberId()||session.email!==labUser?.email?.toLowerCase()||!navigator.onLine)return;
-  if(session.until<=Date.now()){
-    stopGmailDecisions();
-    gmailDecisionStatus('Gmail permission expired. Connect again to resume.');
-    return;
-  }
-  const isCurrent=()=>gmailDecisionSession===session&&session.uid===currentMemberId()&&session.email===labUser?.email?.toLowerCase();
-  gmailDecisionCheck=(async()=>{
-    const settings=gmailSettings(session.uid);
-    const senders=new Map();
-    for(const record of labState.manuscripts){
-      const rule=settings.rules?.[record.id];
-      if(!rule||record.authorId!==session.uid)continue;
-      if(!senders.has(rule.sender))senders.set(rule.sender,[]);
-      senders.get(rule.sender).push({record,rule});
-    }
-    if(!senders.size){gmailDecisionStatus('Gmail connected. Save a publisher email and submission ID to start checking.');return;}
-    gmailDecisionStatus('Checking labeled Gmail decisions…');
-    let changes=0, failed=0, failureMessage='';
-    const updates=new Map();
-    for(const [sender,targets] of senders){
-      if(!isCurrent())return;
-      try{
-        const messages=await gmailDecisionMessages(session.token,sender);
-        for(const {id} of messages){
-          if(!isCurrent())return;
-          if(!session.headers.has(id)){
-            if(session.headers.size>=600)session.headers.delete(session.headers.keys().next().value);
-            session.headers.set(id,await gmailDecisionHeaders(session.token,id));
-          }
-          const matches=targets.flatMap(({record,rule})=>{
-            const decision=matchGmailDecision(session.headers.get(id),rule);
-            return decision?[{record,decision}]:[];
-          });
-          if(matches.length!==1)continue;
-          const [{record,decision}]=matches;
-          if(!updates.has(record.id))updates.set(record.id,new Map());
-          const parts=updates.get(record.id),previous=parts.get(decision.part);
-          if(!previous||decision.receivedAt>previous.receivedAt)parts.set(decision.part,decision);
-          else if(decision.receivedAt===previous.receivedAt&&decision.status!==previous.status)parts.set(decision.part,{...previous,ambiguous:true});
-        }
-      }catch(error){
-        if(error.status===401||error.status===403)throw error;
-        failed++;failureMessage=error.message;
-      }
-    }
-    for(const [recordId,parts] of updates){
-      if(!isCurrent())return;
-      try{
-        changes+=await labSdk.runTransaction(labSdk.db,async transaction=>{
-          const ref=labSdk.doc(labSdk.db,'labUpdates',recordId),snapshot=await transaction.get(ref),saved=snapshot.data();
-          if(!isCurrent()||!saved||saved.bin||saved.kind!=='manuscript'||saved.authorId!==session.uid||
-              JSON.stringify(settings.rules[recordId])!==JSON.stringify(gmailSettings(session.uid).rules?.[recordId]))return 0;
-          const tracking={...saved.editorialTracking};
-          let updated=false, outcomes=0;
-          for(const [part,decision] of parts){
-            const current=tracking[part];
-            if(decision.ambiguous||decision.receivedAt<=Number(current?.decisionAt||current?.checkedAt||0))continue;
-            const changed=current?.status!==decision.status;
-            tracking[part]={...current,status:decision.status,decisionAt:decision.receivedAt};
-            if(changed){tracking[part].checkedAt=Date.now();tracking[part].source='gmail';outcomes++;}
-            updated=true;
-          }
-          if(updated)transaction.update(ref,{editorialTracking:tracking,updatedAt:Date.now(),editRevision:(saved.editRevision||0)+1});
-          return outcomes;
-        });
-      }catch{failed++;failureMessage='Some manuscript updates could not be saved.';}
-    }
-    if(!isCurrent())return;
-    if(changes>0&&window.Notification?.permission==='granted'){
-      navigator.serviceWorker?.getRegistration().then(registration=>registration?.showNotification('TROG Desk publisher decision',{
-        body:'Open TROG Desk to view your updated submission status.',tag:'trog-publisher-decision',icon:'./logo-192.png',data:{page:'submissions'},
-      })).catch(()=>{});
-    }
-    const detail=changes?itemCount(changes,'publisher status update')+' saved.':'No new matched decisions.';
-    gmailDecisionStatus(failed?detail+' '+failureMessage:detail+' Gmail checking is active.');
-  })().catch(error=>{
-    if(!isCurrent())return;
-    if(error.status===401||error.status===403)stopGmailDecisions();
-    gmailDecisionStatus(error.message||'Gmail check could not finish.');
-  }).finally(()=>{gmailDecisionCheck=null;});
-  return gmailDecisionCheck;
-}
-setInterval(()=>{if(!document.hidden)checkGmailDecisions();},180000);
-document.addEventListener('visibilitychange',()=>{if(!document.hidden)checkGmailDecisions();});
-window.addEventListener('online',checkGmailDecisions);
-
-function openGmailDecisionSettings() {
-  const uid=currentMemberId(),settings=gmailSettings(uid);
-  const manuscripts=labState.manuscripts.filter(record=>record.authorId===uid);
-  const dialog=document.createElement('dialog');
-  dialog.setAttribute('aria-labelledby','gmailDecisionsTitle');
-  dialog.innerHTML='<form class="modal"><div class="modal-head"><h2 id="gmailDecisionsTitle">Publisher decision emails</h2>'+
-    '<button type="button" class="icon" aria-label="Close Gmail settings">×</button></div>'+
-    '<p class="muted">In Gmail, label official decision messages <b>TROG-Desk</b> or create a filter to label them automatically. Include the exact publisher sender and submission ID below. Only authenticated messages with a clear decision and a matching ID in the subject can update a status.</p>'+
-    '<p class="muted">Gmail checks run on this device while the app is open and connected. Only the decision and its dates are shared with the lab. Message headers stay in memory during the connection.</p>'+
-    '<label>Google OAuth web client ID<input name="clientId" placeholder="…apps.googleusercontent.com"></label>'+
-    '<div class="actions"><button type="button" class="secondary" data-connect>Connect Gmail</button><button type="button" class="secondary" data-disconnect>Disconnect</button><button type="button" class="secondary" data-check>Check now</button><button type="button" class="secondary" data-device-alerts>Allow device alerts</button></div>'+
-    '<p class="muted" role="status" id="gmailDecisionStatus"></p>'+
-    '<fieldset class="paper-plan"><legend>Match a manuscript</legend><label>Manuscript<select name="manuscript" aria-label="Manuscript"></select></label>'+
-    '<label>Publisher sender email<input name="sender" type="email"></label>'+
-    '<label>Abstract submission ID<input name="abstract" maxlength="80"></label>'+
-    '<label>Full paper submission ID<input name="fullPaper" maxlength="80"></label>'+
-    '<p class="muted">To remove a match, clear the sender and both IDs, then save.</p>'+
-    '<button type="submit" class="primary">Save match</button></fieldset></form>';
-  const form=dialog.querySelector('form'), fields=form.elements;
-  fields.clientId.value=settings.clientId||googleClientId;
-  form.querySelector('[role=status]').textContent=gmailDecisionMessage;
-  fields.manuscript.replaceChildren(...manuscripts.map(record=>new Option(record.title,record.id)));
-  form.querySelector('fieldset').disabled=!manuscripts.length;
-  const fill=()=>{
-    const rule=gmailSettings(uid).rules?.[fields.manuscript.value];
-    for(const field of ['sender',...decisionParts])fields[field].value=rule?.[field]||'';
-  };
-  fields.manuscript.onchange=fill;fill();
-  form.querySelector('.icon').onclick=()=>dialog.close();
-  const deviceAlerts=form.querySelector('[data-device-alerts]');
-  deviceAlerts.hidden=!window.Notification||!navigator.serviceWorker||Notification.permission==='granted';
-  deviceAlerts.onclick=async()=>{
-    try{
-      const allowed=await Notification.requestPermission()==='granted';
-      deviceAlerts.hidden=allowed;
-      gmailDecisionStatus(allowed?'Device alerts enabled.':'Publisher updates will appear in the app bell.');
-    }catch{gmailDecisionStatus('Device alerts are unavailable. Publisher updates will appear in the app bell.');}
-  };
-  form.querySelector('[data-disconnect]').onclick=()=>{stopGmailDecisions();gmailDecisionStatus('Gmail disconnected on this device.');};
-  form.querySelector('[data-check]').onclick=()=>{
-    if(!navigator.onLine){gmailDecisionStatus('Connect to the internet to check Gmail.');return;}
-    if(!gmailDecisionSession){gmailDecisionStatus('Connect Gmail to start checking.');return;}
-    checkGmailDecisions();
-  };
-  form.querySelector('[data-connect]').onclick=async event=>{
-    const button=event.currentTarget,clientId=fields.clientId.value.trim();
-    if(!/^[a-z0-9.-]+\.apps\.googleusercontent\.com$/i.test(clientId)){gmailDecisionStatus('Enter a valid OAuth web client ID with Gmail API enabled.');return;}
-    button.disabled=true;
-    try{
-      localStorage.setItem(gmailSettingsKey(uid),JSON.stringify({...gmailSettings(uid),clientId}));
-      await connectGmailDecisions(clientId);
-    }catch(error){gmailDecisionStatus(error.message);}
-    finally{button.disabled=false;}
-  };
-  form.onsubmit=event=>{
-    event.preventDefault();
-    try{
-      const rule=gmailDecisionRule(fields.sender.value,fields.abstract.value.trim(),fields.fullPaper.value.trim());
-      const old=gmailSettings(uid),rules={...old.rules};
-      if(rule)rules[fields.manuscript.value]=rule;
-      else delete rules[fields.manuscript.value];
-      localStorage.setItem(gmailSettingsKey(uid),JSON.stringify({...old,rules}));
-      gmailDecisionStatus(rule?'Manuscript match saved on this device.':'Manuscript match removed.');
-      checkGmailDecisions();
-    }catch(error){gmailDecisionStatus(error.message);}
-  };
-  dialog.addEventListener('close',()=>dialog.remove(),{once:true});
-  document.body.append(dialog);dialog.showModal();
+  if(!detailed)return statuses.length?'<div class="editorial-statuses" aria-label="Recorded publisher decisions" role="group">'+statuses.join('')+'</div>':'';
+  const portal=publisherPortalLink(record);
+  return '<section class="paper-plan"><h3>Publisher status</h3>'+portal+
+    (portal?'<p class="muted">Sign in on the publisher site to see the current decision.</p>':'<p class="muted">No official submission portal link has been added.</p>')+
+    '<h4>Recorded in TROG Desk</h4>'+
+    (statuses.length?'<ul class="editorial-decisions"><li>'+statuses.join('</li><li>')+'</li></ul>':'<p class="muted">No decisions recorded.</p>')+'</section>';
 }
 function manuscriptRows(records, showAuthor = false, showStageBadge = false) {
   return records.length ? '<div class="pipeline">' + [...records].sort((a,b)=>(b.updatedAt || 0)-(a.updatedAt || 0)).map(record =>
     '<div class="pipeline-row"><div>' + (showAuthor || record.coauthorIds?.length ? '<p class="muted research-attribution">By ' + esc(manuscriptAuthors(record)) + '</p>' : '') +
     '<button type="button" class="research-title-button" title="View details" data-manuscript-view="' + esc(record.id) + '">' + esc(record.title) + '</button><p class="muted">' + esc(record.eventTitle || 'Standalone manuscript') +
-    (showStageBadge?'</p>'+submissionStageBadge(manuscriptMilestoneLabel(record)):' · '+esc(manuscriptMilestoneLabel(record))+'</p>')+editorialStatusMarkup(record)+(record.paperPlan?'<p class="muted paper-plan-summary">'+esc((record.paperPlan.nextAction?'Next: '+record.paperPlan.nextAction+' · ':'')+sharedMemberName(record.paperPlan.responsibleId)+' · '+record.paperPlan.tasks.filter(task=>task.done).length+'/'+record.paperPlan.tasks.length+' tasks')+'</p>':'')+'</div>' + (canManageLabRecord(record) ? '<div class="actions"><button type="button" class="secondary record-action-icon" aria-label="Edit" title="Edit" data-manuscript-edit="' + esc(record.id) +
+    (showStageBadge?'</p>'+submissionStageBadge(manuscriptMilestoneLabel(record)):' · '+esc(manuscriptMilestoneLabel(record))+'</p>')+editorialStatusMarkup(record)+(showStageBadge?publisherPortalLink(record):'')+(record.paperPlan?'<p class="muted paper-plan-summary">'+esc((record.paperPlan.nextAction?'Next: '+record.paperPlan.nextAction+' · ':'')+sharedMemberName(record.paperPlan.responsibleId)+' · '+record.paperPlan.tasks.filter(task=>task.done).length+'/'+record.paperPlan.tasks.length+' tasks')+'</p>':'')+'</div>' + (canManageLabRecord(record) ? '<div class="actions"><button type="button" class="secondary record-action-icon" aria-label="Edit" title="Edit" data-manuscript-edit="' + esc(record.id) +
     '">' + recordActionIcon('edit') + '</button><button type="button" class="secondary danger record-action-icon" aria-label="Move to Bin" title="Move to Bin" data-manuscript-bin="' + esc(record.id) + '">' + recordActionIcon('bin') + '</button></div>' : '') + '</div>').join('') + '</div>' :
     '<p class="empty">No shared manuscripts yet.</p>';
 }
@@ -4029,9 +3823,9 @@ function openManuscriptForm(record, readOnly = false) {
     '<label>Manuscript title<input name="title" required maxlength="500"></label>' +
     '<label>Conference, journal or opportunity<input name="eventTitle" maxlength="500"></label>' +
     '<label>Submission stage<select name="stage" aria-label="Submission stage"></select></label>' +
-    '<details class="paper-plan" data-editorial-tracking><summary>Track publisher status (optional)</summary>'+
-    '<p class="muted">Check the submission portal or decision email, then record the latest status. Use a public portal address. The link and statuses are visible to lab members.</p>'+
-    '<label>Submission portal URL<input name="editorialPortal" type="url" maxlength="2048" placeholder="https://"></label>'+
+    '<label>Official submission portal URL<input name="editorialPortal" type="url" maxlength="2048" placeholder="https://"></label>'+
+    '<p class="muted">Use the journal or conference’s portal sign-in page. The link is visible to lab members.</p>'+
+    '<details class="paper-plan" data-editorial-tracking><summary>Record publisher decisions (optional)</summary>'+
     editorialParts.map(([key,label])=>'<label>'+label+' status<select name="'+key+'Status" aria-label="'+label+' status"></select></label>').join('')+'</details>'+
     '<label>Lab co-authors<select name="coauthorIds" multiple size="3"></select></label>'+
     '<details class="paper-plan" data-paper-plan><summary>Next action & checklist (optional)</summary><label class="check-label"><input type="checkbox" name="useChecklist">Use a paper checklist</label><fieldset><legend>Paper preparation</legend><label>Next action<input name="nextAction" maxlength="200"></label><label>Responsible lab author<select name="responsibleId"></select></label><div data-plan-tasks></div><button type="button" class="secondary" data-add-plan-task>Add task</button><p class="muted">Keep 3–5 short tasks. The responsible person must be a lab author.</p></fieldset></details>'+
@@ -4042,7 +3836,7 @@ function openManuscriptForm(record, readOnly = false) {
   configureWorkStages(form.elements.stage,record?.stage || '',record?.workflowType,'',false,false);
   const tracking=record?.editorialTracking;
   const editorialSection=form.querySelector('[data-editorial-tracking]');
-  editorialSection.open=Boolean(tracking);
+  editorialSection.open=editorialParts.some(([key])=>Boolean(tracking?.[key]?.status));
   form.elements.editorialPortal.value=tracking?.portal || '';
   for(const [key] of editorialParts){
     const select=form.elements[key+'Status'];
@@ -4062,7 +3856,6 @@ function openManuscriptForm(record, readOnly = false) {
     const portalInput=form.elements.editorialPortal.value.trim();
     const portal=webLink(portalInput);
     if(portalInput&&!portal){
-      editorialSection.open=true;
       status.textContent='Enter a public submission portal URL starting with https:// or http://.';
       form.elements.editorialPortal.focus();
       return;
@@ -4071,10 +3864,7 @@ function openManuscriptForm(record, readOnly = false) {
     if(portal)editorial.portal=portal;
     for(const [key] of editorialParts){
       const value=form.elements[key+'Status'].value;
-      const current=tracking?.[key];
-      if(current&&value===(current.status||''))editorial[key]=current;
-      else if(value)editorial[key]={status:value,checkedAt:data.updatedAt};
-      else if(current)editorial[key]={checkedAt:data.updatedAt};
+      if(value)editorial[key]=tracking?.[key]?.status===value?tracking[key]:{status:value,checkedAt:data.updatedAt};
     }
     if(tracking||Object.keys(editorial).length)data.editorialTracking=Object.keys(editorial).length?editorial:null;
     data.coauthorIds=[...form.elements.coauthorIds.selectedOptions].map(option=>option.value);
@@ -4139,7 +3929,7 @@ submissionList = () => {
   view.innerHTML=`<div class="workflow-screen submission-screen"><div class="workflow-metrics" role="group" aria-label="Submission stage views">${totals.map(metric=>workflowMetric(metric,'data-submission-view')).join('')}</div>
     <div class="submission-overview"><p id="submissionViewContext" class="muted" role="status" aria-atomic="true"></p><details id="submissionViewHelp" class="workflow-disclosure" ${helpOpen?'open':''}><summary>About these views</summary><div class="workflow-disclosure-content muted">The counts include your manuscripts and stages you recorded on shared lab events. Outcomes include accepted, presented, published, rejected and withdrawn work. Your stage view is saved on this device.</div></details>
       ${stages.length?`<div class="submission-mix" aria-hidden="true">${totals.slice(1).filter(metric=>metric.count).map(metric=>`<span data-group="${metric.key}" style="flex-grow:${metric.count}"></span>`).join('')}</div>`:''}</div>
-    <section class="panel workflow-list-panel" aria-labelledby="myManuscriptsTitle"><div class="section-head workflow-section-head"><div><h2 id="myManuscriptsTitle">${workspaceHeading('paper','My manuscripts')}</h2><p class="workflow-context muted">Visible to the lab in your academic portfolio.</p></div><div class="row-actions"><button class="secondary" id="exportSubmissions">Export CSV</button><button class="secondary" id="openGmailDecisions">Gmail decisions</button><button class="primary" id="addSharedManuscript">Add manuscript</button></div></div>
+    <section class="panel workflow-list-panel" aria-labelledby="myManuscriptsTitle"><div class="section-head workflow-section-head"><div><h2 id="myManuscriptsTitle">${workspaceHeading('paper','My manuscripts')}</h2><p class="workflow-context muted">Visible to the lab in your academic portfolio.</p></div><div class="row-actions"><button class="secondary" id="exportSubmissions">Export CSV</button><button class="primary" id="addSharedManuscript">Add manuscript</button></div></div>
     <p role="status" id="manuscriptSyncStatus">${esc(manuscriptMigrationMessage)}</p><button class="secondary" id="retryManuscriptSharing">Retry sharing local manuscripts</button>
     <div id="myManuscriptsResults"></div><a class="workflow-portfolio-link" href="#members">Browse everyone’s portfolios</a></section>
     <section class="panel workflow-list-panel" aria-labelledby="myLinkedTitle"><div class="section-head workflow-section-head"><h2 id="myLinkedTitle">${workspaceHeading('events-upcoming','My shared lab submissions')}</h2><span class="workspace-count" id="myLinkedCount"></span></div><div class="pipeline" id="myLinkedResults"></div></section></div>`;
@@ -4161,7 +3951,6 @@ submissionList = () => {
   };
   view.querySelectorAll('[data-submission-view]').forEach(button=>button.onclick=()=>{selected=button.dataset.submissionView;saveWorkspaceView('submissions',{filter:selected});draw();});
   $('#addSharedManuscript').onclick=()=>openManuscriptForm();
-  $('#openGmailDecisions').onclick=openGmailDecisionSettings;
   $('#retryManuscriptSharing').onclick=()=>publishLocalManuscripts();
   $('#retryManuscriptSharing').hidden=!submissions.some(record=>!record.sharedRecordId&&!record.sharedProfileId);
   draw();
