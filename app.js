@@ -2044,6 +2044,7 @@ function openLabForm(section, record, initialStage = '') {
     ${isEvent ? '<label>Event type<select name="type"><option value="">Choose type</option></select></label>' : ''}
     ${isEvent || isReminder ? '<label>' + (isEvent ? 'Event date' : 'Remind on') + '<input name="date" type="date" required></label><p class="muted span-2" data-countdown aria-live="polite"></p>' : ''}
     ${kind === 'update' ? '<label class="span-2">Research stage<select name="stage" aria-label="Research stage"><option value="">Choose stage</option></select></label>' : ''}
+    ${isEvent ? '<label class="span-2">Official submission portal URL<input name="submissionPortal" type="url" maxlength="2048" placeholder="https://"><small class="muted">Use the public sign-in link.</small></label>' : ''}
     <label class="span-2">${({event:'Event details',reminder:'Reminder notes',announcement:'Announcement message',update:'Progress and next steps'})[kind]}
     <textarea name="description" rows="3"></textarea></label></div>
     <p role="status"></p><div class="modal-footer"><button type="button" class="secondary">Cancel</button>
@@ -2053,6 +2054,7 @@ function openLabForm(section, record, initialStage = '') {
   const title = fields.namedItem('title');
   title.value = record?.title || '';
   fields.description.value = record?.description || '';
+  if (isEvent) fields.submissionPortal.value = record?.submissionPortal || '';
   const select = isEvent ? fields.type : fields.stage;
   if (select) {
     const options = isEvent ? eventTypeChoices.map(([value]) => value) : [...new Set([...stages, ...submissionStatuses, ...achievementStages])];
@@ -2116,6 +2118,15 @@ function openLabForm(section, record, initialStage = '') {
     if (submit.disabled) return;
     if (!title.value.trim()) { title.setCustomValidity('Enter a title.'); title.reportValidity(); return; }
     const data = {title:title.value.trim(),description:fields.description.value.trim(),updatedAt:Date.now()};
+    if (isEvent) {
+      const portal = fields.submissionPortal.value.trim();
+      data.submissionPortal = webLink(portal);
+      if (portal && !data.submissionPortal) {
+        status.textContent = 'Enter a public submission portal URL starting with https:// or http://.';
+        fields.submissionPortal.focus();
+        return;
+      }
+    }
     if(isReminder) {
       const source=fields.source.value?JSON.parse(fields.source.value):{sourceEventId:'',sourceKind:'',sourceDeadlineId:'',sourceDeadlineType:'',sourceDate:''};
       Object.assign(data,source,{leadDays:Number(fields.leadDays.value),recipientIds:[...fields.recipients.selectedOptions].map(option=>option.value).filter(value=>value!=='*')});
@@ -2489,6 +2500,7 @@ function showSharedDetails(event, {showAuthor = true} = {}) {
   $('#detailContent').innerHTML = `<div class="modal-head"><h2>${esc(event.title)}</h2>
     <button type="button" class="icon" aria-label="Close event details" data-close="detailDialog">×</button></div>
     ${showAuthor ? '<p class="muted">Shared by ' + esc(event.authorName || 'Lab member') + '</p>' : ''}
+    ${isLabEvent ? sharedSubmissionLink(event) : ''}
     <div class="detail-grid">${fields.filter(([,value]) => value).map(([label,value]) => `<div><b>${esc(label)}</b>${esc(value)}</div>`).join('')}</div>
     <h3>Important dates</h3>${mergeDeadlineRows(event.deadlines || []).map((row,index) => `<div class="shared-deadline-row"><p>${esc(row.type)} · ${esc(row.date)} · ${esc(deadlineStatusLabel(row.status))}</p>${isLabEvent && canManageLabRecord(event) ? `<button type="button" class="secondary record-action-icon" aria-label="Edit ${esc(row.type)} on ${esc(row.date)}" title="Edit deadline" data-edit-shared-deadline="${index}">${recordActionIcon('edit')}</button>` : ''}</div>`).join('') || '<p>No deadlines provided.</p>'}
     ${trackProgress ? `<section class="shared-event-progress" id="sharedEventProgress" data-event-id="${esc(event.id)}" data-event-version="${esc(eventVersion(event))}">
@@ -3709,9 +3721,14 @@ function manuscriptMilestoneLabel(record) {
 }
 const editorialStatuses=['Submitted','Under review','Revision required','Revision submitted','Accepted','Rejected','Withdrawn'];
 const editorialParts=[['abstract','Abstract'],['fullPaper','Full paper']];
-function publisherPortalLink(record) {
-  const url=webLink(record.editorialTracking?.portal);
-  return url?'<a class="workflow-portfolio-link publisher-portal-link" href="'+esc(url)+'" target="_blank" rel="noopener noreferrer">Check on publisher site<span class="sr-only"> (new tab)</span></a>':'';
+function publisherPortalLink(value, label = 'Check on publisher site') {
+  const url=webLink(value);
+  return url?'<a class="workflow-portfolio-link publisher-portal-link" href="'+esc(url)+'" target="_blank" rel="noopener noreferrer">'+esc(label)+'<span class="sr-only"> (new tab)</span></a>':'';
+}
+function sharedSubmissionLink(event) {
+  return publisherPortalLink(event.submissionPortal) ||
+    publisherPortalLink(event.cfpUrl,'Open submission link') ||
+    publisherPortalLink(event.website,'Open event website');
 }
 function editorialStatusMarkup(record, detailed = false) {
   const tracking=record.editorialTracking;
@@ -3722,7 +3739,7 @@ function editorialStatusMarkup(record, detailed = false) {
       +(detailed&&recordedTime(entry.checkedAt)?' <small class="muted">Recorded '+esc(recordedDate(entry.checkedAt))+'</small>':'');
   });
   if(!detailed)return statuses.length?'<div class="editorial-statuses" aria-label="Recorded publisher decisions" role="group">'+statuses.join('')+'</div>':'';
-  const portal=publisherPortalLink(record);
+  const portal=publisherPortalLink(tracking?.portal);
   return '<section class="paper-plan"><h3>Publisher status</h3>'+portal+
     (portal?'<p class="muted">Sign in on the publisher site to see the current decision.</p>':'<p class="muted">No official submission portal link has been added.</p>')+
     '<h4>Recorded in TROG Desk</h4>'+
@@ -3732,7 +3749,7 @@ function manuscriptRows(records, showAuthor = false, showStageBadge = false) {
   return records.length ? '<div class="pipeline">' + [...records].sort((a,b)=>(b.updatedAt || 0)-(a.updatedAt || 0)).map(record =>
     '<div class="pipeline-row"><div>' + (showAuthor || record.coauthorIds?.length ? '<p class="muted research-attribution">By ' + esc(manuscriptAuthors(record)) + '</p>' : '') +
     '<button type="button" class="research-title-button" title="View details" data-manuscript-view="' + esc(record.id) + '">' + esc(record.title) + '</button><p class="muted">' + esc(record.eventTitle || 'Standalone manuscript') +
-    (showStageBadge?'</p>'+submissionStageBadge(manuscriptMilestoneLabel(record)):' · '+esc(manuscriptMilestoneLabel(record))+'</p>')+editorialStatusMarkup(record)+(showStageBadge?publisherPortalLink(record):'')+(record.paperPlan?'<p class="muted paper-plan-summary">'+esc((record.paperPlan.nextAction?'Next: '+record.paperPlan.nextAction+' · ':'')+sharedMemberName(record.paperPlan.responsibleId)+' · '+record.paperPlan.tasks.filter(task=>task.done).length+'/'+record.paperPlan.tasks.length+' tasks')+'</p>':'')+'</div>' + (canManageLabRecord(record) ? '<div class="actions"><button type="button" class="secondary record-action-icon" aria-label="Edit" title="Edit" data-manuscript-edit="' + esc(record.id) +
+    (showStageBadge?'</p>'+submissionStageBadge(manuscriptMilestoneLabel(record)):' · '+esc(manuscriptMilestoneLabel(record))+'</p>')+editorialStatusMarkup(record)+(showStageBadge?publisherPortalLink(record.editorialTracking?.portal):'')+(record.paperPlan?'<p class="muted paper-plan-summary">'+esc((record.paperPlan.nextAction?'Next: '+record.paperPlan.nextAction+' · ':'')+sharedMemberName(record.paperPlan.responsibleId)+' · '+record.paperPlan.tasks.filter(task=>task.done).length+'/'+record.paperPlan.tasks.length+' tasks')+'</p>':'')+'</div>' + (canManageLabRecord(record) ? '<div class="actions"><button type="button" class="secondary record-action-icon" aria-label="Edit" title="Edit" data-manuscript-edit="' + esc(record.id) +
     '">' + recordActionIcon('edit') + '</button><button type="button" class="secondary danger record-action-icon" aria-label="Move to Bin" title="Move to Bin" data-manuscript-bin="' + esc(record.id) + '">' + recordActionIcon('bin') + '</button></div>' : '') + '</div>').join('') + '</div>' :
     '<p class="empty">No shared manuscripts yet.</p>';
 }
@@ -3944,7 +3961,7 @@ submissionList = () => {
     $('#exportSubmissions').onclick = () => exportCsv('submissions',['Title','Record type','Venue or opportunity','Stage','Authors'],
       [...manuscripts.map(record=>[record.title,'Manuscript',record.venue || record.eventTitle,submissionLabel(record.stage),manuscriptAuthors(record)]),
         ...linkedRows.map(({event,progress})=>[event.title,'Shared event',event.publication,submissionLabel(progress.status),sharedMemberName(progress.authorId)])]);
-    $('#myLinkedResults').innerHTML=linkedRows.length?linkedRows.map(({event,progress})=>'<div class="pipeline-row"><div><button type="button" class="research-title-button" data-linked-event="'+esc(event.id)+'">'+esc(event.title)+'</button>'+submissionStageBadge(submissionLabel(progress.status))+'</div></div>').join(''):
+    $('#myLinkedResults').innerHTML=linkedRows.length?linkedRows.map(({event,progress})=>'<div class="pipeline-row"><div><button type="button" class="research-title-button" data-linked-event="'+esc(event.id)+'">'+esc(event.title)+'</button>'+submissionStageBadge(submissionLabel(progress.status))+sharedSubmissionLink(event)+'</div></div>').join(''):
       '<p class="empty">'+(selected==='all'?'Track a shared event to see your submission here.':'No shared events match this stage view.')+'</p>';
     bindManuscriptRows(view);
     view.querySelectorAll('[data-linked-event]').forEach(button=>button.onclick=()=>{const event=labState.events.find(event=>event.id===button.dataset.linkedEvent);if(event)showSharedDetails(event);});

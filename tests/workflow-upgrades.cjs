@@ -85,6 +85,31 @@ module.exports=async function workflowUpgrades(owner,member,records){
   await owner.locator('#lab-upcoming-reminders').getByText(/reminder paused/).waitFor();
   delete records.labEvents.workflow.bin;await notify('labEvents');
 
+  records.labEvents.workflow.cfpUrl='https://conference.example/call';
+  for(const [authorId,key] of [['owner','workflowOwner'],['member','workflowMember']]){
+    records.labUpdates[key]={kind:'event-progress',eventId:'workflow',eventVersion:111,authorId,status:'Conference Paper Submitted'};
+  }
+  await notify('labEvents');await notify('labUpdates');
+  const row=page=>page.locator('#myLinkedResults .pipeline-row').filter({hasText:'Workflow coordination test'});
+  for(const page of pages){
+    await page.locator('#nav a[href="#submissions"]').click();
+    await page.locator('[data-submission-view="review"]').click();
+    assert.equal(await row(page).getByRole('link',{name:/Open submission link/}).getAttribute('href'),'https://conference.example/call');
+  }
+  await row(owner).getByRole('button',{name:'Workflow coordination test'}).click();
+  await owner.getByRole('button',{name:'Edit event',exact:true}).click();
+  const editEvent=owner.getByRole('dialog',{name:'Edit event',exact:true});
+  await editEvent.locator('[name=submissionPortal]').fill('https://conference.example/author');
+  await editEvent.getByRole('button',{name:'Save changes'}).click();
+  await editEvent.waitFor({state:'detached'});
+  for(const page of pages){
+    const link=row(page).getByRole('link',{name:/Check on publisher site/});
+    assert.equal(await link.getAttribute('href'),'https://conference.example/author');
+    assert.equal(await link.getAttribute('target'),'_blank');
+    await page.locator('[data-submission-view="all"]').click();
+    await link.waitFor();
+  }
+
   await owner.locator('#nav a[href="#submissions"]').click();await owner.locator('#addSharedManuscript').click();
   const form=owner.getByRole('dialog',{name:'Add manuscript',exact:true});
   await form.getByLabel('Manuscript title').fill('Paper checklist test');

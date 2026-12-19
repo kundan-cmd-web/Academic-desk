@@ -607,6 +607,7 @@ body.dark { --trog-navy:#a7bfe4; --trog-green:#a2c098; --trog-terracotta:#e6a18b
 .editorial-decisions { margin:.35rem 0; padding-inline-start:1.2rem; }
 [data-editorial-tracking] label { display:block; margin-block:.6rem; }
 .publisher-portal-link { display:inline-block; margin-block:.25rem; }
+.pipeline-row .publisher-portal-link { display:table; }
 .topbar .install-app { display:inline-flex; align-items:center; justify-content:center; gap:6px; min-height:36px; padding:7px 10px; white-space:nowrap; font-size:.8125rem; }
 .topbar .install-app[hidden] { display:none; }
 #installHelp { width:min(480px,calc(100vw - 28px)); }
