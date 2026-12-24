@@ -483,7 +483,7 @@ module.exports = async function checkSharedWorkspace(browser,origin) {
     await manuscript.getByLabel('Current status',{exact:true}).selectOption('Conference Paper Accepted');
     await manuscript.getByRole('button',{name:'Save manuscript',exact:true}).click();
     const achievedManuscript = owner.locator('.member-achievements .pipeline-row').filter({hasText:'Shared research manuscript'});
-    await achievedManuscript.getByText(/Conference Paper Accepted/).waitFor();
+    await achievedManuscript.getByText(/Conference Paper · Full paper · Accepted/).waitFor();
     await achievedManuscript.getByText('By Test member',{exact:true}).waitFor();
     await achievedManuscript.getByRole('button',{name:'Shared research manuscript',exact:true}).focus();
     await owner.keyboard.press('Enter');
@@ -740,11 +740,11 @@ module.exports = async function checkSharedWorkspace(browser,origin) {
     await member.locator('.panel').filter({has:member.getByRole('heading',{name:'My shared lab submissions'})}).getByText('Two-session test',{exact:true}).waitFor();
     await member.locator('#nav a[href="#lab"]').click();
 
-    await direct.getByText('Conference Paper Submitted · Test member',{exact:true}).waitFor();
+    await direct.getByText('Conference Paper · Full paper · Submitted · Test member',{exact:true}).waitFor();
     await owner.locator('[data-lab-filter="all"]').click();
     const taggedRow = direct;
     assert.deepEqual((await taggedRow.locator('.event-member-tag').allTextContents()).sort(),
-      ['Conference Paper Submitted · Test member','Targeting · Test owner']);
+      ['Conference Paper · Full paper · Submitted · Test member','Targeting · Test owner']);
     assert.equal(await owner.locator('.lab-directory').count(),0);
     await owner.locator('#nav a[href="#members"]').click();
     await owner.locator('[data-profile-uid="member"]').click();
@@ -808,7 +808,7 @@ module.exports = async function checkSharedWorkspace(browser,origin) {
     }
     await owner.setViewportSize({width:1440,height:900});
 
-    await profile.getByRole('heading',{name:'Conference Paper Submitted (1)',exact:true}).waitFor();
+    await profile.getByRole('heading',{name:'Conference Paper · Full paper · Submitted (1)',exact:true}).waitFor();
     assert.equal(await profile.locator('.member-profile-events').getByRole('button',{name:'Two-session test'}).count(),1);
     await memberCalendar.getByRole('button',{name:'Two-session test',exact:true}).click();
     await member.getByLabel('Work type',{exact:true}).selectOption('Planning');
@@ -819,7 +819,7 @@ module.exports = async function checkSharedWorkspace(browser,origin) {
     await member.getByLabel('Submission step').selectOption('Full paper');
     await member.getByLabel('My event status').selectOption('Conference Paper Accepted');
     await member.getByRole('button',{name:'Save my status'}).click();
-    await profile.locator('.member-achievements').getByText('Conference Paper Accepted',{exact:true}).waitFor();
+    await profile.locator('.member-achievements').getByText('Conference Paper · Full paper · Accepted',{exact:true}).waitFor();
     assert.equal(await profile.getByText('Two-session test',{exact:true}).count(),1);
     assert.equal(await profile.locator('.member-profile-events').getByText('Two-session test',{exact:true}).count(),0);
     await profile.locator('.member-achievements').getByRole('button',{name:'Two-session test',exact:true}).click();
@@ -829,7 +829,7 @@ module.exports = async function checkSharedWorkspace(browser,origin) {
     await owner.locator('#pageTitle').getByText("Lab Members' Academic Portfolio",{exact:true}).waitFor();
     assert.equal(await profile.locator('.portfolio-header').count(),0);
     await member.keyboard.press('Escape');
-    assert.equal(await profile.getByRole('heading',{name:'Conference Paper Submitted (1)',exact:true}).count(),0);
+    assert.equal(await profile.getByRole('heading',{name:'Conference Paper · Full paper · Submitted (1)',exact:true}).count(),0);
     await profile.locator('.member-achievements').getByRole('button',{name:'Two-session test'}).click();
     await owner.locator('#detailDialog[open]').waitFor();
     await owner.locator('#detailDialog .modal').click({position:{x:10,y:10}});

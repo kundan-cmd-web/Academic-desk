@@ -13,7 +13,7 @@ module.exports=async function workflowUpgrades(owner,member,records){
     {id:'wf-old',type:'Extended abstract',date:yesterday,status:'Pending'},
     {id:'wf-registration',type:'Registration',date:nextWeek,status:'Pending'}]};
   records.labUpdates.workflowOwner={kind:'event-progress',eventId:'workflow',eventVersion:111,authorId:'owner',status:'Targeting'};
-  records.labUpdates.workflowMember={kind:'event-progress',eventId:'workflow',eventVersion:111,authorId:'member',status:'Conference Paper Submitted'};
+  records.labUpdates.workflowMember={kind:'event-progress',eventId:'workflow',eventVersion:111,authorId:'member',workflowType:'Conference Paper',submissionStep:'Full paper',status:'Conference Paper Submitted'};
   await notify('labEvents');await notify('labUpdates');
   for(const page of pages){await page.setViewportSize({width:1440,height:900});await page.locator('#nav a[href="#lab"]').click();}
   await owner.locator('[data-lab-filter="all"]').click();
@@ -47,7 +47,7 @@ module.exports=async function workflowUpgrades(owner,member,records){
     await filters.screenshot({path:path.join(os.tmpdir(),'trog-workflow-filters-'+width+'-'+theme+'.png')});
   }
   await owner.locator('#lab-common-calendar').getByRole('button',{name:'Workflow coordination test',exact:true}).click();
-  await owner.locator('[data-progress-summary]').getByText(/Conference Paper Accepted/).waitFor();
+  await owner.locator('[data-progress-summary]').getByText(/Conference Paper · Full paper · Accepted/).waitFor();
   await owner.keyboard.press('Escape');
   await filters.locator('[data-calendar-member=""]').click();await filters.locator('[data-calendar-stage=""]').click();
   assert.equal(await owner.locator('#lab-common-calendar').getByRole('button',{name:'Workflow coordination test',exact:true}).count(),0);
@@ -163,7 +163,7 @@ module.exports=async function workflowUpgrades(owner,member,records){
   await details.getByText('Earlier recorded decisions',{exact:true}).click();
   await details.getByText('Abstract · Accepted',{exact:true}).waitFor();
   await details.getByText('Full paper · Under review',{exact:true}).waitFor();
-  await details.getByText('Journal Paper Under Review',{exact:true}).waitFor();
+  await details.getByText('Journal Paper · Manuscript review · Under Review',{exact:true}).waitFor();
   assert.equal(await details.getByRole('link',{name:/Check on publisher site/}).getAttribute('href'),'https://publisher.example/submit');
   assert.equal(await details.getByRole('button',{name:'Edit manuscript',exact:true}).count(),0,'Co-author remains read-only');
   await member.keyboard.press('Escape');await member.locator('#nav a[href="#lab"]').click();
@@ -193,5 +193,31 @@ module.exports=async function workflowUpgrades(owner,member,records){
   assert.doesNotMatch(await owner.locator('#syncText').innerText(),/Drive|backup/i);
   assert.ok(await member.locator('#personalBackupIndicator').isHidden());
   const admin=owner.locator('[data-lab-disclosure="administration"]');assert.equal(await admin.getAttribute('open'),null);
+  const currentStatuses=[
+    {page:owner,id:'owner',key:'workflowOwner',step:'Abstract',status:'Conference Paper Abstract Under Review',label:'Conference Paper · Abstract · Under Review'},
+    {page:member,id:'member',key:'workflowMember',step:'Full paper',status:'Conference Paper Revision Submitted',label:'Conference Paper · Full paper · Revision Submitted'},
+  ];
+  for(const item of currentStatuses)Object.assign(records.labUpdates[item.key],{
+    workflowType:'Conference Paper',submissionStep:item.step,status:item.status,
+  });
+  await notify('labUpdates');
+  for(const item of currentStatuses){
+    await item.page.locator('#nav a[href="#submissions"]').click();
+    await item.page.locator('[data-submission-view="review"]').click();
+    const row=item.page.locator('#myLinkedResults .pipeline-row').filter({hasText:'Workflow coordination test'});
+    await row.getByText(item.label,{exact:true}).waitFor();
+    await row.getByRole('button',{name:'Workflow coordination test',exact:true}).click();
+    for(const expected of currentStatuses)await item.page.locator('[data-progress-summary]').getByText(new RegExp(expected.label.replace(/[.*+?^$()|[\]\\]/g,'\\$&'))).waitFor();
+    assert.equal(await item.page.getByLabel('Submission step').inputValue(),item.step);
+    await item.page.keyboard.press('Escape');
+    await item.page.locator('#nav a[href="#members"]').click();
+    await item.page.locator('[data-profile-uid="'+item.id+'"]').click();
+    await item.page.getByRole('heading',{name:item.label+' (1)',exact:true}).waitFor();
+  }
+  await owner.locator('#nav a[href="#lab"]').click();
+  await owner.locator('[data-lab-filter="all"]').click();
+  for(const item of currentStatuses)await owner.locator('#lab-common-calendar').getByText(item.label+' · '+(item.id==='owner'?'Test owner':'Test member'),{exact:true}).waitFor();
+  await member.locator('#nav a[href="#lab"]').click();
+  console.log('PASS same member hierarchy across submissions, shared details, portfolio headings and dashboard tags');
   console.log('PASS combined member/stage filters, consistent counts, archive safety, conflict deep link, linked reminders, shared co-author checklist, scoped Drive failures and cached/pending/server sync states');
 };

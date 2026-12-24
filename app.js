@@ -212,7 +212,13 @@ function configureWorkStages(stageSelect, status = '', savedType = '', eventType
 }
 const submissionStatuses = ['Abstract','Full Paper','Proposal','Poster','Application','Revised Paper','Camera-ready Paper'].flatMap(type =>
   ['Submitted','Under Review','Revision Required','Accepted','Rejected','Withdrawn'].map(action => type + ' ' + action));
-function submissionLabel(status) {
+function submissionLabel(status, record) {
+  const type=record?.workflowType,step=record?.submissionStep;
+  const values=workStepGroups[type]?.[step];
+  if(values&&!['Planning','Academic activity'].includes(type)){
+    const value=values.find(value=>workStatus(type,value)===status);
+    if(value)return [type,step,value.replace(/^(Abstract|Proposal) /,'').replace('Draft Stage','Drafting')].join(' · ');
+  }
   const legacy = {'Submitted':'Submitted (type unspecified)','Accepted':'Accepted (type unspecified)',
     'Rejected':'Rejected (type unspecified)','Withdrawn':'Withdrawn (type unspecified)',
     'Under review':'Under Review (type unspecified)','Under Review':'Under Review (type unspecified)',
@@ -1377,7 +1383,7 @@ function sharedResearchItems(memberId) {
   const eventMilestones = labState.events.flatMap(event => sharedEventProgress(event)
     .filter(progress => achievementStages.includes(progress.status))
     .map(progress => ({id:'event:' + event.id + ':' + progress.authorId + ':' + submissionLabel(progress.status),
-      title:event.title,stage:progress.status,authorId:progress.authorId,updatedAt:progress.updatedAt,
+      title:event.title,stage:progress.status,workflowType:progress.workflowType,submissionStep:progress.submissionStep,authorId:progress.authorId,updatedAt:progress.updatedAt,
       sourceEventId:event.id,researchSource:'event'})));
   const manuscriptMilestones = labState.manuscripts.filter(record => achievementStages.includes(record.stage))
     .map(record => ({...record,sourceManuscriptId:record.id,researchSource:'manuscript'}));
@@ -1408,7 +1414,7 @@ function researchOverviewRow(item) {
   if (item.sourceManuscriptId) return manuscriptRows([item],true);
   const event = labState.events.find(record=>record.id===item.sourceEventId);
   return '<div class="lab-item"><div class="lab-item-content">' + researchTitle(item) +
-    (item.memberMilestones || [item]).map(entry => '<p class="muted">' + esc(submissionLabel(entry.stage)) + '</p>' +
+    (item.memberMilestones || [item]).map(entry => '<p class="muted">' + esc(submissionLabel(entry.stage,entry)) + '</p>' +
       labAuthorBadge(entry.authorId,sharedMemberName(entry.authorId))).join('') +
     (event ? dashboardMemberTags(event) + '<div class="lab-event-dates muted">' + sharedEventDates(event)
       .map(([label,date])=>'<span>'+esc(label+' · '+date)+'</span>').join('')+'</div>' : '') + '</div>'+ (event?labRecordActions(event,'event'):'')+'</div>';
@@ -1439,7 +1445,7 @@ function showActivityDetails(record) {
   dialog.setAttribute('aria-labelledby','activityDetailTitle');
   dialog.innerHTML = '<div class="modal"><div class="modal-head"><h2 id="activityDetailTitle">' + esc(record.title) +
     '</h2><button type="button" class="icon" aria-label="Close activity details">×</button></div>' +
-    labAuthorBadge(record.authorId,record.authorName) + '<p class="muted">' + esc(submissionLabel(record.stage)) + '</p>' +
+    labAuthorBadge(record.authorId,record.authorName) + '<p class="muted">' + esc(submissionLabel(record.stage,record)) + '</p>' +
     '<p style="white-space:pre-wrap;overflow-wrap:anywhere">' + esc(record.description || record.note || 'No further details provided.') + '</p></div>';
   dialog.querySelector('button').onclick = () => dialog.close();
   dialog.addEventListener('close',()=>dialog.remove(),{once:true});
@@ -1515,7 +1521,10 @@ function paintMemberProfile() {
     reviews.ontoggle=()=>{if(!reviews.isConnected)return;if(reviews.open)openPhdReviews.add(uid);else openPhdReviews.delete(uid);};
   }
   const untracked = 'No status';
-  const groups = new Map([...memberEventStatuses, untracked].map(label => [submissionLabel(label), []]));
+  const hierarchyLabels=Object.entries(workStepGroups).flatMap(([workflowType,steps])=>
+    Object.entries(steps).flatMap(([submissionStep,statuses])=>statuses.map(status=>
+      submissionLabel(workStatus(workflowType,status),{workflowType,submissionStep}))));
+  const groups = new Map([...hierarchyLabels,...memberEventStatuses.map(label=>submissionLabel(label)),untracked].map(label => [label, []]));
   const items = sharedResearchItems(uid);
   const achievementEventIds = new Set(items.map(item => item.sourceEventId).filter(Boolean));
   const achievementManuscriptIds = new Set(items.map(item => item.sourceManuscriptId).filter(Boolean));
@@ -1529,14 +1538,16 @@ function paintMemberProfile() {
     total++;
     const date = event.startDate || (!event.sourcePersonalId && event.date);
     const labels = [posted ? 'Shared by this member' : '', validDate(date) ? fmt(date) : ''].filter(Boolean);
-    sharedWork.push({title:event.title,stage:progress?.status,date:validDate(date)?fmt(date):''});
-    groups.get(submissionLabel(progress?.status || untracked)).push('<div class="lab-item"><button type="button" class="text-button" data-profile-event="' +
+    sharedWork.push({...progress,title:event.title,stage:progress?.status,date:validDate(date)?fmt(date):''});
+    const statusLabel=submissionLabel(progress?.status || untracked,progress);
+    if(!groups.has(statusLabel))groups.set(statusLabel,[]);
+    groups.get(statusLabel).push('<div class="lab-item"><button type="button" class="text-button" data-profile-event="' +
       esc(event.id) + '">' + esc(event.title || 'Untitled event') + '</button><span class="muted">' +
       esc(labels.join(' · ')) + '</span></div>');
   }
   const list = dialog.querySelector('.member-profile-events');
   const cards = [...groups].filter(([,rows]) => rows.length).map(([label,rows]) =>
-    '<section class="member-status-card" data-work-stage="'+esc(label)+'"><h4>' + esc(submissionLabel(label)) + ' (' + rows.length + ')</h4>' + portfolioPreview(rows,'events:'+uid+':'+label,items=>items.join(''),'No shared events.') + '</section>');
+    '<section class="member-status-card" data-work-stage="'+esc(label)+'"><h4>' + esc(label) + ' (' + rows.length + ')</h4>' + portfolioPreview(rows,'events:'+uid+':'+label,items=>items.join(''),'No shared events.') + '</section>');
   list.innerHTML = '<h3>'+workspaceHeading('events-upcoming','Shared events (' + total + ')')+'</h3>' + (total
     ? '<div class="member-status-grid">' + cards.join('') + '</div>'
     : '<p class="muted">No shared events or event statuses yet.</p>');
@@ -1567,7 +1578,7 @@ function paintMemberCv(root,member,activity,manuscripts,sharedWork) {
     `<li><strong>${esc(record.title || 'Untitled')}</strong>${record.meta?'<p>'+esc(record.meta)+'</p>':''}</li>`).join('')}</ul></section>` : '';
   const cvRecord = record => {
     const isManuscript = record.sourceManuscriptId || manuscripts.includes(record);
-    return {title:record.title,meta:[record.eventTitle,isManuscript ? manuscriptMilestoneLabel(record) : submissionLabel(record.stage || ''),
+    return {title:record.title,meta:[record.eventTitle,isManuscript ? manuscriptMilestoneLabel(record) : submissionLabel(record.stage || '',record),
       record.date,isManuscript ? manuscriptAuthors(record) : ''].filter(Boolean).join(' · ')};
   };
   const header = root.querySelector('.member-cv-header');
@@ -1599,7 +1610,7 @@ window.addEventListener('afterprint',()=>$('.member-cv-print')?.replaceChildren(
 
 function dashboardMemberTags(event) {
   return sharedEventProgress(event).map(item =>
-    '<span class="event-member-tag">' + esc(submissionLabel(item.status)) + ' · ' + esc(sharedMemberName(item.authorId)) + '</span>'
+    '<span class="event-member-tag">' + esc(submissionLabel(item.status,item)) + ' · ' + esc(sharedMemberName(item.authorId)) + '</span>'
   ).join('');
 }
 
@@ -1674,7 +1685,7 @@ function refreshArchive() {
   $('#exportArchive').disabled = !entries.length;
   $('#exportArchive').onclick = () => exportCsv('archived-events',['Event','Type','Archive date','Reason','Shared by'],
     entries.map(({event,date,reasons})=>[event.title,event.type,date,[...reasons.values()].join(' / '),sharedMemberName(event.authorId)]));
-  const progressText = entry => entry.progress.map(item => `${sharedMemberName(item.authorId)} · ${submissionLabel(item.status)}`).join(' · ');
+  const progressText = entry => entry.progress.map(item => `${sharedMemberName(item.authorId)} · ${submissionLabel(item.status,item)}`).join(' · ');
   list.innerHTML = entries.map((entry, index) => `<div class="lab-item"><div class="lab-item-content"><button type="button" class="research-title-button" data-archive-index="${index}">${esc(entry.event.title || 'Untitled event')}</button>
     <p class="muted">${esc([...entry.reasons.values()].join(' · '))}</p>
     ${entry.source ? `<p class="muted"><a href="${esc(entry.source.url)}" target="_blank" rel="noopener">Organizer’s abstract deadline · ${esc(fmt(entry.source.date))}</a></p>` : ''}
@@ -1700,7 +1711,7 @@ function refreshSharedProgress() {
   }
   const progress = sharedEventProgress(event);
   const mine = progress.find(item => item.authorId === currentMemberId());
-  summary.textContent = progress.map(item => `${sharedMemberName(item.authorId)} · ${submissionLabel(item.status)}`).join(' · ');
+  summary.textContent = progress.map(item => `${sharedMemberName(item.authorId)} · ${submissionLabel(item.status,item)}`).join(' · ');
   const status = mine?.status || '';
   const savedKey = status + '|' + (mine?.workflowType || '') + '|' + (mine?.submissionStep || '');
   if (form.dataset.savedStatus !== savedKey) {
@@ -1887,7 +1898,7 @@ function labRecordRow(record, kind) {
   const dateLabel = kind === 'event' && eventDate ? 'Event date · ' + fmt(eventDate)
     : kind === 'reminder' ? (record.paused?'Source unavailable or closed · reminder paused':validDate(record.dueDate)?'Remind on '+fmt(record.dueDate):'')+
       ' · For '+(record.recipientIds?.length?record.recipientIds.map(sharedMemberName).join(', '):'all lab members') : '';
-  const description = esc(kind === 'update' ? submissionLabel(record.stage) : [dateLabel, record.description || record.note ||
+  const description = esc(kind === 'update' ? submissionLabel(record.stage,record) : [dateLabel, record.description || record.note ||
     (!dateLabel ? record.dueDate || record.date : '')].filter(Boolean).join(' · '));
   const key = esc(record.id);
   const titleMarkup = kind === 'event' ? '<button type="button" class="research-title-button lab-details" title="View details" data-id="' + key + '">' + title + '</button>'
@@ -3749,7 +3760,7 @@ function manuscriptMilestoneLabel(record) {
     return 'Conference Paper Presented & Published' + (month ? ' · '+month : '');
   }
   if(record.stage==='Completed' && record.workflowType)return record.workflowType+' Completed';
-  return record.stage==='Targeting' ? 'Targeted' : submissionLabel(record.stage);
+  return record.stage==='Targeting' ? 'Targeted' : submissionLabel(record.stage,record);
 }
 const editorialStatuses=['Submitted','Under review','Revision required','Revision submitted','Accepted','Rejected','Withdrawn'];
 const editorialParts=[['abstract','Abstract'],['fullPaper','Full paper']];
@@ -3951,7 +3962,7 @@ submissionList = () => {
     panel.querySelector('.section-head').insertAdjacentHTML('beforeend','<button type="button" class="secondary" id="exportLocalSubmissions">Export CSV</button>');
     $('#exportLocalSubmissions').disabled = !submissions.length;
     $('#exportLocalSubmissions').onclick = () => exportCsv('personal-submissions',['Title','Venue or opportunity','Stage','Updated'],
-      submissions.map(record=>[record.title,record.eventTitle,submissionLabel(record.stage),record.updated]));
+      submissions.map(record=>[record.title,record.eventTitle,submissionLabel(record.stage,record),record.updated]));
     view.insertAdjacentHTML('afterbegin','<p class="muted workflow-context">Sign in to the lab to share manuscripts in your portfolio.</p>');
     return;
   }
@@ -3978,9 +3989,9 @@ submissionList = () => {
     $('#myLinkedCount').textContent=itemCount(linkedRows.length,'event');
     $('#exportSubmissions').disabled = !manuscripts.length && !linkedRows.length;
     $('#exportSubmissions').onclick = () => exportCsv('submissions',['Title','Record type','Venue or opportunity','Stage','Authors'],
-      [...manuscripts.map(record=>[record.title,'Manuscript',record.venue || record.eventTitle,submissionLabel(record.stage),manuscriptAuthors(record)]),
-        ...linkedRows.map(({event,progress})=>[event.title,'Shared event',event.publication,submissionLabel(progress.status),sharedMemberName(progress.authorId)])]);
-    $('#myLinkedResults').innerHTML=linkedRows.length?linkedRows.map(({event,progress})=>'<div class="pipeline-row"><div><button type="button" class="research-title-button" data-linked-event="'+esc(event.id)+'">'+esc(event.title)+'</button>'+submissionStageBadge(submissionLabel(progress.status))+sharedSubmissionLink(event)+'</div></div>').join(''):
+      [...manuscripts.map(record=>[record.title,'Manuscript',record.venue || record.eventTitle,manuscriptMilestoneLabel(record),manuscriptAuthors(record)]),
+        ...linkedRows.map(({event,progress})=>[event.title,'Shared event',event.publication,submissionLabel(progress.status,progress),sharedMemberName(progress.authorId)])]);
+    $('#myLinkedResults').innerHTML=linkedRows.length?linkedRows.map(({event,progress})=>'<div class="pipeline-row"><div><button type="button" class="research-title-button" data-linked-event="'+esc(event.id)+'">'+esc(event.title)+'</button>'+submissionStageBadge(submissionLabel(progress.status,progress))+sharedSubmissionLink(event)+'</div></div>').join(''):
       '<p class="empty">'+(selected==='all'?'Track a shared event to see your submission here.':'No shared events match this stage view.')+'</p>';
     bindManuscriptRows(view);
     view.querySelectorAll('[data-linked-event]').forEach(button=>button.onclick=()=>{const event=labState.events.find(event=>event.id===button.dataset.linkedEvent);if(event)showSharedDetails(event);});
