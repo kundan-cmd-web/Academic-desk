@@ -440,34 +440,39 @@ module.exports = async function checkSharedWorkspace(browser,origin) {
     await member.locator('#nav a[href="#submissions"]').click();
     await member.locator('.pipeline-row').filter({hasText:'Existing member manuscript'}).getByRole('button',{name:'Edit',exact:true}).click();
     const legacyEditor=member.getByRole('dialog',{name:'Edit manuscript',exact:true});
-    assert.equal(await legacyEditor.getByLabel('Submission stage',{exact:true}).inputValue(),'Full Paper Submitted');
-    assert.equal(await legacyEditor.locator('[name=stage] option').count(),8);
+    assert.equal(await legacyEditor.getByLabel('Current status',{exact:true}).inputValue(),'Full Paper Submitted');
+    assert.equal(await legacyEditor.getByLabel('Submission step').inputValue(),'Earlier record');
     await legacyEditor.getByRole('button',{name:'Close manuscript',exact:true}).click();
     await member.getByRole('button',{name:'Add manuscript',exact:true}).click();
     let manuscript = member.getByRole('dialog',{name:'Add manuscript',exact:true});
     await manuscript.getByLabel('Manuscript title',{exact:true}).fill('Shared research manuscript');
     const workflows = {
-      'Journal Paper':['Draft Stage','Submitted','Under Review','Revision Required','Revision Submitted','Accepted','Rejected','Published'],
-      'Book Chapter':['Draft Stage','Submitted','Under Review','Revision Required','Revision Submitted','Accepted','Rejected','Published'],
-      'Conference Paper':['Submitted','Under Review','Accepted','Rejected','Presented','Published'],
-      'Poster':['Submitted','Presented','Rejected'],
-      'Proposal':['Submitted','Accepted','Rejected'],
+      'Journal Paper':['Preparation','Manuscript review','Publication'],
+      'Book Chapter':['Preparation','Chapter proposal','Chapter review','Publication'],
+      'Conference Paper':['Preparation','Abstract','Full paper','Camera-ready paper','Presentation','Publication'],
+      'Poster':['Preparation','Abstract','Poster review','Presentation'],
+      'Proposal':['Preparation','Proposal review'],
     };
     assert.deepEqual(await manuscript.locator('[name=workflowType] option').allTextContents(),Object.keys(workflows));
     for(const [type,expected] of Object.entries(workflows)) {
       await manuscript.getByLabel('Work type',{exact:true}).selectOption(type);
-      const labels=await manuscript.locator('[name=stage] option').allTextContents();
-      assert.deepEqual(labels,['Choose stage',...expected]);
+      assert.deepEqual(await manuscript.locator('[name=submissionStep] option').allTextContents(),expected);
+      assert.deepEqual(await manuscript.locator('[name=stage] option').allTextContents(),['Choose status','Drafting']);
     }
     await manuscript.getByLabel('Work type',{exact:true}).selectOption('Conference Paper');
-
-    await manuscript.getByLabel('Submission stage',{exact:true}).selectOption('Conference Paper Submitted');
+    await manuscript.getByLabel('Submission step').selectOption('Abstract');
+    await manuscript.getByLabel('Current status').selectOption('Conference Paper Abstract Accepted');
+    await manuscript.getByLabel('Submission step').selectOption('Full paper');
+    assert.equal(await manuscript.getByLabel('Current status').inputValue(),'','Moving to full paper requires its own status');
+    assert.equal(await manuscript.getByLabel('Abstract status',{exact:true}).count(),0,'Only the main workflow sets the status');
+    await manuscript.getByLabel('Current status',{exact:true}).selectOption('Conference Paper Submitted');
     await manuscript.getByRole('button',{name:'Save manuscript',exact:true}).click();
     const publicManuscript = owner.locator('.member-profile-manuscripts .pipeline-row').filter({hasText:'Shared research manuscript'});
     await publicManuscript.waitFor();
     const savedWorkflow = Object.values(records.labUpdates).find(item=>item.title==='Shared research manuscript');
     assert.equal(savedWorkflow.workflowType,'Conference Paper');
     assert.equal(savedWorkflow.stage,'Conference Paper Submitted');
+    assert.equal(savedWorkflow.submissionStep,'Full paper');
 
     assert.equal(await publicManuscript.getByRole('button',{name:'Edit',exact:true}).count(),1);
     assert.equal(await publicManuscript.getByRole('button',{name:'Details',exact:true}).count(),0);
@@ -475,7 +480,7 @@ module.exports = async function checkSharedWorkspace(browser,origin) {
     assert.equal(await publicManuscript.getByRole('button',{name:'Move to Bin',exact:true}).locator('svg').count(),1);
     await member.locator('.pipeline-row').filter({hasText:'Shared research manuscript'}).getByRole('button',{name:'Edit',exact:true}).click();
     manuscript=member.getByRole('dialog',{name:'Edit manuscript',exact:true});
-    await manuscript.getByLabel('Submission stage',{exact:true}).selectOption('Conference Paper Accepted');
+    await manuscript.getByLabel('Current status',{exact:true}).selectOption('Conference Paper Accepted');
     await manuscript.getByRole('button',{name:'Save manuscript',exact:true}).click();
     const achievedManuscript = owner.locator('.member-achievements .pipeline-row').filter({hasText:'Shared research manuscript'});
     await achievedManuscript.getByText(/Conference Paper Accepted/).waitFor();
@@ -722,6 +727,7 @@ module.exports = async function checkSharedWorkspace(browser,origin) {
     console.log('PASS two members targeting independently, clearing only own status, compact activity cards with shared details, deadline deduplication/edit/status/remove');
     await memberCalendar.getByRole('button',{name:'Two-session test',exact:true}).click();
     await member.getByLabel('Work type',{exact:true}).selectOption('Conference Paper');
+    await member.getByLabel('Submission step').selectOption('Full paper');
     await member.getByLabel('My event status').selectOption('Conference Paper Submitted');
     await member.getByRole('button',{name:'Save my status'}).click();
     await member.getByText('Status saved.',{exact:true}).waitFor();
@@ -810,6 +816,7 @@ module.exports = async function checkSharedWorkspace(browser,origin) {
     await member.getByRole('button',{name:'Save my status'}).click();
     await profile.getByRole('heading',{name:'Needs review (1)',exact:true}).waitFor();
     await member.getByLabel('Work type',{exact:true}).selectOption('Conference Paper');
+    await member.getByLabel('Submission step').selectOption('Full paper');
     await member.getByLabel('My event status').selectOption('Conference Paper Accepted');
     await member.getByRole('button',{name:'Save my status'}).click();
     await profile.locator('.member-achievements').getByText('Conference Paper Accepted',{exact:true}).waitFor();
@@ -881,6 +888,7 @@ module.exports = async function checkSharedWorkspace(browser,origin) {
     await owner.locator('#nav a[href="#deadlines"]').click();
     await owner.locator('#deadlineResults').getByRole('button').filter({hasText:'Two-session test'}).click();
     await owner.getByLabel('Work type',{exact:true}).selectOption('Proposal');
+    await owner.getByLabel('Submission step').selectOption('Proposal review');
     await owner.getByLabel('My event status').selectOption('Proposal Submitted');
     await owner.getByRole('button',{name:'Save my status'}).click();
     await owner.keyboard.press('Escape');

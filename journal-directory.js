@@ -1,7 +1,7 @@
 import {labFirebaseConfig} from './lab-config.js';
-import {isJournalCfpNoticeUrl, requestGeminiJournalDraft, requestGeminiJournalCalls, requestGeminiJournalMetrics} from './image-event-scan.js?v=26.12.19-1';
-import {metricChanges, metricIdentity, metricTitle, refreshFields, speedAvailability, speedEvidence, speedFields, speedText, speedValue, storedMetricEvidence, updateJournalMetrics} from './journal-metrics.js?v=26.12.19-1';
-import {exportCsv} from './csv-export.js?v=26.12.19-1';
+import {isJournalCfpNoticeUrl, requestGeminiJournalDraft, requestGeminiJournalCalls, requestGeminiJournalMetrics} from './image-event-scan.js?v=26.12.24-1';
+import {metricChanges, metricIdentity, metricTitle, refreshFields, speedAvailability, speedEvidence, speedFields, speedText, speedValue, storedMetricEvidence, updateJournalMetrics} from './journal-metrics.js?v=26.12.24-1';
+import {exportCsv} from './csv-export.js?v=26.12.24-1';
 
 const fields = [
   ['name','Journal name'], ['publisher','Publisher'], ['indexing','Indexing'],

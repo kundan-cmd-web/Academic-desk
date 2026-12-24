@@ -1,11 +1,11 @@
-import {createJournalDirectory} from './journal-directory.js?v=26.12.19-1';
-import {exportCsv} from './csv-export.js?v=26.12.19-1';
+import {createJournalDirectory} from './journal-directory.js?v=26.12.24-1';
+import {exportCsv} from './csv-export.js?v=26.12.24-1';
 import { all, put, remove, saveMergedEvent, isBinned, changePersonalBin, applyPersonalBackup, erasePersonalRecords, validDate } from './db.js?v=26.12.02-7';
-import { eventSourceUrl, requestGeminiEventDraft, requestGeminiLinkDraft, verifiedScanAdmin } from './image-event-scan.js?v=26.12.19-1';
+import { eventSourceUrl, requestGeminiEventDraft, requestGeminiLinkDraft, verifiedScanAdmin } from './image-event-scan.js?v=26.12.24-1';
 import { combineEventDetails, mergeDeadlineRows, deadlineKey, mergePersonalEvents, omitMergedCopies } from './event-merge.js?v=26.12.16-8';
 import { moveDate, openDeadline, submissionDeadline, hasUpcomingDeadline, matchesMemberStage, resolveReminder, syncSummary, sharedCopyFingerprint } from './workflow-tools.js?v=26.12.16-9';
 const $=s=>document.querySelector(s),view=$('#view'),today=new Date();today.setHours(0,0,0,0);let events=[],submissions=[],route='lab',month=new Date(today.getFullYear(),today.getMonth(),1),search='',googleClientId=localStorage.getItem('academic-desk-google-client-id')||'',googleTokenClient,deadlineTypeFilter='',deadlineQuickFilter='all',autoDriveSync=localStorage.getItem('academic-desk-auto-drive-sync')==='true',syncTimer;
-const APP_VERSION='TROG Desk v26.12.19';
+const APP_VERSION='TROG Desk v26.12.24';
 function workspaceHeading(icon,text) {
   return '<span class="workspace-heading"><span class="workspace-heading-icon" aria-hidden="true">'+dashboardCategoryIcon(icon)+'</span><span>'+esc(text)+'</span></span>';
 }
@@ -128,15 +128,18 @@ function populateEventTypes(select, current = '') {
   }));
   select.value = current || 'Conference';
 }
-const workStages = {
-  'Journal Paper':['Draft Stage','Submitted','Under Review','Revision Required','Revision Submitted','Accepted','Rejected','Published'],
-  'Book Chapter':['Draft Stage','Submitted','Under Review','Revision Required','Revision Submitted','Accepted','Rejected','Published'],
-  'Conference Paper':['Submitted','Under Review','Accepted','Rejected','Presented','Published'],
-  'Poster':['Submitted','Presented','Rejected'],
-  'Proposal':['Submitted','Accepted','Rejected'],
-  'Planning':['Targeting','Pending','Want to discuss','Needs review','Drafting'],
-  'Academic activity':['Research in Progress','Paper Drafting','Award','Grant awarded','Presentation delivered','Completed'],
+const reviewStages=['Submitted','Under Review','Revision Required','Revision Submitted','Accepted','Rejected','Withdrawn'];
+const abstractStages=['Drafting',...reviewStages].map(stage=>'Abstract '+stage);
+const workStepGroups = {
+  'Journal Paper':{'Preparation':['Draft Stage'],'Manuscript review':reviewStages,'Publication':['Published']},
+  'Book Chapter':{'Preparation':['Draft Stage'],'Chapter proposal':reviewStages.map(stage=>'Proposal '+stage),'Chapter review':reviewStages,'Publication':['Published']},
+  'Conference Paper':{'Preparation':['Draft Stage'],'Abstract':abstractStages,'Full paper':reviewStages,'Camera-ready paper':['Camera-ready Submitted'],'Presentation':['Presented'],'Publication':['Published']},
+  'Poster':{'Preparation':['Draft Stage'],'Abstract':abstractStages,'Poster review':reviewStages,'Presentation':['Presented']},
+  'Proposal':{'Preparation':['Draft Stage'],'Proposal review':reviewStages},
+  'Planning':{'Planning':['Targeting','Pending','Want to discuss','Needs review','Drafting']},
+  'Academic activity':{'Activity':['Research in Progress','Paper Drafting','Award','Grant awarded','Presentation delivered','Completed']},
 };
+const workStages=Object.fromEntries(Object.entries(workStepGroups).map(([type,groups])=>[type,Object.values(groups).flat()]));
 function workStatus(type, stage) {
   return ['Planning','Academic activity'].includes(type) ? stage : type + ' ' + stage;
 }
@@ -151,7 +154,7 @@ function inferWorkType(status, eventType = '') {
   if (/poster/i.test(status || eventType)) return 'Poster';
   return 'Conference Paper';
 }
-function configureWorkStages(stageSelect, status = '', savedType = '', eventType = '', includeActivity = false, allowPlanning = true) {
+function configureWorkStages(stageSelect, status = '', savedType = '', eventType = '', includeActivity = false, allowPlanning = true, savedStep = '') {
   const form = stageSelect.form;
   let typeSelect = form.elements.namedItem('workflowType');
   if (!typeSelect) {
@@ -168,16 +171,44 @@ function configureWorkStages(stageSelect, status = '', savedType = '', eventType
   if (!available.includes(type)) type=allowPlanning ? 'Planning' : 'Conference Paper';
   typeSelect.replaceChildren(...available.map(value=>new Option(value==='Planning'?'Planning / discussion':value,value)));
   typeSelect.value=type;
-  const fill = current => {
-    stageSelect.replaceChildren(new Option('Choose stage',''));
-    for (const stage of workStages[typeSelect.value]) stageSelect.add(new Option(stage,workStatus(typeSelect.value,stage)));
-    if (current && ![...stageSelect.options].some(option=>option.value===current)) {
-      stageSelect.add(new Option('Current · ' + submissionLabel(current),current));
-    }
-    stageSelect.value=current;
+  let stepSelect=form.elements.namedItem('submissionStep');
+  if(!stepSelect){
+    const label=document.createElement('label');
+    label.textContent='Submission step';
+    stepSelect=document.createElement('select');
+    stepSelect.name='submissionStep';stepSelect.setAttribute('aria-label','Submission step');
+    label.append(stepSelect);stageSelect.closest('label').before(label);
+  }
+  const fillStatus=current=>{
+    stageSelect.replaceChildren(new Option('Choose status',''));
+    const group=workStepGroups[typeSelect.value][stepSelect.value];
+    if(group){
+      for(const stage of group){
+        const label=stage.replace(/^(Abstract|Proposal) /,'').replace('Draft Stage','Drafting');
+        stageSelect.add(new Option(label,workStatus(typeSelect.value,stage)));
+      }
+    }else if(current)stageSelect.add(new Option(submissionLabel(current),current));
+    stageSelect.value=current || '';
   };
-  fill(status);
-  typeSelect.onchange=()=>fill('');
+  const fillSteps=(current,preferred='')=>{
+    const groups=workStepGroups[typeSelect.value];
+    stepSelect.replaceChildren(...Object.keys(groups).map(step=>new Option(step,step)));
+    let step=Object.keys(groups).find(key=>groups[key].some(value=>workStatus(typeSelect.value,value)===current));
+    if(preferred&&groups[preferred]?.some(value=>workStatus(typeSelect.value,value)===current))step=preferred;
+    // Older conference review records did not distinguish abstract from full paper.
+    const unspecified=current&&!preferred&&['Conference Paper','Poster'].includes(typeSelect.value)&&
+      reviewStages.some(value=>workStatus(typeSelect.value,value)===current);
+    if(current&&(!step||unspecified)){
+      step='Earlier record';
+      stepSelect.add(new Option('Step not recorded',step));
+    }
+    stepSelect.value=step || Object.keys(groups)[0];
+    stepSelect.closest('label').hidden=Object.keys(groups).length===1;
+    fillStatus(current);
+  };
+  fillSteps(status,savedStep);
+  stepSelect.onchange=()=>fillStatus('');
+  typeSelect.onchange=()=>fillSteps('');
 }
 const submissionStatuses = ['Abstract','Full Paper','Proposal','Poster','Application','Revised Paper','Camera-ready Paper'].flatMap(type =>
   ['Submitted','Under Review','Revision Required','Accepted','Rejected','Withdrawn'].map(action => type + ' ' + action));
@@ -1332,7 +1363,7 @@ function memberNavigation(members, selectedId) {
     labAuthorBadge(member.id,member.displayName) + (member.id===selectedId?'<span class="member-selected-mark" aria-hidden="true">'+dashboardCategoryIcon('completed')+'</span>':'') + '</a>').join('') + '</nav>';
 }
 
-const achievementStages = ['Award','Grant awarded','Presentation delivered','Published','Accepted',...memberEventStatuses.filter(status => / (accepted|published|presented)$/i.test(status))];
+const achievementStages = ['Award','Grant awarded','Presentation delivered','Published','Accepted',...memberEventStatuses.filter(status => / (accepted|published|presented)$/i.test(status) && !/\bAbstract\b/i.test(status))];
 
 function manuscriptMemberIds(record) {
   return [...new Set([record.authorId,...(Array.isArray(record.coauthorIds) ? record.coauthorIds : [])].filter(Boolean))];
@@ -1671,9 +1702,9 @@ function refreshSharedProgress() {
   const mine = progress.find(item => item.authorId === currentMemberId());
   summary.textContent = progress.map(item => `${sharedMemberName(item.authorId)} · ${submissionLabel(item.status)}`).join(' · ');
   const status = mine?.status || '';
-  const savedKey = status + '|' + (mine?.workflowType || '');
+  const savedKey = status + '|' + (mine?.workflowType || '') + '|' + (mine?.submissionStep || '');
   if (form.dataset.savedStatus !== savedKey) {
-    configureWorkStages(form.elements.status,status,mine?.workflowType || (!status ? 'Planning' : ''),event.type);
+    configureWorkStages(form.elements.status,status,mine?.workflowType || (!status ? 'Planning' : ''),event.type,false,true,mine?.submissionStep);
     form.dataset.savedStatus = savedKey;
   }
 }
@@ -1704,7 +1735,7 @@ function bindSharedProgress(event) {
     feedback.textContent = navigator.onLine ? 'Saving…' : 'Waiting to sync when you reconnect.';
     try {
       if (status) await labSdk.setDoc(ref, {kind:'event-progress', eventId:event.id, eventVersion:eventVersion(event),
-        status, workflowType, authorId:uid, updatedAt:Date.now()});
+        status, workflowType, submissionStep:form.elements.submissionStep.value, authorId:uid, updatedAt:Date.now()});
       else await labSdk.deleteDoc(ref);
       feedback.textContent = status ? 'Status saved.' : 'Status cleared.';
     } catch (error) {
@@ -2061,7 +2092,7 @@ function openLabForm(section, record, initialStage = '') {
     const value = record?.[select.name] || initialStage;
     if (isEvent) populateEventTypes(select,value);
     else {
-      configureWorkStages(select,value,record?.workflowType || (value ? '' : 'Academic activity'),'',true);
+      configureWorkStages(select,value,record?.workflowType || (value ? '' : 'Academic activity'),'',true,true,record?.submissionStep);
     }
   }
   if (fields.date) {
@@ -2141,6 +2172,7 @@ function openLabForm(section, record, initialStage = '') {
     }
     if (select) data[select.name] = select.value;
     if (fields.workflowType) data.workflowType=fields.workflowType.value;
+    if (fields.submissionStep) data.submissionStep=fields.submissionStep.value;
     submit.disabled = true;
     status.textContent = navigator.onLine ? 'Saving…' : 'Waiting to sync when you reconnect.';
     try {
@@ -3730,26 +3762,24 @@ function sharedSubmissionLink(event) {
     publisherPortalLink(event.cfpUrl,'Open submission link') ||
     publisherPortalLink(event.website,'Open event website');
 }
-function editorialStatusMarkup(record, detailed = false) {
+function editorialStatusMarkup(record) {
   const tracking=record.editorialTracking;
   const statuses=editorialParts.flatMap(([key,label])=>{
     const entry=tracking?.[key];
     if(!editorialStatuses.includes(entry?.status))return [];
     return submissionStageBadge(label+' · '+entry.status)
-      +(detailed&&recordedTime(entry.checkedAt)?' <small class="muted">Recorded '+esc(recordedDate(entry.checkedAt))+'</small>':'');
+      +(recordedTime(entry.checkedAt)?' <small class="muted">Recorded '+esc(recordedDate(entry.checkedAt))+'</small>':'');
   });
-  if(!detailed)return statuses.length?'<div class="editorial-statuses" aria-label="Recorded publisher decisions" role="group">'+statuses.join('')+'</div>':'';
   const portal=publisherPortalLink(tracking?.portal);
   return '<section class="paper-plan"><h3>Publisher status</h3>'+portal+
     (portal?'<p class="muted">Sign in on the publisher site to see the current decision.</p>':'<p class="muted">No official submission portal link has been added.</p>')+
-    '<h4>Recorded in TROG Desk</h4>'+
-    (statuses.length?'<ul class="editorial-decisions"><li>'+statuses.join('</li><li>')+'</li></ul>':'<p class="muted">No decisions recorded.</p>')+'</section>';
+    (statuses.length?'<details><summary>Earlier recorded decisions</summary><ul class="editorial-decisions"><li>'+statuses.join('</li><li>')+'</li></ul></details>':'')+'</section>';
 }
 function manuscriptRows(records, showAuthor = false, showStageBadge = false) {
   return records.length ? '<div class="pipeline">' + [...records].sort((a,b)=>(b.updatedAt || 0)-(a.updatedAt || 0)).map(record =>
     '<div class="pipeline-row"><div>' + (showAuthor || record.coauthorIds?.length ? '<p class="muted research-attribution">By ' + esc(manuscriptAuthors(record)) + '</p>' : '') +
     '<button type="button" class="research-title-button" title="View details" data-manuscript-view="' + esc(record.id) + '">' + esc(record.title) + '</button><p class="muted">' + esc(record.eventTitle || 'Standalone manuscript') +
-    (showStageBadge?'</p>'+submissionStageBadge(manuscriptMilestoneLabel(record)):' · '+esc(manuscriptMilestoneLabel(record))+'</p>')+editorialStatusMarkup(record)+(showStageBadge?publisherPortalLink(record.editorialTracking?.portal):'')+(record.paperPlan?'<p class="muted paper-plan-summary">'+esc((record.paperPlan.nextAction?'Next: '+record.paperPlan.nextAction+' · ':'')+sharedMemberName(record.paperPlan.responsibleId)+' · '+record.paperPlan.tasks.filter(task=>task.done).length+'/'+record.paperPlan.tasks.length+' tasks')+'</p>':'')+'</div>' + (canManageLabRecord(record) ? '<div class="actions"><button type="button" class="secondary record-action-icon" aria-label="Edit" title="Edit" data-manuscript-edit="' + esc(record.id) +
+    (showStageBadge?'</p>'+submissionStageBadge(manuscriptMilestoneLabel(record)):' · '+esc(manuscriptMilestoneLabel(record))+'</p>')+(showStageBadge?publisherPortalLink(record.editorialTracking?.portal):'')+(record.paperPlan?'<p class="muted paper-plan-summary">'+esc((record.paperPlan.nextAction?'Next: '+record.paperPlan.nextAction+' · ':'')+sharedMemberName(record.paperPlan.responsibleId)+' · '+record.paperPlan.tasks.filter(task=>task.done).length+'/'+record.paperPlan.tasks.length+' tasks')+'</p>':'')+'</div>' + (canManageLabRecord(record) ? '<div class="actions"><button type="button" class="secondary record-action-icon" aria-label="Edit" title="Edit" data-manuscript-edit="' + esc(record.id) +
     '">' + recordActionIcon('edit') + '</button><button type="button" class="secondary danger record-action-icon" aria-label="Move to Bin" title="Move to Bin" data-manuscript-bin="' + esc(record.id) + '">' + recordActionIcon('bin') + '</button></div>' : '') + '</div>').join('') + '</div>' :
     '<p class="empty">No shared manuscripts yet.</p>';
 }
@@ -3802,7 +3832,7 @@ function setupPaperPlan(form,record) {
     row.innerHTML='<input type="checkbox" aria-label="Task complete"'+(task.done?' checked':'')+'><input type="text" aria-label="Task description" maxlength="80" required><button type="button" class="secondary record-action-icon" aria-label="Remove task" data-remove-task>'+recordActionIcon('bin')+'</button>';
     row.querySelector('[type=text]').value=task.label||'';row.querySelector('button').onclick=()=>{row.remove();refreshButtons();};tasks.append(row);refreshButtons();
   }
-  const defaults=['Abstract / draft','Supervisor review','Final file','Submission receipt'];
+  const defaults=['Draft / outline','Supervisor review','Final file','Submission receipt'];
   (record?.paperPlan?.tasks||defaults.map(label=>({label}))).slice(0,5).forEach(addTask);
   while(tasks.children.length<3)addTask();
   add.onclick=()=>{if(tasks.children.length<5)addTask();};
@@ -3815,13 +3845,13 @@ function openManuscriptForm(record, readOnly = false) {
     dialog.setAttribute('aria-labelledby','manuscriptDetailsTitle');
     const fields = [['Conference, journal or opportunity',record.eventTitle || 'Standalone manuscript'],
       ['Lab authors',manuscriptAuthors(record)],['Work type',record.workflowType || 'Not specified'],
-      ['Submission stage',manuscriptMilestoneLabel(record)],['Notes',record.notes || 'No notes added'],
+      ['Submission step',record.submissionStep && record.submissionStep!=='Earlier record' ? record.submissionStep : 'Not recorded'],['Current status',manuscriptMilestoneLabel(record)],['Notes',record.notes || 'No notes added'],
       ['Added',record.createdAt ? new Date(record.createdAt).toLocaleString('en-IN') : 'Date unavailable'],
       ['Last updated',record.updatedAt ? new Date(record.updatedAt).toLocaleString('en-IN') : 'Date unavailable']];
     dialog.innerHTML = '<div class="modal"><div class="modal-head"><h2 id="manuscriptDetailsTitle">Manuscript details</h2>' +
       '<button type="button" class="icon" aria-label="Close manuscript">×</button></div><h3>' + esc(record.title) + '</h3>' +
       '<dl class="manuscript-detail-fields">' + fields.map(([label,value]) => '<dt>' + esc(label) + '</dt><dd>' + esc(value) + '</dd>').join('') +
-      '</dl>'+editorialStatusMarkup(record,true)+paperPlanDetails(record) + (canManageLabRecord(record) ? '<div class="modal-footer"><button type="button" class="primary" data-edit-manuscript>Edit manuscript</button></div>' : '') + '</div>';
+      '</dl>'+editorialStatusMarkup(record)+paperPlanDetails(record) + (canManageLabRecord(record) ? '<div class="modal-footer"><button type="button" class="primary" data-edit-manuscript>Edit manuscript</button></div>' : '') + '</div>';
     dialog.querySelector('.icon').onclick=()=>dialog.close();
     dialog.querySelector('[data-edit-manuscript]')?.addEventListener('click',()=>{
       dialog.close();
@@ -3839,27 +3869,18 @@ function openManuscriptForm(record, readOnly = false) {
     '<p class="muted">Visible to everyone in the lab under the author’s portfolio.</p>' +
     '<label>Manuscript title<input name="title" required maxlength="500"></label>' +
     '<label>Conference, journal or opportunity<input name="eventTitle" maxlength="500"></label>' +
-    '<label>Submission stage<select name="stage" aria-label="Submission stage"></select></label>' +
+    '<label>Current status<select name="stage" aria-label="Current status"></select></label>' +
     '<label>Official submission portal URL<input name="editorialPortal" type="url" maxlength="2048" placeholder="https://"></label>'+
     '<p class="muted">Use the journal or conference’s portal sign-in page. The link is visible to lab members.</p>'+
-    '<details class="paper-plan" data-editorial-tracking><summary>Record publisher decisions (optional)</summary>'+
-    editorialParts.map(([key,label])=>'<label>'+label+' status<select name="'+key+'Status" aria-label="'+label+' status"></select></label>').join('')+'</details>'+
     '<label>Lab co-authors<select name="coauthorIds" multiple size="3"></select></label>'+
     '<details class="paper-plan" data-paper-plan><summary>Next action & checklist (optional)</summary><label class="check-label"><input type="checkbox" name="useChecklist">Use a paper checklist</label><fieldset><legend>Paper preparation</legend><label>Next action<input name="nextAction" maxlength="200"></label><label>Responsible lab author<select name="responsibleId"></select></label><div data-plan-tasks></div><button type="button" class="secondary" data-add-plan-task>Add task</button><p class="muted">Keep 3–5 short tasks. The responsible person must be a lab author.</p></fieldset></details>'+
     '<label>Notes<textarea name="notes" rows="4"></textarea></label><p role="status"></p>' +
     '<div class="modal-footer">' + (readOnly ? '' : '<button class="primary" type="submit">Save manuscript</button>') + '</div></form>';
   const form = dialog.querySelector('form');
   for (const key of ['title','eventTitle','notes']) form.elements[key].value = record?.[key] || '';
-  configureWorkStages(form.elements.stage,record?.stage || '',record?.workflowType,'',false,false);
+  configureWorkStages(form.elements.stage,record?.stage || '',record?.workflowType,'',false,false,record?.submissionStep);
   const tracking=record?.editorialTracking;
-  const editorialSection=form.querySelector('[data-editorial-tracking]');
-  editorialSection.open=editorialParts.some(([key])=>Boolean(tracking?.[key]?.status));
   form.elements.editorialPortal.value=tracking?.portal || '';
-  for(const [key] of editorialParts){
-    const select=form.elements[key+'Status'];
-    select.replaceChildren(new Option('Not recorded',''),...editorialStatuses.map(value=>new Option(value,value)));
-    if(editorialStatuses.includes(tracking?.[key]?.status))select.value=tracking[key].status;
-  }
   const readPlan=setupPaperPlan(form,record);
   form.elements.stage.required=true;
   if (readOnly) form.querySelectorAll('input,textarea,select').forEach(field=>field.disabled=true);
@@ -3869,7 +3890,7 @@ function openManuscriptForm(record, readOnly = false) {
     event.preventDefault();
     if (readOnly || !form.reportValidity()) return;
     const submit=form.querySelector('[type=submit]'), status=form.querySelector('[role=status]');
-    const data={title:form.elements.title.value.trim(),eventTitle:form.elements.eventTitle.value.trim(),stage:form.elements.stage.value,workflowType:form.elements.workflowType.value,notes:form.elements.notes.value.trim(),updatedAt:Date.now()};
+    const data={title:form.elements.title.value.trim(),eventTitle:form.elements.eventTitle.value.trim(),stage:form.elements.stage.value,workflowType:form.elements.workflowType.value,submissionStep:form.elements.submissionStep.value,notes:form.elements.notes.value.trim(),updatedAt:Date.now()};
     const portalInput=form.elements.editorialPortal.value.trim();
     const portal=webLink(portalInput);
     if(portalInput&&!portal){
@@ -3877,12 +3898,9 @@ function openManuscriptForm(record, readOnly = false) {
       form.elements.editorialPortal.focus();
       return;
     }
-    const editorial={};
+    const editorial={...tracking};
     if(portal)editorial.portal=portal;
-    for(const [key] of editorialParts){
-      const value=form.elements[key+'Status'].value;
-      if(value)editorial[key]=tracking?.[key]?.status===value?tracking[key]:{status:value,checkedAt:data.updatedAt};
-    }
+    else delete editorial.portal;
     if(tracking||Object.keys(editorial).length)data.editorialTracking=Object.keys(editorial).length?editorial:null;
     data.coauthorIds=[...form.elements.coauthorIds.selectedOptions].map(option=>option.value);
     data.paperPlan=readPlan();
@@ -3914,6 +3932,7 @@ const submissionMetrics=[
   {key:'outcomes',label:'Outcomes',icon:'completed',tone:'outcome'},
 ];
 function submissionGroup(stage) {
+  if(/\bAbstract Accepted\b/i.test(stage))return 'preparing';
   if(/accepted|rejected|withdrawn|published|completed|presented|award|delivered/i.test(stage))return 'outcomes';
   if(/submitted|under review|revision|applied/i.test(stage))return 'review';
   return 'preparing';
