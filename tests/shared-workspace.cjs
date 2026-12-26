@@ -489,7 +489,7 @@ module.exports = async function checkSharedWorkspace(browser,origin) {
     await owner.keyboard.press('Enter');
     const details = owner.getByRole('dialog',{name:'Manuscript details',exact:true});
     await details.getByRole('heading',{name:'Shared research manuscript',exact:true}).waitFor();
-    assert.equal(await details.locator('input,select,textarea').count(),0);
+    assert.equal(await details.locator('input,select:not([aria-label="Citation format"]),textarea').count(),0);
     await details.getByRole('button',{name:'Edit manuscript',exact:true}).click();
     await owner.getByRole('dialog',{name:'Edit manuscript',exact:true}).getByLabel('Manuscript title',{exact:true}).waitFor();
     await owner.getByRole('dialog',{name:'Edit manuscript',exact:true}).getByRole('button',{name:'Close manuscript',exact:true}).click();
@@ -1111,6 +1111,7 @@ module.exports = async function checkSharedWorkspace(browser,origin) {
     }
     await require('./workflow-upgrades.cjs')(owner,member,records);
     await require('./academic-search.cjs')(owner,member,records);
+    await require('./lab-citations.cjs')(owner,member,records);
     await member.evaluate(async()=>{const {getAuth}=await import('https://www.gstatic.com/firebasejs/10.13.2/firebase-auth.js');sessionStorage.setItem('test-google-session',JSON.stringify(getAuth().currentUser));sessionStorage.setItem('test-offline-session','true');});
     await member.addInitScript(()=>Object.defineProperty(Navigator.prototype,'onLine',{configurable:true,get:()=>!sessionStorage.getItem('test-offline-session')}));
     await member.reload();await member.locator('#addLabEvent').waitFor();

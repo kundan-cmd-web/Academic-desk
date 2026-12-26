@@ -1,5 +1,6 @@
 import {createJournalDirectory} from './journal-directory.js?v=26.12.24-1';
-import {createAcademicSearch} from './academic-search.js?v=26.12.26-1';
+import {createAcademicSearch} from './academic-search.js?v=26.12.26-2';
+import {createCitationDownload} from './research-citations.js?v=26.12.26-2';
 import {exportCsv} from './csv-export.js?v=26.12.24-1';
 import { all, put, remove, saveMergedEvent, isBinned, changePersonalBin, applyPersonalBackup, erasePersonalRecords, validDate } from './db.js?v=26.12.02-7';
 import { eventSourceUrl, requestGeminiEventDraft, requestGeminiLinkDraft, verifiedScanAdmin } from './image-event-scan.js?v=26.12.24-1';
@@ -602,7 +603,7 @@ async function saveEvent() {
   $('#eventDialog').close();
   render();
 }
-function detail(event){let d=(event.deadlines||[]).sort((a,b)=>a.date.localeCompare(b.date));$('#detailContent').innerHTML=`<div class="modal-head"><div><h2>${esc(event.title)}</h2><p class="muted">${esc(event.type)}${event.demo?' · DEMO RECORD':''}</p></div><button type="button" class="icon" aria-label="Close event details" data-close="detailDialog">×</button></div><div class="detail-grid">${[['Added',recordedDate(event.createdAt)],['Organizer',event.organizer],['Journal / conference',event.publication],['Location',[event.city,event.country,attendanceLabel(event.mode)].filter(Boolean).join(', ')],['Scope',event.scope],['Dates',event.startDate?fmt(event.startDate)+(event.endDate?' – '+fmt(event.endDate):''):'Not set'],['Indexing',event.indexing],['Tags',event.tags],['Fee',event.fee]].map(([k,v])=>`<div><b>${k}</b>${esc(v||'Not set')}</div>`).join('')}</div><h3>Important dates</h3>${deadlineItems(d.map(x=>({...x,event})).filter(Boolean))}<p style="margin-top:14px">${esc(event.notes||'No notes')}</p><div class="modal-footer"><button class="secondary detail-edit" data-id="${esc(event.id)}">Edit event</button><button class="secondary mark-complete" data-id="${esc(event.id)}">Mark all deadlines complete</button><button class="secondary danger delete" data-id="${esc(event.id)}">Move to Bin</button>${webLink(event.website)?`<a class="primary" href="${esc(webLink(event.website))}" target="_blank" rel="noopener">Official website</a>`:''}</div>`;$('#detailDialog').showModal()}
+function detail(event){let d=(event.deadlines||[]).sort((a,b)=>a.date.localeCompare(b.date));$('#detailContent').innerHTML=`<div class="modal-head"><div><h2>${esc(event.title)}</h2><p class="muted">${esc(event.type)}${event.demo?' · DEMO RECORD':''}</p></div><button type="button" class="icon" aria-label="Close event details" data-close="detailDialog">×</button></div><div class="detail-grid">${[['Added',recordedDate(event.createdAt)],['Organizer',event.organizer],['Journal / conference',event.publication],['Location',[event.city,event.country,attendanceLabel(event.mode)].filter(Boolean).join(', ')],['Scope',event.scope],['Dates',event.startDate?fmt(event.startDate)+(event.endDate?' – '+fmt(event.endDate):''):'Not set'],['Indexing',event.indexing],['Tags',event.tags],['Fee',event.fee]].map(([k,v])=>`<div><b>${k}</b>${esc(v||'Not set')}</div>`).join('')}</div><h3>Important dates</h3>${deadlineItems(d.map(x=>({...x,event})).filter(Boolean))}<p style="margin-top:14px">${esc(event.notes||'No notes')}</p><div class="modal-footer"><button class="secondary detail-edit" data-id="${esc(event.id)}">Edit event</button><button class="secondary mark-complete" data-id="${esc(event.id)}">Mark all deadlines complete</button><button class="secondary danger delete" data-id="${esc(event.id)}">Move to Bin</button>${webLink(event.website)?`<a class="primary" href="${esc(webLink(event.website))}" target="_blank" rel="noopener">Official website</a>`:''}</div>`;$('#detailContent .modal-footer').before(createCitationDownload(labCitationRecord(event,'event')));$('#detailDialog').showModal()}
 const personalBin = {events:[], submissions:[]};
 async function snapshot() {
   const [eventRecords, submissionRecords] = await Promise.all([all('events'), all('submissions')]);
@@ -1378,6 +1379,31 @@ function manuscriptMemberIds(record) {
 function manuscriptAuthors(record) {
   return manuscriptMemberIds(record).map(sharedMemberName).join(', ');
 }
+function labCitationRecord(record,kind) {
+  const isEvent=kind==='event',isManuscript=kind==='manuscript';
+  const publicationDate=record.publicationMonth||record.publicationDate||String(record.publicationYear||record.year||'');
+  const eventDate=record.startDate||(!record.sourcePersonalId?record.date:'')||'';
+  const date=publicationDate||(isEvent?eventDate:'');
+  const year=/^\d{4}(?:-|$)/.test(String(date))?String(date).slice(0,4):'';
+  let doi=String(record.doi||record.DOI||'').replace(/^https?:\/\/(?:dx\.)?doi\.org\//i,'').trim();
+  let source=webLink(record.website||record.url||(isEvent?record.cfpUrl:''));
+  if(!doi&&source&&/^https:\/\/(?:dx\.)?doi\.org\//i.test(source))doi=new URL(source).pathname.slice(1);
+  if(doi&&!source)source='https://doi.org/'+doi;
+  const authors=isManuscript?manuscriptMemberIds(record).map(uid=>({
+    name:labState.members.find(member=>member.id===uid)?.displayName||(uid===record.authorId?record.authorName:''),
+  })).filter(author=>author.name):[];
+  const published=/\bPublished\b/i.test(record.stage||'');
+  const type=({'Journal Paper':'journal-article','Conference Paper':'proceedings-article','Book Chapter':'book-chapter'})[record.workflowType];
+  return {
+    title:record.title,year,citationAuthors:authors,authors:authors.map(author=>author.name).join(', '),
+    venue:isEvent?'':record.eventTitle||record.publication||'',publisher:record.publisher||'',
+    volume:record.volume||'',issue:record.issue||'',pages:record.pages||record.page||'',
+    organization:isEvent?record.organizer||'':'',doi,source,
+    citationType:isEvent?'event':isManuscript&&!published?'unpublished':type||'misc',
+    citationNote:isEvent?[record.type||'Event',eventDate,record.endDate&&record.endDate!==eventDate?'to '+record.endDate:''].filter(Boolean).join(' · '):
+      published?'':submissionLabel(record.stage,record),
+  };
+}
 
 function sharedResearchItems(memberId) {
   const updates = labState.updates.map(record => ({...record,researchSource:'update'}));
@@ -1448,6 +1474,7 @@ function showActivityDetails(record) {
     '</h2><button type="button" class="icon" aria-label="Close activity details">×</button></div>' +
     labAuthorBadge(record.authorId,record.authorName) + '<p class="muted">' + esc(submissionLabel(record.stage,record)) + '</p>' +
     '<p style="white-space:pre-wrap;overflow-wrap:anywhere">' + esc(record.description || record.note || 'No further details provided.') + '</p></div>';
+  dialog.querySelector('.modal').append(createCitationDownload(labCitationRecord(record,'activity')));
   dialog.querySelector('button').onclick = () => dialog.close();
   dialog.addEventListener('close',()=>dialog.remove(),{once:true});
   document.body.append(dialog);dialog.showModal();
@@ -2553,6 +2580,7 @@ function showSharedDetails(event, {showAuthor = true} = {}) {
       </select></label><button class="primary" type="submit">Save my status</button></form>
       <p class="muted">Each member tracks their own status. Multiple members can target the same event.</p><p role="status"></p></section>` : ''}`;
   if (trackProgress) bindSharedProgress(event);
+  if (isLabEvent) $('#detailContent').append(createCitationDownload(labCitationRecord(event,'event')));
   $('#detailContent').querySelectorAll('[data-edit-shared-deadline]').forEach(button => button.onclick = () => {
     const row = mergeDeadlineRows(event.deadlines || [])[Number(button.dataset.editSharedDeadline)];
     $('#detailDialog').close();openSharedDeadlineForm(event,row);
@@ -3612,7 +3640,7 @@ function privacyPage() {
     <h3>Shared lab</h3><p>Google sign-in identifies rostered members. Firebase stores your display name, account ID, and the activities you share. Lab members can read shared records. Previously viewed lab data can stay cached on this device after sign-out. Clear this site's browser storage to remove cached lab data. Export your personal records first.</p>
     <p>Use your profile to change your display name. Signed-in members with linked accounts can delete their lab profile and app sign-in below. The administrator can help with older guest profiles. The workspace owner must transfer ownership first. Move shared records to the Bin and permanently delete them there if you want them removed.</p>
     <h3>Optional services</h3><p>Google Drive sync sends your personal records, including notes and Bin entries, to the connected account’s private app-data folder. Basic image recognition runs on this device and downloads recognition software. Lab members’ AI imports send the chosen image or public link to Google Gemini. Your Gemini key is saved for your lab sign-in on this browser. Use a trusted browser profile. Use the Calendar key control to remove it.</p>
-    <p>Desktop Research search sends the topic, title, author or DOI you enter to Crossref. Saved work searches run on this device. Search results are kept in memory while you use the app.</p>
+    <p>Desktop Research search sends the topic, title, author or DOI you enter to Crossref. Finding an open-access copy sends that paper’s DOI to OpenAlex. Reading a copy loads its publisher or repository inside the panel. Saved work searches run on this device. Search results are kept in memory while you use the app.</p>
     <p>Your browser contacts GitHub Pages for app files and Google services for lab sign-in and synchronization. Browser notifications require your permission and an open app. Your profile photo stays on this device.</p>
     <h3>Manage personal records</h3><p>Download your JSON backup before erasing personal data. Erasing clears this device’s personal database, including its Bin, and disconnects automatic Drive sync. Shared lab records and existing cloud backups are separate.</p>
     <div class="actions"><button class="secondary" id="privacyExport">Download personal backup</button><button class="secondary" id="privacyRestore">Restore personal backup</button><button class="secondary danger" id="erasePersonal">Erase personal data on this device</button></div><p role="status" id="privacyStatus"></p></section>`;
@@ -3866,6 +3894,7 @@ function openManuscriptForm(record, readOnly = false) {
       '<button type="button" class="icon" aria-label="Close manuscript">×</button></div><h3>' + esc(record.title) + '</h3>' +
       '<dl class="manuscript-detail-fields">' + fields.map(([label,value]) => '<dt>' + esc(label) + '</dt><dd>' + esc(value) + '</dd>').join('') +
       '</dl>'+editorialStatusMarkup(record)+paperPlanDetails(record) + (canManageLabRecord(record) ? '<div class="modal-footer"><button type="button" class="primary" data-edit-manuscript>Edit manuscript</button></div>' : '') + '</div>';
+    dialog.querySelector('.manuscript-detail-fields').after(createCitationDownload(labCitationRecord(record,'manuscript')));
     dialog.querySelector('.icon').onclick=()=>dialog.close();
     dialog.querySelector('[data-edit-manuscript]')?.addEventListener('click',()=>{
       dialog.close();
@@ -4261,15 +4290,17 @@ const academicSearch=createAcademicSearch({
   getMemberId:()=>currentMemberId(),
   getSavedWork:()=>[
     ...[...events.filter(event=>!labState.events.some(shared=>shared.sourcePersonalId===event.id&&shared.authorId===currentMemberId())),...labState.events].map(record=>({
+      ...labCitationRecord(record,'event'),
       title:record.title,authors:record.authorId?sharedMemberName(record.authorId):'Personal event',
       type:record.type||'Event',venue:record.publication||record.organizer||'',
       abstract:[record.description,record.notes,...(record.deadlines||[]).map(date=>date.type+' · '+date.date)].filter(Boolean).join('\n'),
-      source:webLink(record.website),saved:true,
+      saved:true,
     })),
     ...labState.manuscripts.map(record=>({
+      ...labCitationRecord(record,'manuscript'),
       title:record.title,authors:manuscriptAuthors(record),type:'Manuscript',venue:record.eventTitle||'',
       abstract:[manuscriptMilestoneLabel(record),record.notes].filter(Boolean).join('\n'),
-      source:webLink(record.editorialTracking?.portal),saved:true,
+      saved:true,
     })),
   ],
 });

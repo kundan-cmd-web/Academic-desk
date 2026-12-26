@@ -616,6 +616,7 @@ body.dark { --trog-navy:#a7bfe4; --trog-green:#a2c098; --trog-terracotta:#e6a18b
   box-shadow:-6px 0 20px #0f172a12;overscroll-behavior:contain;
 }
 .academic-search-head{display:flex;justify-content:space-between;align-items:flex-start;gap:12px;margin-bottom:18px}
+.academic-search-head{position:sticky;top:-18px;z-index:2;background:var(--panel);padding-block:10px}
 .academic-search-head h2{font-size:1.125rem;margin:0}
 .academic-search-head .icon{flex:none}
 .academic-search-form label{display:grid;gap:5px;font-size:.8125rem;font-weight:600}
@@ -635,6 +636,18 @@ body.dark { --trog-navy:#a7bfe4; --trog-green:#a2c098; --trog-terracotta:#e6a18b
 .academic-source{overflow-wrap:anywhere;font-size:.8125rem}
 .academic-article-actions{display:flex;flex-wrap:wrap;gap:8px;margin-block:14px}
 .academic-search-panel [data-research-more]{margin-top:14px;width:100%}
+.academic-reader h3{font-size:.9375rem;line-height:1.5;overflow-wrap:anywhere}
+.academic-reader-controls{display:flex;flex-wrap:wrap;align-items:flex-end;gap:8px;margin-top:12px}
+.academic-reader-controls label{display:grid;flex:1 1 210px;min-width:0;gap:5px;font-weight:600;font-size:.8125rem}
+.academic-reader-controls select{min-width:0;max-width:100%}
+.academic-document-frame{display:block;width:100%;height:65dvh;min-height:360px;background:#fff;border:1px solid var(--line);border-radius:8px}
+.academic-reader-help{font-size:.8125rem;margin-block:12px;color:var(--muted)}
+.academic-reader-help summary{cursor:pointer;font-weight:600}
+.academic-search-panel.academic-reader-wide{width:min(850px,calc(100vw - 280px));box-shadow:-12px 0 28px #0f172a28}
+.research-citation-download{display:flex;align-items:flex-end;flex-wrap:wrap;gap:8px;margin-block:14px;min-width:0}
+.research-citation-download label{display:grid;gap:5px;flex:0 1 150px;min-width:0;font-size:.8125rem;font-weight:600}
+.research-citation-download select{min-width:0;max-width:100%}
+.research-citation-feedback{flex-basis:100%}
 .research-search-open .app-shell>main{margin-right:clamp(350px,30vw,440px)}
 .research-search-open .topbar{flex-wrap:wrap}
 .research-search-open .top-actions{flex-wrap:wrap}
