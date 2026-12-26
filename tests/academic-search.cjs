@@ -53,11 +53,11 @@ module.exports=async function academicSearchChecks(owner,member,records){
   for(const page of [owner,member]){
     await page.setViewportSize({width:1440,height:900});
     await page.locator('#nav a[href="#lab"]').click();
-    await page.getByRole('button',{name:'Research search',exact:true}).waitFor();
+    await page.getByRole('button',{name:'Search Article',exact:true}).waitFor();
   }
   const hash=await owner.evaluate(()=>location.hash),tabs=owner.context().pages().length;
-  await owner.getByRole('button',{name:'Research search',exact:true}).click();
-  const panel=owner.getByRole('complementary',{name:'Research search',exact:true});
+  await owner.getByRole('button',{name:'Search Article',exact:true}).click();
+  const panel=owner.getByRole('complementary',{name:'Search Article',exact:true});
   await panel.getByLabel('Research topic, title, author or DOI').fill('urban resilience');
   await panel.getByRole('button',{name:'Search',exact:true}).click();
   await panel.getByRole('status').getByText('10 results for “urban resilience” · Crossref.',{exact:true}).waitFor();
@@ -149,12 +149,12 @@ module.exports=async function academicSearchChecks(owner,member,records){
   await owner.context().setOffline(false);
   for(const width of [1024,390]){
     await owner.setViewportSize({width,height:900});
-    await owner.getByRole('button',{name:'Research search',exact:true}).waitFor({state:'hidden'});
+    await owner.getByRole('button',{name:'Search Article',exact:true}).waitFor({state:'hidden'});
     await panel.waitFor({state:'hidden'});
   }
   await owner.setViewportSize({width:1440,height:900});
-  await owner.getByRole('button',{name:'Research search',exact:true}).click();
-  await panel.getByRole('button',{name:'Close research search',exact:true}).click();
+  await owner.getByRole('button',{name:'Search Article',exact:true}).click();
+  await panel.getByRole('button',{name:'Close Search Article',exact:true}).click();
   assert.equal(await owner.locator('#academicSearchToggle').getAttribute('aria-expanded'),'false');
   console.log('PASS desktop academic search, inline abstracts, pagination, cache, offline saved work, errors, theme fit and mobile exclusion');
 };

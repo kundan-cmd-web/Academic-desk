@@ -1059,3 +1059,5 @@ body.dark .lab-metrics [data-lab-filter=completed] .metric-icon{background:#3341
   .member-work-columns .section-head{min-height:62px}
   .member-work-columns :is(.lab-item,.pipeline-row):has(>.actions){grid-template-columns:minmax(0,1fr) var(--record-actions-width,16rem)}
 }
+
+.academic-search-head h2{display:flex;align-items:center;gap:.4rem}.academic-search-head h2 svg,.academic-search-toggle svg{flex:none}

@@ -3,6 +3,7 @@ import {createCitationDownload} from './research-citations.js?v=26.12.26-3';
 
 const desktopQuery='(min-width:1100px) and (hover:hover) and (pointer:fine)';
 const pageSize=10;
+const articleSearchIcon='<svg viewBox="0 0 24 24" width="18" height="18" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true" focusable="false"><path d="M13 21H5a2 2 0 0 1-2-2V5a2 2 0 0 1 2-2h9l4 4v3M13 3v5h5M7 8h3M7 12h3M7 16h2"/><circle cx="16" cy="16" r="4"/><path d="m19 19 3 3"/></svg>';
 const researchTypes={'journal-article':'Journal article','proceedings-article':'Conference paper','book-chapter':'Book chapter','posted-content':'Preprint'};
 const escape=value=>String(value??'').replace(/[&<>"']/g,char=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[char]));
 
@@ -30,12 +31,12 @@ export function createAcademicSearch({hasAccess,getMemberId,getSavedWork}) {
   const button=document.createElement('button');
   button.id='academicSearchToggle';button.type='button';button.className='secondary academic-search-toggle';
   button.setAttribute('aria-controls','academicSearchPanel');button.setAttribute('aria-expanded','false');
-  button.innerHTML='<svg viewBox="0 0 24 24" width="18" height="18" fill="none" stroke="currentColor" stroke-width="2" aria-hidden="true"><circle cx="10" cy="10" r="6"/><path d="m15 15 5 5M8 7h4M8 10h4M8 13h2"/></svg><span>Research search</span>';
+  button.innerHTML=articleSearchIcon+'<span>Search Article</span>';
   document.querySelector('.top-actions').append(button);
   const panel=document.createElement('aside');
   panel.id='academicSearchPanel';panel.className='academic-search-panel';panel.hidden=true;
   panel.setAttribute('aria-labelledby','academicSearchTitle');
-  panel.innerHTML='<div class="academic-search-head"><div><h2 id="academicSearchTitle">Research search</h2><p class="muted">Find and read alongside your workspace.</p></div><button type="button" class="icon" data-research-close aria-label="Close research search">×</button></div>'+
+  panel.innerHTML='<div class="academic-search-head"><div><h2 id="academicSearchTitle">'+articleSearchIcon+' Search Article</h2><p class="muted">Find and read alongside your workspace.</p></div><button type="button" class="icon" data-research-close aria-label="Close Search Article">×</button></div>'+
     '<form class="academic-search-form"><label for="researchQuery">Research topic, title, author or DOI</label><div class="academic-search-input"><input id="researchQuery" type="search" minlength="2" maxlength="300" required placeholder="e.g. urban flood resilience"><button type="submit" class="primary">Search</button></div>'+
     '<div class="academic-search-filters"><label>Search in<select name="source"><option value="papers">Research papers</option><option value="saved">Saved work</option></select></label>'+
     '<label data-paper-filter>Sort by<select name="sort"><option value="relevance">Relevance</option><option value="published">Newest first</option></select></label></div>'+
