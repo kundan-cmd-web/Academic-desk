@@ -15,7 +15,12 @@ export function buildResearchCitation(record,format='bib') {
   let text='';
   if(format==='bib'){
     const first=contributors[0];
-    const key=clean(first?.family||first?.name||'trog').normalize('NFKD').replace(/[^a-zA-Z0-9]/g,'').slice(0,30)+(year||'undated');
+    // Author + year alone collides for multiple papers by the same lab member.
+    // Keep a stable suffix, including for titles without Latin characters.
+    const identity=clean(record.doi).toLowerCase()||[title,clean(record.venue)].join('|').normalize('NFKC');
+    let fingerprint=2166136261;
+    for(const char of identity)fingerprint=Math.imul(fingerprint^char.codePointAt(0),16777619)>>>0;
+    const key=(clean(first?.family||first?.name||'trog').normalize('NFKD').replace(/[^a-zA-Z0-9]/g,'').slice(0,30)||'trog')+(year||'undated')+'_'+fingerprint.toString(36);
     const venueKey=bibType==='article'?'journal':bibType==='incollection'||bibType==='inproceedings'?'booktitle':'howpublished';
     const fields=[
       ['title',title],

@@ -1,5 +1,5 @@
 import {findOpenAccessCopies} from './open-access-reader.js?v=26.12.26-2';
-import {createCitationDownload} from './research-citations.js?v=26.12.26-2';
+import {createCitationDownload} from './research-citations.js?v=26.12.26-3';
 
 const desktopQuery='(min-width:1100px) and (hover:hover) and (pointer:fine)';
 const pageSize=10;

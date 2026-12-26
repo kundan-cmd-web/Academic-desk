@@ -1,6 +1,6 @@
 import {createJournalDirectory} from './journal-directory.js?v=26.12.24-1';
-import {createAcademicSearch} from './academic-search.js?v=26.12.26-2';
-import {createCitationDownload} from './research-citations.js?v=26.12.26-2';
+import {createAcademicSearch} from './academic-search.js?v=26.12.26-3';
+import {createCitationDownload} from './research-citations.js?v=26.12.26-3';
 import {exportCsv} from './csv-export.js?v=26.12.24-1';
 import { all, put, remove, saveMergedEvent, isBinned, changePersonalBin, applyPersonalBackup, erasePersonalRecords, validDate } from './db.js?v=26.12.02-7';
 import { eventSourceUrl, requestGeminiEventDraft, requestGeminiLinkDraft, verifiedScanAdmin } from './image-event-scan.js?v=26.12.24-1';
