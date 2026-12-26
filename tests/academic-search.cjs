@@ -57,7 +57,7 @@ module.exports=async function academicSearchChecks(owner,member,records){
   }
   const hash=await owner.evaluate(()=>location.hash),tabs=owner.context().pages().length;
   await owner.getByRole('button',{name:'Search Article',exact:true}).click();
-  const panel=owner.getByRole('complementary',{name:'Search Article',exact:true});
+  const panel=owner.locator('#academicSearchPanel');
   await panel.getByLabel('Research topic, title, author or DOI').fill('urban resilience');
   await panel.getByRole('button',{name:'Search',exact:true}).click();
   await panel.getByRole('status').getByText('10 results for “urban resilience” · Crossref.',{exact:true}).waitFor();
@@ -147,14 +147,45 @@ module.exports=async function academicSearchChecks(owner,member,records){
   await panel.getByRole('button',{name:'Search',exact:true}).click();
   await panel.getByRole('status').getByText(/You are offline/).waitFor();
   await owner.context().setOffline(false);
-  for(const width of [1024,390]){
-    await owner.setViewportSize({width,height:900});
-    await owner.getByRole('button',{name:'Search Article',exact:true}).waitFor({state:'hidden'});
+  await owner.waitForFunction(()=>navigator.onLine);
+  await owner.keyboard.press('Escape');
+  await panel.waitFor({state:'hidden'});
+  for(const width of [320,390,768,1024])for(const dark of [false,true]){
+    await owner.setViewportSize({width,height:844});
+    await owner.evaluate(dark=>document.body.classList.toggle('dark',dark),dark);
+    const trigger=owner.getByRole('button',{name:'Search Article',exact:true});
+    await trigger.click();
+    await owner.getByRole('dialog',{name:'Search Article',exact:true}).waitFor();
+    assert.equal(await owner.locator('.app-shell').evaluate(element=>element.inert),true);
+    assert.equal(await panel.evaluate(element=>element.scrollWidth<=element.clientWidth),true);
+    assert.equal(await panel.evaluate(element=>element.getBoundingClientRect().width<=innerWidth),true);
+    assert.equal(await panel.getByLabel('Research topic, title, author or DOI').evaluate(element=>parseFloat(getComputedStyle(element).fontSize)>=16),true);
+    await panel.getByLabel('Research topic, title, author or DOI').fill('urban resilience');
+    await panel.getByRole('button',{name:'Search',exact:true}).click();
+    await panel.getByRole('button',{name:'Urban flood resilience 0',exact:true}).click();
+    await panel.getByRole('button',{name:'Find open-access copy',exact:true}).click();
+    await panel.locator('.academic-document-frame').waitFor();
+    assert.equal(await panel.getByRole('button',{name:'Widen reader'}).isVisible(),false);
+    assert.equal(await panel.locator('.academic-document-frame').evaluate(element=>element.getBoundingClientRect().right<=innerWidth),true);
+    for(const format of ['bib','ris']){
+      await panel.getByLabel('Citation format').selectOption(format);
+      const download=owner.waitForEvent('download');
+      await panel.getByRole('button',{name:'Download citation',exact:true}).click();
+      assert.ok((await download).suggestedFilename().endsWith('.'+format));
+    }
+    await panel.getByLabel('Available copy').selectOption('1');
+    await panel.frameLocator('.academic-document-frame').getByRole('heading',{name:'Open-access article in the panel'}).waitFor();
+    await panel.getByRole('button',{name:'Close Search Article',exact:true}).press('Shift+Tab');
+    assert.equal(await panel.evaluate(element=>element.contains(document.activeElement)),true,'Mobile keyboard focus stays inside search');
+    await owner.keyboard.press('Escape');
     await panel.waitFor({state:'hidden'});
+    assert.equal(await owner.locator('.app-shell').evaluate(element=>element.inert),false);
+    assert.equal(await panel.locator('iframe').count(),0,'Closing mobile search releases its reader');
+    assert.equal(await trigger.evaluate(element=>element===document.activeElement),true);
   }
   await owner.setViewportSize({width:1440,height:900});
   await owner.getByRole('button',{name:'Search Article',exact:true}).click();
   await panel.getByRole('button',{name:'Close Search Article',exact:true}).click();
   assert.equal(await owner.locator('#academicSearchToggle').getAttribute('aria-expanded'),'false');
-  console.log('PASS desktop academic search, inline abstracts, pagination, cache, offline saved work, errors, theme fit and mobile exclusion');
+  console.log('PASS desktop and mobile article search, PDF/article readers, BibTeX/RIS downloads, keyboard focus, pagination, cache, offline saved work, errors and four mobile/tablet widths in both themes');
 };

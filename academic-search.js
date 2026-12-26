@@ -28,6 +28,7 @@ function articleRecord(record) {
 
 export function createAcademicSearch({hasAccess,getMemberId,getSavedWork}) {
   const desktop=matchMedia(desktopQuery);
+  const workspace=document.querySelector('.app-shell');
   const button=document.createElement('button');
   button.id='academicSearchToggle';button.type='button';button.className='secondary academic-search-toggle';
   button.setAttribute('aria-controls','academicSearchPanel');button.setAttribute('aria-expanded','false');
@@ -51,6 +52,13 @@ export function createAcademicSearch({hasAccess,getMemberId,getSavedWork}) {
   const cache=new Map();
   const openAccessCache=new Map();
   const say=message=>{status.textContent=message;};
+  function layout() {
+    const modal=!desktop.matches&&!panel.hidden;
+    if(document.body.classList.contains('research-search-mobile-open')!==modal)document.body.classList.toggle('research-search-mobile-open',modal);
+    if(workspace)workspace.inert=modal;
+    if(modal){panel.setAttribute('role','dialog');panel.setAttribute('aria-modal','true');}
+    else{panel.removeAttribute('role');panel.removeAttribute('aria-modal');}
+  }
   function stop() {
     epoch++;controller?.abort();controller=null;
     form.querySelector('[type=submit]').disabled=false;more.disabled=false;cancel.hidden=true;results.removeAttribute('aria-busy');
@@ -63,6 +71,7 @@ export function createAcademicSearch({hasAccess,getMemberId,getSavedWork}) {
   function close(focus=true) {
     const pending=Boolean(controller);
     stop();panel.hidden=true;
+    layout();
     if(document.body.classList.contains('research-search-open'))document.body.classList.remove('research-search-open');
     button.setAttribute('aria-expanded','false');
     if(results.querySelector('.academic-reader'))showArticle(currentArticle,false);
@@ -75,12 +84,13 @@ export function createAcademicSearch({hasAccess,getMemberId,getSavedWork}) {
   }
   function availability() {
     if(owner!==getMemberId()||(!hasAccess()&&(!panel.hidden||shown.length||query.value)))reset();
-    button.hidden=!desktop.matches||!hasAccess();
+    button.hidden=!hasAccess();
     if(button.hidden&&!panel.hidden)close(false);
+    layout();
   }
   function open() {
     availability();if(button.hidden)return;
-    panel.hidden=false;document.body.classList.add('research-search-open');button.setAttribute('aria-expanded','true');query.focus();
+    panel.hidden=false;document.body.classList.add('research-search-open');button.setAttribute('aria-expanded','true');layout();query.focus();
   }
   async function copy(value,control) {
     try{await navigator.clipboard.writeText(value);say('Copied.');}
@@ -188,7 +198,7 @@ export function createAcademicSearch({hasAccess,getMemberId,getSavedWork}) {
   }
   async function search(append=false) {
     const text=query.value.trim();
-    if(!hasAccess()||!desktop.matches||text.length<2)return;
+    if(!hasAccess()||text.length<2)return;
     stop();
     const requestEpoch=epoch,member=getMemberId();
     const state=append?searchState:{query:text,source:source.value,sort:sort.value,offset:0,more:false};
@@ -244,7 +254,15 @@ export function createAcademicSearch({hasAccess,getMemberId,getSavedWork}) {
   }
   button.onclick=()=>panel.hidden?open():close();
   panel.querySelector('[data-research-close]').onclick=()=>close();
-  panel.addEventListener('keydown',event=>{if(event.key==='Escape'){event.preventDefault();event.stopPropagation();close();}});
+  panel.addEventListener('keydown',event=>{
+    if(event.key==='Escape'){event.preventDefault();event.stopPropagation();close();}
+    if(event.key==='Tab'&&!desktop.matches){
+      const controls=[...panel.querySelectorAll('button,input,select,textarea,a[href],iframe,summary,[tabindex="0"]')].filter(control=>!control.disabled&&control.getClientRects().length);
+      const first=controls[0],last=controls.at(-1);
+      if(event.shiftKey&&document.activeElement===first){event.preventDefault();last?.focus();}
+      else if(!event.shiftKey&&document.activeElement===last){event.preventDefault();first?.focus();}
+    }
+  });
   form.onsubmit=event=>{event.preventDefault();search();};
   source.onchange=()=>{
     stop();form.querySelector('[data-paper-filter]').hidden=source.value==='saved';

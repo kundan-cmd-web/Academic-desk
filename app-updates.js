@@ -9,7 +9,7 @@ export function watchAppUpdates({registration,currentRelease,hasAccess=()=>true}
     return false;
   };
   function showUpdate() {
-    if(!pending||pending===dismissed||!hasAccess()||document.hidden||document.querySelector('.app-update-dialog,dialog[open]'))return;
+    if(!pending||pending===dismissed||!hasAccess()||document.hidden||document.querySelector('.app-update-dialog,dialog[open],[aria-modal="true"]:not([hidden])'))return;
     const release=pending,previousFocus=document.activeElement;
     const dialog=document.createElement('dialog');dialog.className='app-update-dialog';
     dialog.setAttribute('aria-labelledby','appUpdateTitle');dialog.setAttribute('aria-describedby','appUpdateDescription');
