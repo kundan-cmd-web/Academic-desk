@@ -1,7 +1,7 @@
 const scope = self.registration.scope;
 const prefix = 'academic-desk:' + scope + ':';
-const CACHE = prefix + '26.12.26-4';
-const ASSETS = ['./index.html','./styles.css?v=26.12.26-4','./app.js?v=26.12.26-4','./db.js?v=26.12.02-7','./event-merge.js?v=26.12.16-8','./workflow-tools.js?v=26.12.16-9','./image-event-scan.js?v=26.12.24-1','./journal-directory.js?v=26.12.24-1','./journal-metrics.js?v=26.12.24-1','./csv-export.js?v=26.12.24-1','./lab-config.js','./academic-search.js?v=26.12.26-4','./open-access-reader.js?v=26.12.26-2','./research-citations.js?v=26.12.26-3','./manifest.webmanifest','./logo-192.png','./logo-512.png','./InterVariable.woff2'];
+const CACHE = prefix + '26.12.26-5';
+const ASSETS = ['./index.html','./styles.css?v=26.12.26-5','./app.js?v=26.12.26-5','./db.js?v=26.12.02-7','./event-merge.js?v=26.12.16-8','./workflow-tools.js?v=26.12.16-9','./image-event-scan.js?v=26.12.24-1','./journal-directory.js?v=26.12.24-1','./journal-metrics.js?v=26.12.24-1','./csv-export.js?v=26.12.24-1','./lab-config.js','./academic-search.js?v=26.12.26-4','./open-access-reader.js?v=26.12.26-2','./research-citations.js?v=26.12.26-3','./app-updates.js?v=26.12.26-5','./manifest.webmanifest','./logo-192.png','./logo-512.png','./InterVariable.woff2'];
 const shell = new URL('./index.html', scope).href;
 const assets = new Set(ASSETS.map(path => new URL(path, scope).href));
 self.addEventListener('install', event => event.waitUntil((async () => {
@@ -40,6 +40,10 @@ self.addEventListener('fetch', event => {
 });
 // The first page may load the SDK before this worker takes control.
 self.addEventListener('message', event => {
+  if(event.data?.type==='GET_APP_RELEASE'){
+    event.ports[0]?.postMessage({type:'APP_RELEASE',release:CACHE.slice(prefix.length)});
+    return;
+  }
   if (event.data !== 'cache-lab-sdk') return;
   event.waitUntil((async () => {
     const cache = await caches.open(CACHE);

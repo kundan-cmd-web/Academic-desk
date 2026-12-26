@@ -1,6 +1,7 @@
 import {createJournalDirectory} from './journal-directory.js?v=26.12.24-1';
 import {createAcademicSearch} from './academic-search.js?v=26.12.26-4';
 import {createCitationDownload} from './research-citations.js?v=26.12.26-3';
+import {watchAppUpdates} from './app-updates.js?v=26.12.26-5';
 import {exportCsv} from './csv-export.js?v=26.12.24-1';
 import { all, put, remove, saveMergedEvent, isBinned, changePersonalBin, applyPersonalBackup, erasePersonalRecords, validDate } from './db.js?v=26.12.02-7';
 import { eventSourceUrl, requestGeminiEventDraft, requestGeminiLinkDraft, verifiedScanAdmin } from './image-event-scan.js?v=26.12.24-1';
@@ -278,7 +279,10 @@ async function init() {
   renderNav();
   bind();
   render();
-  if ('serviceWorker' in navigator) navigator.serviceWorker.register('./service-worker.js').catch(() => { $('#syncText').textContent = 'Offline launch is unavailable in this browser session.'; });
+  if ('serviceWorker' in navigator) navigator.serviceWorker.register('./service-worker.js').then(registration=>watchAppUpdates({
+    registration,currentRelease:new URL(import.meta.url).searchParams.get('v')||'',
+    hasAccess:()=>!document.body.classList.contains('access-locked'),
+  })).catch(() => { $('#syncText').textContent = 'Offline launch is unavailable in this browser session.'; });
   updateConnection();
   scheduleCloudSync();
 }

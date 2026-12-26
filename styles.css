@@ -1061,3 +1061,5 @@ body.dark .lab-metrics [data-lab-filter=completed] .metric-icon{background:#3341
 }
 
 .academic-search-head h2{display:flex;align-items:center;gap:.4rem}.academic-search-head h2 svg,.academic-search-toggle svg{flex:none}
+
+.app-update-dialog{width:min(520px,calc(100vw - 28px));background:var(--panel);color:var(--text)}.app-update-dialog p{line-height:1.55}.app-update-dialog kbd{display:inline-block;padding:1px 5px;border:1px solid var(--line);border-radius:5px;font:inherit;font-size:.875em}.app-update-dialog .modal-footer{flex-wrap:wrap}
