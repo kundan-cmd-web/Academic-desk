@@ -1110,6 +1110,7 @@ module.exports = async function checkSharedWorkspace(browser,origin) {
       assert.equal(await client.locator('#lab-research-activity').getByText('Coauthored conference paper',{exact:true}).count(),1);
     }
     await require('./workflow-upgrades.cjs')(owner,member,records);
+    await require('./academic-search.cjs')(owner,member,records);
     await member.evaluate(async()=>{const {getAuth}=await import('https://www.gstatic.com/firebasejs/10.13.2/firebase-auth.js');sessionStorage.setItem('test-google-session',JSON.stringify(getAuth().currentUser));sessionStorage.setItem('test-offline-session','true');});
     await member.addInitScript(()=>Object.defineProperty(Navigator.prototype,'onLine',{configurable:true,get:()=>!sessionStorage.getItem('test-offline-session')}));
     await member.reload();await member.locator('#addLabEvent').waitFor();

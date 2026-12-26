@@ -259,7 +259,7 @@ async function main() {
 
     await go('deadlines');
     await page.locator('[data-filter=all]').click();
-    const results = page.locator('#deadlineResults');
+    const results = page.locator('#deadlineResults [data-event-id="page-0"]');
     assert.equal(await results.locator('.deadline.past').innerText(),'Deadline passed');
     assert.deepEqual(await results.locator('.deadline.red').allTextContents(),['Today','3d']);
     assert.equal(await results.locator('.deadline.orange').innerText(),'4d');

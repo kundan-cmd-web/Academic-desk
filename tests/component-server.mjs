@@ -2,7 +2,7 @@
 // unchanged; the real access gate is tested separately on the normal server.
 import {createServer} from 'node:http';
 import {readFile} from 'node:fs/promises';
-const assets=new Set(['index.html','app.js','styles.css','db.js','service-worker.js','workflow-tools.js','image-event-scan.js','journal-directory.js','journal-metrics.js','csv-export.js','event-merge.js','lab-config.js','manifest.webmanifest','logo-192.png','logo-512.png','icon.svg','InterVariable.woff2']);
+const assets=new Set(['index.html','app.js','styles.css','db.js','service-worker.js','workflow-tools.js','academic-search.js','image-event-scan.js','journal-directory.js','journal-metrics.js','csv-export.js','event-merge.js','lab-config.js','manifest.webmanifest','logo-192.png','logo-512.png','icon.svg','InterVariable.woff2']);
 const types={html:'text/html',js:'text/javascript',css:'text/css',webmanifest:'application/manifest+json',png:'image/png',woff2:'font/woff2'};
 createServer(async(request,response)=>{
   const file=new URL(request.url,'http://localhost').pathname.slice(1)||'index.html';

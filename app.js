@@ -1,11 +1,12 @@
 import {createJournalDirectory} from './journal-directory.js?v=26.12.24-1';
+import {createAcademicSearch} from './academic-search.js?v=26.12.26-1';
 import {exportCsv} from './csv-export.js?v=26.12.24-1';
 import { all, put, remove, saveMergedEvent, isBinned, changePersonalBin, applyPersonalBackup, erasePersonalRecords, validDate } from './db.js?v=26.12.02-7';
 import { eventSourceUrl, requestGeminiEventDraft, requestGeminiLinkDraft, verifiedScanAdmin } from './image-event-scan.js?v=26.12.24-1';
 import { combineEventDetails, mergeDeadlineRows, deadlineKey, mergePersonalEvents, omitMergedCopies } from './event-merge.js?v=26.12.16-8';
 import { moveDate, openDeadline, submissionDeadline, hasUpcomingDeadline, matchesMemberStage, resolveReminder, syncSummary, sharedCopyFingerprint } from './workflow-tools.js?v=26.12.16-9';
 const $=s=>document.querySelector(s),view=$('#view'),today=new Date();today.setHours(0,0,0,0);let events=[],submissions=[],route='lab',month=new Date(today.getFullYear(),today.getMonth(),1),search='',googleClientId=localStorage.getItem('academic-desk-google-client-id')||'',googleTokenClient,deadlineTypeFilter='',deadlineQuickFilter='all',autoDriveSync=localStorage.getItem('academic-desk-auto-drive-sync')==='true',syncTimer;
-const APP_VERSION='TROG Desk v26.12.24';
+const APP_VERSION='TROG Desk v26.12.26';
 function workspaceHeading(icon,text) {
   return '<span class="workspace-heading"><span class="workspace-heading-icon" aria-hidden="true">'+dashboardCategoryIcon(icon)+'</span><span>'+esc(text)+'</span></span>';
 }
@@ -3568,6 +3569,7 @@ paintLab = () => {
   };
 };
 function clearLabSession() {
+  academicSearch.reset();
   openPortfolioSections.clear();
   deadlineViewOwner=undefined;deadlineQuickFilter='all';deadlineTypeFilter='';deadlineMoreOpen=deadlineGuideOpen=false;
   if(typeof lockAppAccess==='function')lockAppAccess();
@@ -3610,6 +3612,7 @@ function privacyPage() {
     <h3>Shared lab</h3><p>Google sign-in identifies rostered members. Firebase stores your display name, account ID, and the activities you share. Lab members can read shared records. Previously viewed lab data can stay cached on this device after sign-out. Clear this site's browser storage to remove cached lab data. Export your personal records first.</p>
     <p>Use your profile to change your display name. Signed-in members with linked accounts can delete their lab profile and app sign-in below. The administrator can help with older guest profiles. The workspace owner must transfer ownership first. Move shared records to the Bin and permanently delete them there if you want them removed.</p>
     <h3>Optional services</h3><p>Google Drive sync sends your personal records, including notes and Bin entries, to the connected account’s private app-data folder. Basic image recognition runs on this device and downloads recognition software. Lab members’ AI imports send the chosen image or public link to Google Gemini. Your Gemini key is saved for your lab sign-in on this browser. Use a trusted browser profile. Use the Calendar key control to remove it.</p>
+    <p>Desktop Research search sends the topic, title, author or DOI you enter to Crossref. Saved work searches run on this device. Search results are kept in memory while you use the app.</p>
     <p>Your browser contacts GitHub Pages for app files and Google services for lab sign-in and synchronization. Browser notifications require your permission and an open app. Your profile photo stays on this device.</p>
     <h3>Manage personal records</h3><p>Download your JSON backup before erasing personal data. Erasing clears this device’s personal database, including its Bin, and disconnects automatic Drive sync. Shared lab records and existing cloud backups are separate.</p>
     <div class="actions"><button class="secondary" id="privacyExport">Download personal backup</button><button class="secondary" id="privacyRestore">Restore personal backup</button><button class="secondary danger" id="erasePersonal">Erase personal data on this device</button></div><p role="status" id="privacyStatus"></p></section>`;
@@ -4253,6 +4256,23 @@ document.addEventListener('click',event=>{
 },true);
 window.addEventListener('online',()=>{lockAppAccess();appAccessError='';verifyAppAccess();});
 // END VERIFIED ACCESS GATE
+const academicSearch=createAcademicSearch({
+  hasAccess:()=>!document.body.classList.contains('access-locked')&&Boolean(labUser),
+  getMemberId:()=>currentMemberId(),
+  getSavedWork:()=>[
+    ...[...events.filter(event=>!labState.events.some(shared=>shared.sourcePersonalId===event.id&&shared.authorId===currentMemberId())),...labState.events].map(record=>({
+      title:record.title,authors:record.authorId?sharedMemberName(record.authorId):'Personal event',
+      type:record.type||'Event',venue:record.publication||record.organizer||'',
+      abstract:[record.description,record.notes,...(record.deadlines||[]).map(date=>date.type+' · '+date.date)].filter(Boolean).join('\n'),
+      source:webLink(record.website),saved:true,
+    })),
+    ...labState.manuscripts.map(record=>({
+      title:record.title,authors:manuscriptAuthors(record),type:'Manuscript',venue:record.eventTitle||'',
+      abstract:[manuscriptMilestoneLabel(record),record.notes].filter(Boolean).join('\n'),
+      source:webLink(record.editorialTracking?.portal),saved:true,
+    })),
+  ],
+});
 init().catch(() => {
   view.innerHTML = '<section class="panel"><span class="trog-empty-mark">' + trogMarkup('offline') + '</span><h2>Personal storage is unavailable</h2><p>Allow site storage in this browser and reopen TROG Desk.</p><button id="retryStorage" class="secondary">Retry</button></section>';
   $('#retryStorage').onclick = () => location.reload();
