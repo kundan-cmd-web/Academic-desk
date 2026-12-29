@@ -53,6 +53,12 @@ export function createCitationDownload(record,notify) {
   const select=document.createElement('select');select.setAttribute('aria-label','Citation format');
   for(const [value,format]of Object.entries(citationFormats))select.add(new Option(format.label+' (.'+format.extension+')',value));
   label.append(select);
+  const missing=[];
+  const scholarly=(record.citationType||record.type)!=='event';
+  if(scholarly&&!(record.citationAuthors||[]).some(author=>clean(author.family)||clean(author.name)))missing.push('authors');
+  if(!/^\d{4}$/.test(String(record.year)))missing.push(scholarly?'publication year':'event year');
+  const metadata=document.createElement('small');metadata.className='muted research-citation-metadata';
+  metadata.textContent=missing.length?'Incomplete citation: '+missing.join(' and ')+'. Only available details will be exported.':'Citation uses the details saved for this work.';
   const button=document.createElement('button');button.type='button';button.className='secondary';button.textContent='Download citation';
   button.title='Uses the available metadata for this entry.';
   const feedback=document.createElement('small');feedback.className='muted research-citation-feedback';feedback.setAttribute('aria-live','polite');feedback.hidden=true;
@@ -67,8 +73,8 @@ export function createCitationDownload(record,notify) {
       const link=document.createElement('a');
       link.href=url;link.download=(clean(record.title).replace(/[^\p{L}\p{N}]+/gu,'-').slice(0,75)||'trog-citation')+'.'+citation.extension;
       document.body.append(link);link.click();link.remove();setTimeout(()=>URL.revokeObjectURL(url),1000);
-      announce(citation.label+' citation downloaded.');
+      announce(citation.label+' download started. Check your browser’s downloads.');
     }catch{announce('Could not download the citation. Try again.');}
   };
-  group.append(label,button,feedback);return group;
+  group.append(label,button,metadata,feedback);return group;
 }

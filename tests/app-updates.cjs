@@ -59,6 +59,10 @@ const {chromium}=require('playwright');
     await context.setOffline(true);
     await desktop.evaluate(()=>window.dispatchEvent(new Event('online')));
     assert.equal(await desktop.locator('.app-update-dialog').count(),0);
+    release='26.12.26-4';
+    await context.setOffline(false);
+    await desktop.getByRole('dialog',{name:'An app update is ready'}).waitFor({timeout:5000});
+    assert.ok((await desktop.locator('[data-release]').innerText()).includes('Release 4'),'Reconnection checks for a newer release without the one-minute throttle');
     console.log('PASS real service-worker upgrades, same-day revisions, two clients, sign-in gate, both themes, mobile fit, deferred draft-safe popup, Later deduplication, Update now reload and offline behaviour');
   }finally{await browser?.close();await new Promise(resolve=>server.close(resolve));}
 })().catch(error=>{console.error(error);process.exitCode=1;});

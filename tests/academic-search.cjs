@@ -36,6 +36,11 @@ module.exports=async function academicSearchChecks(owner,member,records){
   await owner.context().route('https://api.crossref.org/**',async route=>{
     requests++;
     const url=new URL(route.request().url());
+    if(url.searchParams.get('query.bibliographic')==='delayed search'){
+      await new Promise(resolve=>setTimeout(resolve,250));
+      await route.fulfill({headers:{'access-control-allow-origin':'*'},json:{message:{'total-results':1,items:[{DOI:'10.0000/outdated',title:['Outdated response']}]}}}).catch(()=>{});
+      return;
+    }
     if(live&&decodeURIComponent(url.pathname).toLowerCase()==='/works/10.18653/v1/n19-1423'){await route.continue();return;}
     if(url.searchParams.get('query.bibliographic')==='rate limit'){
       await route.fulfill({status:429,headers:{'access-control-allow-origin':'*'},body:'Busy'});return;
@@ -106,6 +111,14 @@ module.exports=async function academicSearchChecks(owner,member,records){
   await panel.getByRole('button',{name:'Search',exact:true}).click();
   await panel.getByRole('status').getByText('10 results for “urban resilience” · Crossref.',{exact:true}).waitFor();
   assert.equal(requests,previousRequests,'Repeated searches use the recent memory cache');
+  await panel.getByLabel('Research topic, title, author or DOI').fill('delayed search');
+  const delayed=owner.waitForRequest(request=>request.url().includes('query.bibliographic=delayed+search'));
+  await panel.getByRole('button',{name:'Search',exact:true}).click();await delayed;
+  await panel.getByLabel('Research topic, title, author or DOI').fill('replacement query');
+  await panel.getByRole('status').getByText('Search text changed. Press Search to use the new text.',{exact:true}).waitFor();
+  await new Promise(resolve=>setTimeout(resolve,350));
+  assert.equal(await panel.getByRole('button',{name:'Outdated response',exact:true}).count(),0);
+  assert.equal(await panel.getByRole('button',{name:'Search',exact:true}).isEnabled(),true);
   for(const width of [1100,1366,1920])for(const theme of ['light','dark']){
     await owner.setViewportSize({width,height:900});
     await owner.evaluate(theme=>{if(document.body.classList.contains('dark')!==(theme==='dark'))document.getElementById('themeToggle').click();},theme);

@@ -1,14 +1,15 @@
 import {createJournalDirectory} from './journal-directory.js?v=26.12.24-1';
-import {createAcademicSearch} from './academic-search.js?v=26.12.26-6';
-import {createCitationDownload} from './research-citations.js?v=26.12.26-3';
-import {watchAppUpdates} from './app-updates.js?v=26.12.26-6';
+import {createAcademicSearch} from './academic-search.js?v=26.12.30-1';
+import {createCitationDownload} from './research-citations.js?v=26.12.30-1';
+import {watchAppUpdates} from './app-updates.js?v=26.12.30-1';
+import {watchDayRollover} from './day-rollover.js?v=26.12.30-1';
 import {exportCsv} from './csv-export.js?v=26.12.24-1';
 import { all, put, remove, saveMergedEvent, isBinned, changePersonalBin, applyPersonalBackup, erasePersonalRecords, validDate } from './db.js?v=26.12.02-7';
 import { eventSourceUrl, requestGeminiEventDraft, requestGeminiLinkDraft, verifiedScanAdmin } from './image-event-scan.js?v=26.12.24-1';
 import { combineEventDetails, mergeDeadlineRows, deadlineKey, mergePersonalEvents, omitMergedCopies } from './event-merge.js?v=26.12.16-8';
 import { moveDate, openDeadline, submissionDeadline, hasUpcomingDeadline, matchesMemberStage, resolveReminder, syncSummary, sharedCopyFingerprint } from './workflow-tools.js?v=26.12.16-9';
 const $=s=>document.querySelector(s),view=$('#view'),today=new Date();today.setHours(0,0,0,0);let events=[],submissions=[],route='lab',month=new Date(today.getFullYear(),today.getMonth(),1),search='',googleClientId=localStorage.getItem('academic-desk-google-client-id')||'',googleTokenClient,deadlineTypeFilter='',deadlineQuickFilter='all',autoDriveSync=localStorage.getItem('academic-desk-auto-drive-sync')==='true',syncTimer;
-const APP_VERSION='TROG Desk v26.12.26';
+const APP_VERSION='TROG Desk v26.12.30';
 function workspaceHeading(icon,text) {
   return '<span class="workspace-heading"><span class="workspace-heading-icon" aria-hidden="true">'+dashboardCategoryIcon(icon)+'</span><span>'+esc(text)+'</span></span>';
 }
@@ -262,6 +263,7 @@ function workspaceRoute() {
   return location.hash.startsWith('#members/') ? 'members' : location.hash.slice(1) || 'lab';
 }
 async function init() {
+  today.setTime(Date.now());today.setHours(0,0,0,0);
   route = workspaceRoute();
   let priorDeletions;
   try { priorDeletions = JSON.parse(localStorage.getItem('academic-desk-deleted-submissions') || '[]'); } catch {}
@@ -2860,15 +2862,15 @@ init = async () => {
   checkBrowserReminders();
   document.addEventListener('visibilitychange', () => { if (!document.hidden) checkBrowserReminders(); });
   window.addEventListener('online', reconnect);
-  let noticeDay = dateIso(new Date());
+  watchDayRollover({
+    isReady:()=>!document.body.classList.contains('access-locked'),
+    onDayChange:now=>{
+      today.setTime(now.getTime());today.setHours(0,0,0,0);
+      refreshArchive();render();updateLabNotices();
+    },
+  });
   setInterval(() => {
-    const day = dateIso(new Date());
     if (!document.hidden) checkBrowserReminders();
-    if (day === noticeDay) return;
-    noticeDay = day;
-    refreshArchive();
-    if (view.querySelector('[data-lab-notices]')) paintLab();
-    else updateLabNotices();
   }, 60000);
   window.addEventListener('storage', event => {
     if (event.key === labNoticeKey()) updateLabNotices();
@@ -3645,6 +3647,7 @@ function privacyPage() {
     <p>Use your profile to change your display name. Signed-in members with linked accounts can delete their lab profile and app sign-in below. The administrator can help with older guest profiles. The workspace owner must transfer ownership first. Move shared records to the Bin and permanently delete them there if you want them removed.</p>
     <h3>Optional services</h3><p>Google Drive sync sends your personal records, including notes and Bin entries, to the connected account’s private app-data folder. Basic image recognition runs on this device and downloads recognition software. Lab members’ AI imports send the chosen image or public link to Google Gemini. Your Gemini key is saved for your lab sign-in on this browser. Use a trusted browser profile. Use the Calendar key control to remove it.</p>
     <p>Search Article sends the topic, title, author or DOI you enter to Crossref. Finding an open-access copy sends that paper’s DOI to OpenAlex. Reading a copy loads its publisher or repository inside the panel. Saved work searches run on this device. Search results are kept in memory while you use the app.</p>
+    <p>Search Article opens beside your work on desktop and full-screen on phones and tablets. Citation downloads use the available saved details. Check the missing-details notice and review the downloaded reference before citing it.</p>
     <p>Your browser contacts GitHub Pages for app files and Google services for lab sign-in and synchronization. Browser notifications require your permission and an open app. Your profile photo stays on this device.</p>
     <h3>Manage personal records</h3><p>Download your JSON backup before erasing personal data. Erasing clears this device’s personal database, including its Bin, and disconnects automatic Drive sync. Shared lab records and existing cloud backups are separate.</p>
     <div class="actions"><button class="secondary" id="privacyExport">Download personal backup</button><button class="secondary" id="privacyRestore">Restore personal backup</button><button class="secondary danger" id="erasePersonal">Erase personal data on this device</button></div><p role="status" id="privacyStatus"></p></section>`;

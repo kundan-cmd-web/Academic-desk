@@ -648,6 +648,7 @@ body.dark { --trog-navy:#a7bfe4; --trog-green:#a2c098; --trog-terracotta:#e6a18b
 .research-citation-download label{display:grid;gap:5px;flex:0 1 150px;min-width:0;font-size:.8125rem;font-weight:600}
 .research-citation-download select{min-width:0;max-width:100%}
 .research-citation-feedback{flex-basis:100%}
+.research-citation-metadata{flex-basis:100%;line-height:1.5;overflow-wrap:anywhere}
 .research-search-open .app-shell>main{margin-right:clamp(350px,30vw,440px)}
 .research-search-open .topbar{flex-wrap:wrap}
 .research-search-open .top-actions{flex-wrap:wrap}

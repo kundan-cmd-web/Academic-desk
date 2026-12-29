@@ -37,6 +37,8 @@ Verify the active rules release in Firebase Console. Provision the roster and ad
 
 ## Release checks
 
+Run `node tests/daily-reliability.cjs` for midnight/resume refresh, draft preservation and incomplete citation downloads. Run `node tests/app-updates.cjs` for real service-worker update prompts, offline reconnection and mobile layouts. These browser tests use the same Playwright and `BROWSER_PATH` setup described below.
+
 Run `node tests/workflow-tools.cjs` for date boundaries, linked reminders, member/stage filtering and shared-copy calculations. The browser suite also covers Common calendar filters, optional manuscript checklists, reminder recipients, archive safety and cached/pending/server-confirmed sync states.
 
 The browser suite runs legacy personal component checks on the loopback-only `tests/component-server.mjs` harness, which removes the access wrapper solely from that test response. It runs the complete production access gate and authenticated shared UI on a separate normal development server. No bypass flag or test identity is included in the deployed app. Security-rule tests run separately through the Firebase Rules API and must pass before publishing backend rules.

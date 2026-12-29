@@ -43,9 +43,9 @@ export function watchAppUpdates({registration,currentRelease,hasAccess=()=>true}
     try{worker.postMessage({type:'GET_APP_RELEASE'},[channel.port2]);}
     catch{clearTimeout(timer);channel.port1.close();}
   }
-  async function checkForUpdate() {
+  async function checkForUpdate(force=false) {
     showUpdate();
-    if(checking||document.hidden||!navigator.onLine||Date.now()-lastCheck<60000)return;
+    if(checking||document.hidden||!navigator.onLine||(!force&&Date.now()-lastCheck<60000))return;
     checking=true;lastCheck=Date.now();
     try{await registration.update();inspectWorker();}catch{/* Offline or temporarily unavailable: keep working. */}
     finally{checking=false;}
@@ -58,8 +58,8 @@ export function watchAppUpdates({registration,currentRelease,hasAccess=()=>true}
   new MutationObserver(showUpdate).observe(document.body,{attributes:true,attributeFilter:['class']});
   document.addEventListener('close',()=>queueMicrotask(showUpdate),true);
   document.addEventListener('visibilitychange',()=>{if(!document.hidden)checkForUpdate();});
-  window.addEventListener('focus',checkForUpdate);
-  window.addEventListener('online',checkForUpdate);
+  window.addEventListener('focus',()=>checkForUpdate());
+  window.addEventListener('online',()=>checkForUpdate(true));
   setInterval(checkForUpdate,15*60*1000);
   inspectWorker();
   checkForUpdate();

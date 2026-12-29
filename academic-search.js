@@ -1,5 +1,5 @@
 import {findOpenAccessCopies} from './open-access-reader.js?v=26.12.26-2';
-import {createCitationDownload} from './research-citations.js?v=26.12.26-3';
+import {createCitationDownload} from './research-citations.js?v=26.12.30-1';
 
 const desktopQuery='(min-width:1100px) and (hover:hover) and (pointer:fine)';
 const pageSize=10;
@@ -228,7 +228,7 @@ export function createAcademicSearch({hasAccess,getMemberId,getSavedWork}) {
           ...(state.sort==='published'?{sort:'published',order:'desc'}:{})});
         const response=await fetch(url,{signal:active.signal,credentials:'omit'});
         if(!response.ok)throw Error(response.status===429?'Crossref is busy. Wait a moment and try again.':
-          response.status===404?'Crossref has no record for this DOI. Try searching by title.':'The research search service is unavailable. Try again later.');
+          response.status===404?'Crossref has no record for this DOI. Try searching by title.':'Article search is unavailable. Try again later.');
         const body=await response.json(),message=body?.message;
         if(!valid())return;
         const items=exactDoi&&message?.DOI?[message]:message?.items;
@@ -270,7 +270,10 @@ export function createAcademicSearch({hasAccess,getMemberId,getSavedWork}) {
     closeReader();currentArticle=null;shown=[];searchState=null;results.replaceChildren();more.hidden=true;say('Enter a topic and press Search.');
   };
   sort.onchange=()=>{stop();more.hidden=true;say('Press Search to apply this order.');};
-  query.oninput=()=>{if(query.value.trim()!==searchState?.query)more.hidden=true;};
+  query.oninput=()=>{
+    if(query.value.trim()!==searchState?.query)more.hidden=true;
+    if(controller){stop();say('Search text changed. Press Search to use the new text.');}
+  };
   more.onclick=()=>search(true);
   cancel.onclick=()=>{stop();say('Search cancelled.');};
   desktop.addEventListener('change',availability);
