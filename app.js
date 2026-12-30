@@ -3481,6 +3481,7 @@ paintLab = () => {
   if (savedPhoto) showPhoto(savedPhoto);
   hero.before(profile);
   profile.append(avatar, hero);
+  profile.addEventListener('toggle',()=>{if(profile.open)positionProfileMenu();});
   const photo = document.createElement('input');
   photo.type = 'file';
   photo.accept = 'image/png,image/jpeg,image/webp';
@@ -3522,10 +3523,22 @@ paintLab = () => {
   $('.topbar .compact-profile')?.remove();
   paintWithProfile();
 };
-const profileStyle = document.createElement('style');
-profileStyle.textContent = '.compact-profile{position:relative}.compact-profile summary{list-style:none;cursor:pointer;width:40px;height:40px;border-radius:50%;display:grid;place-items:center;overflow:hidden;background:#173ea5;color:white;font-weight:700}.compact-profile summary::-webkit-details-marker{display:none}.compact-profile img{width:100%;height:100%;object-fit:cover}.topbar .compact-profile .lab-hero{position:absolute;z-index:8;right:0;top:46px;display:grid;width:min(275px,80vw)}.topbar .compact-profile .lab-name{width:100%}.compact-profile label{color:white}.topbar .compact-profile input[type=file]{width:100%;display:block;font-size:0.75rem}';
-profileStyle.textContent += '@media(max-width:850px){.topbar .compact-profile .lab-hero{left:0;right:auto}}';
-document.head.append(profileStyle);
+function positionProfileMenu() {
+  const profile=document.querySelector('.topbar .compact-profile[open]');
+  if(!profile)return;
+  const bottom=profile.querySelector('summary').getBoundingClientRect().bottom;
+  profile.style.setProperty('--profile-menu-top',Math.max(12,Math.min(bottom+8,innerHeight-180))+'px');
+}
+window.addEventListener('resize',positionProfileMenu);
+window.visualViewport?.addEventListener('resize',positionProfileMenu);
+document.addEventListener('click',event=>{
+  const profile=document.querySelector('.topbar .compact-profile[open]');
+  if(profile&&!profile.contains(event.target))profile.open=false;
+});
+document.addEventListener('keydown',event=>{
+  const profile=document.querySelector('.topbar .compact-profile[open]');
+  if(event.key==='Escape'&&profile){profile.open=false;profile.querySelector('summary').focus();event.preventDefault();}
+});
 // Link on the original browser so Firebase retains the existing member ID.
 function rosterMessage(user) {
   const account = user.email || (user.isAnonymous ? 'This guest session' : 'This account');

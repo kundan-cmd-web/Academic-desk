@@ -1073,3 +1073,21 @@ body.dark .lab-metrics [data-lab-filter=completed] .metric-icon{background:#3341
 .academic-search-head h2{display:flex;align-items:center;gap:.4rem}.academic-search-head h2 svg,.academic-search-toggle svg{flex:none}
 
 .app-update-dialog{width:min(520px,calc(100vw - 28px));background:var(--panel);color:var(--text)}.app-update-dialog p{line-height:1.55}.app-update-dialog kbd{display:inline-block;padding:1px 5px;border:1px solid var(--line);border-radius:5px;font:inherit;font-size:.875em}.app-update-dialog .modal-footer{flex-wrap:wrap}
+
+/* Profile menus must not inherit the old compact welcome banner's sizing. */
+.topbar .compact-profile{position:relative;flex:0 0 auto}
+.compact-profile>summary{list-style:none;cursor:pointer;width:44px;height:44px;border-radius:50%;display:grid;place-items:center;overflow:hidden;background:#173ea5;color:#fff;font-weight:700}
+.compact-profile>summary::-webkit-details-marker{display:none}
+.compact-profile>summary img{width:100%;height:100%;object-fit:cover}
+.topbar .compact-profile>.lab-hero{position:absolute;z-index:30;right:0;top:52px;display:grid;grid-template-columns:minmax(0,1fr);width:min(320px,calc(100vw - 24px));max-width:none;min-width:0;margin:0;padding:16px;gap:14px;flex:none;background:var(--panel);color:var(--text);border:1px solid var(--line);border-radius:14px;box-shadow:0 14px 38px #0005;max-height:70dvh;overflow:auto;overscroll-behavior:contain}
+.topbar .compact-profile>.lab-hero>*{min-width:0;max-width:100%;margin:0;overflow-wrap:anywhere}
+.topbar .compact-profile .lab-hero h2{margin:0;white-space:normal;font-size:1rem;line-height:1.4;color:var(--text)}
+.topbar .compact-profile .lab-hero .muted{color:var(--muted)}
+.topbar .compact-profile .lab-name{display:grid;grid-template-columns:minmax(0,1fr) auto;width:100%;min-width:0;flex:none;gap:8px}
+.topbar .compact-profile .lab-name input{display:block;width:100%;min-width:0;padding:10px;font-size:1rem;background:var(--bg);color:var(--text)}
+.topbar .compact-profile .lab-name button{min-height:44px;padding:10px;white-space:normal;font-size:.8125rem}
+.topbar .compact-profile label{display:grid;gap:7px;color:var(--text);font-size:.8125rem;line-height:1.5}
+.topbar .compact-profile input[type=file]{display:block;width:100%;min-width:0;max-width:100%;font-size:.8125rem}
+.topbar .compact-profile .lab-hero>p{font-size:.8125rem;line-height:1.5}
+.topbar .compact-profile .lab-hero>button{min-height:44px;width:100%}
+@media(max-width:850px){.topbar .compact-profile>.lab-hero{position:fixed;left:12px;right:12px;top:var(--profile-menu-top,120px);width:auto;max-width:none;max-height:calc(100dvh - var(--profile-menu-top,120px) - 12px)}}

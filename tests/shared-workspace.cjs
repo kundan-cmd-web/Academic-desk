@@ -186,6 +186,8 @@ module.exports = async function checkSharedWorkspace(browser,origin) {
       }
     }
     const [owner,member]=clients;
+    await require('./profile-menu.cjs')(owner,'administrator');
+    await require('./profile-menu.cjs')(member,'member');
     await owner.locator('#nav a[href="#journal-list"]').click();
     await owner.getByRole('button',{name:'All shortlisted journals (4)',exact:true}).waitFor();
     await owner.getByRole('checkbox',{name:'Automatically check for calls for papers'}).waitFor();
